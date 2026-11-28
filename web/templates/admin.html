@@ -66,10 +66,10 @@
       <form method="post" action="/admin/grant_currency">
         <label>Chọn Người Chơi</label>
         <select name="user_id">
+          <option value="">-- Chọn người chơi --</option>
           {% for p in players %}
-          <option value="{{ p.user_id }}">{{ p.username or 'Player' }} — ID: {{ p.user_id }} (💎{{ "{:,}".format(p.gems) }} • 🐉{{ p.dragon_count }})</option>
+          <option value="{{ p.user_id }}" {% if selected_uid == (p.user_id|string) %}selected{% endif %}>{{ p.username or 'Player' }} — ID: {{ p.user_id }} (💎{{ "{:,}".format(p.gems) }} • 🐉{{ p.dragon_count }})</option>
           {% endfor %}
-          {% if not players %}<option value="">(Chưa có người chơi — nhập ID bên dưới)</option>{% endif %}
         </select>
         <label>Hoặc Nhập ID Thủ Công (Tùy chọn)</label>
         <input type="number" name="custom_user_id" placeholder="Bỏ trống nếu đã chọn ở danh sách trên">
@@ -95,10 +95,10 @@
       <form method="post" action="/admin/grant_dragon">
         <label>Chọn Người Chơi</label>
         <select name="user_id">
+          <option value="">-- Chọn người chơi --</option>
           {% for p in players %}
-          <option value="{{ p.user_id }}">{{ p.username or 'Player' }} — ID: {{ p.user_id }} (🐉{{ p.dragon_count }})</option>
+          <option value="{{ p.user_id }}" {% if selected_uid == (p.user_id|string) %}selected{% endif %}>{{ p.username or 'Player' }} — ID: {{ p.user_id }} (🐉{{ p.dragon_count }})</option>
           {% endfor %}
-          {% if not players %}<option value="">(Chưa có người chơi — nhập ID bên dưới)</option>{% endif %}
         </select>
         <label>Hoặc Nhập ID Thủ Công (Tùy chọn)</label>
         <input type="number" name="custom_user_id" placeholder="Bỏ trống nếu đã chọn ở danh sách trên">
@@ -127,10 +127,10 @@
       <form method="post" action="/admin/grant_orbs">
         <label>Chọn Người Chơi</label>
         <select name="user_id">
+          <option value="">-- Chọn người chơi --</option>
           {% for p in players %}
-          <option value="{{ p.user_id }}">{{ p.username or 'Player' }} — ID: {{ p.user_id }}</option>
+          <option value="{{ p.user_id }}" {% if selected_uid == (p.user_id|string) %}selected{% endif %}>{{ p.username or 'Player' }} — ID: {{ p.user_id }}</option>
           {% endfor %}
-          {% if not players %}<option value="">(Chưa có người chơi — nhập ID bên dưới)</option>{% endif %}
         </select>
         <label>Hoặc Nhập ID Thủ Công (Tùy chọn)</label>
         <input type="number" name="custom_user_id" placeholder="Bỏ trống nếu đã chọn ở danh sách trên">

@@ -97,7 +97,7 @@ async def logout():
 
 
 @app.get("/admin", response_class=HTMLResponse)
-async def admin_dashboard(request: Request, msg: str = "", err: str = ""):
+async def admin_dashboard(request: Request, msg: str = "", err: str = "", selected_uid: str = ""):
     if not _is_authed(request):
         return RedirectResponse(url="/login", status_code=303)
 
@@ -143,6 +143,7 @@ async def admin_dashboard(request: Request, msg: str = "", err: str = ""):
             "elements": catalog.elements,
             "active_race": active_race,
             "race_lb": race_lb,
+            "selected_uid": selected_uid.strip(),
             "msg": msg,
             "err": err,
         },
@@ -174,15 +175,16 @@ async def admin_grant_currency(
         return RedirectResponse(url=f"/admin?err={exc}", status_code=303)
     db = await open_db(_get_db_path(request))
     try:
-        await ensure_player(db, target_uid)
+        prow = await ensure_player(db, target_uid)
+        uname = prow.get("username") or str(target_uid)
         ref = bill_ref.strip() or None
         new_bal = await apply_currency_delta(db, target_uid, currency, delta, reason.strip() or "admin_grant", ref_id=ref)
         return RedirectResponse(
-            url=f"/admin?msg=Đã+cập+nhật+{delta:+d}+{currency}+cho+{target_uid}+(Số+dư:+{new_bal:,})",
+            url=f"/admin?selected_uid={target_uid}&msg=Đã+cập+nhật+{delta:+d}+{currency}+cho+{uname}+({target_uid})+-+Số+dư:+{new_bal:,}",
             status_code=303,
         )
     except (ValueError, InsufficientFundsError, DuplicateTransactionError) as exc:
-        return RedirectResponse(url=f"/admin?err={exc}", status_code=303)
+        return RedirectResponse(url=f"/admin?selected_uid={target_uid}&err={exc}", status_code=303)
     finally:
         await db.close()
 
@@ -213,7 +215,8 @@ async def admin_grant_dragon(
 
     db = await open_db(_get_db_path(request))
     try:
-        await ensure_player(db, target_uid)
+        prow = await ensure_player(db, target_uid)
+        uname = prow.get("username") or str(target_uid)
         await db.execute("BEGIN IMMEDIATE")
         await db.execute(
             """
@@ -225,7 +228,7 @@ async def admin_grant_dragon(
         await db.execute("COMMIT")
         sp = catalog.dragons[sid]
         return RedirectResponse(
-            url=f"/admin?msg=Đã+tặng+{sp.name_vi}+Lv.{lv}+{st}★+cho+{target_uid}",
+            url=f"/admin?selected_uid={target_uid}&msg=Đã+tặng+{sp.name_vi}+Lv.{lv}+{st}★+cho+{uname}+({target_uid})",
             status_code=303,
         )
     finally:
@@ -252,12 +255,13 @@ async def admin_grant_orbs(
         return RedirectResponse(url="/admin?err=Tham+số+Mảnh+không+hợp+lệ", status_code=303)
     db = await open_db(_get_db_path(request))
     try:
-        await ensure_player(db, target_uid)
+        prow = await ensure_player(db, target_uid)
+        uname = prow.get("username") or str(target_uid)
         await db.execute("BEGIN IMMEDIATE")
         total = await grant_orbs_in_tx(db, target_uid, sid, amount)
         await db.execute("COMMIT")
         return RedirectResponse(
-            url=f"/admin?msg=Đã+cấp+{amount}+Mảnh+#{sid}+cho+{target_uid}+(Tổng:+{total})",
+            url=f"/admin?selected_uid={target_uid}&msg=Đã+cấp+{amount}+Mảnh+#{sid}+cho+{uname}+({target_uid})+-+Tổng:+{total}",
             status_code=303,
         )
     finally:
