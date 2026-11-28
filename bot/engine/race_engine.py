@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 import time
 from typing import Any
 
@@ -123,16 +124,56 @@ async def enroll_all_players_in_race(
         raise
 
 
+def calc_node_skip_gems(spec: dict[str, Any], current_count: int) -> int:
+    """Proportional Gem cost to skip the remaining points of a Heroic Race node."""
+    target = max(1, int(spec["target"]))
+    rem = max(1, target - max(0, int(current_count)))
+    return max(1, math.ceil(int(spec["skip_gems"]) * rem / target))
+
+
+def compute_pool_status(spec: dict[str, Any], pool_json: str | None, ts: int) -> tuple[int, int, int]:
+    """Return (available, new_last_regen_at, next_regen_in_sec) for a race node's anti-farm pool."""
+    pool = json.loads(pool_json or "{}")
+    pmax = int(spec["pool_max"])
+    regen_sec = max(1, int(spec["pool_regen_sec"]))
+    avail = int(pool.get("available", pmax))
+    last_regen = int(pool.get("last_regen_at", ts))
+    if avail >= pmax:
+        return pmax, ts, 0
+    if ts > last_regen:
+        regened = (ts - last_regen) // regen_sec
+        if regened > 0:
+            avail = min(pmax, avail + regened)
+            last_regen = last_regen + regened * regen_sec
+    if avail >= pmax:
+        return pmax, ts, 0
+    next_in = max(1, regen_sec - max(0, ts - last_regen))
+    return avail, last_regen, next_in
+
+
 def format_race_credit_note(res: dict[str, Any]) -> str:
-    """Format a compact 1-line progress notification when a gameplay action advances Heroic Race."""
-    if not res or not res.get("active") or int(res.get("credited", 0)) <= 0:
+    """Format a compact 1-line progress (or pool-cooldown) notification for Heroic Race."""
+    if not res or not res.get("active"):
+        return ""
+    if int(res.get("credited", 0)) <= 0:
+        if res.get("pool_empty"):
+            wait_sec = int(res.get("pool_regen_in_sec", 0))
+            wait_min = max(1, (wait_sec + 59) // 60)
+            return (
+                f"\n⏳ **Đua Rồng (Vòng {res['lap']} • C{res['node']}: {res['progress']}/{res['target']}):** "
+                f"Kho điểm chặng đang hồi — chờ **~{wait_min} phút** sẽ mở tiếp điểm kế tiếp (hoặc vào `/duarong` bấm **💎 Nhảy Nhanh**)!"
+            )
         return ""
     if res.get("finished"):
         return "\n🏁 **HEROIC RACE:** CHÚC MỪNG BẠN ĐÃ VỀ ĐÍCH VÒNG 5!!"
-    if res.get("advanced"):
+    if res.get("node_completed") or res.get("advanced"):
         nspec = get_node_spec(int(res["lap"]), int(res["node"]))
         return f"\n🏁 **Đua Rồng:** Vượt chặng! Sang **Vòng {res['lap']} • C{res['node']}** ({nspec['label_vi']})"
-    return f"\n🏁 **Đua Rồng:** +{res['credited']} tiến độ (**Vòng {res['lap']} • C{res['node']}**: {res['progress']}/{res['target']})"
+    extra = ""
+    if res.get("pool_empty_after"):
+        wait_min = max(1, (int(res.get("pool_regen_in_sec", 0)) + 59) // 60)
+        extra = f" *(⏳ điểm kế tiếp hồi sau ~{wait_min}p — hoặc nhảy nhanh tại `/duarong`)*"
+    return f"\n🏁 **Đua Rồng:** +{res['credited']} tiến độ (**Vòng {res['lap']} • C{res['node']}**: {res['progress']}/{res['target']}){extra}"
 
 
 async def get_active_race(db: aiosqlite.Connection) -> dict[str, Any] | None:
@@ -206,16 +247,7 @@ async def record_race_action(
             return {"active": True, "credited": 0, "lap": lap, "node": node, "expected_task": spec["task_type"]}
 
         prog = json.loads(row["task_progress_json"] or '{"count":0}')
-        pool = json.loads(row["pool_json"] or "{}")
-        avail = int(pool.get("available", spec["pool_max"]))
-        last_regen = int(pool.get("last_regen_at", ts))
-
-        # Regenerate anti-farm pool based on elapsed time
-        if avail < spec["pool_max"] and ts > last_regen:
-            regened = (ts - last_regen) // spec["pool_regen_sec"]
-            if regened > 0:
-                avail = min(spec["pool_max"], avail + regened)
-                last_regen = last_regen + regened * spec["pool_regen_sec"]
+        avail, last_regen, next_regen_in = compute_pool_status(spec, row["pool_json"], ts)
 
         credited = min(amount, avail, spec["target"] - int(prog.get("count", 0)))
         if credited <= 0:
@@ -224,15 +256,17 @@ async def record_race_action(
                 "active": True,
                 "credited": 0,
                 "pool_empty": avail <= 0,
+                "pool_regen_in_sec": next_regen_in,
                 "lap": lap,
                 "node": node,
                 "progress": int(prog.get("count", 0)),
                 "target": spec["target"],
             }
 
+        prev_avail = avail
         new_count = int(prog.get("count", 0)) + credited
         avail -= credited
-        if avail < spec["pool_max"] and last_regen == 0:
+        if prev_avail >= spec["pool_max"] and avail < spec["pool_max"]:
             last_regen = ts
 
         node_completed = new_count >= spec["target"]
@@ -261,11 +295,14 @@ async def record_race_action(
             (lap, node, json.dumps(prog), json.dumps(pool), finished_at, race_id, user_id),
         )
         await db.execute("COMMIT")
+        regen_after = max(1, int(spec["pool_regen_sec"]) - max(0, ts - last_regen)) if (not node_completed and avail <= 0) else 0
         return {
             "active": True,
             "credited": credited,
             "node_completed": node_completed,
             "finished": finished_at is not None,
+            "pool_empty_after": (not node_completed and avail <= 0),
+            "pool_regen_in_sec": regen_after,
             "lap": lap,
             "node": node,
             "progress": prog["count"],
@@ -299,7 +336,8 @@ async def skip_race_node_with_gems(
 
         lap, node = int(row["lap"]), int(row["node"])
         spec = get_node_spec(lap, node)
-        cost = int(spec["skip_gems"])
+        cur_prog = json.loads(row["task_progress_json"] or '{"count":0}')
+        cost = calc_node_skip_gems(spec, int(cur_prog.get("count", 0)))
 
         new_gems = await mutate_currency_in_tx(
             db, user_id, "gems", -cost, reason=f"race_skip:{race_id}:L{lap}N{node}", ts=ts
@@ -347,13 +385,18 @@ async def get_race_leaderboard(db: aiosqlite.Connection, race_id: int) -> list[d
         (race_id,),
     )
     rows = [dict(r) for r in await cur.fetchall()]
+    ts = int(time.time())
     for r in rows:
         prog = json.loads(r["task_progress_json"] or '{"count":0}')
         spec = get_node_spec(int(r["lap"]), int(r["node"]))
-        r["progress_count"] = int(prog.get("count", 0))
+        cur_cnt = int(prog.get("count", 0))
+        p_avail, _, p_next_in = compute_pool_status(spec, r["pool_json"], ts)
+        r["progress_count"] = cur_cnt
         r["target_count"] = int(spec["target"])
         r["task_label"] = spec["label_vi"]
-        r["skip_gems"] = int(spec["skip_gems"])
+        r["skip_gems"] = calc_node_skip_gems(spec, cur_cnt)
+        r["pool_available"] = p_avail
+        r["pool_regen_in_sec"] = p_next_in
         # Total nodes cleared (0..20)
         r["nodes_cleared"] = 20 if r["finished_at"] is not None else ((int(r["lap"]) - 1) * 4 + (int(r["node"]) - 1))
 

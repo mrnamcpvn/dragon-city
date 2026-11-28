@@ -33,6 +33,91 @@ if TYPE_CHECKING:
     from bot.main import DragonRealmBot
 
 
+def _format_my_race_line(lb: list[dict], user_id: int) -> tuple[str, dict | None]:
+    me = next((r for r in lb if int(r["user_id"]) == user_id), None)
+    if me is None:
+        return "", None
+    if me["finished_at"] is not None:
+        return "\n🏁 Bạn đã hoàn thành đường đua **Vòng 5**!", me
+    if int(me.get("pool_available", 1)) <= 0:
+        mins = max(1, (int(me.get("pool_regen_in_sec", 0)) + 59) // 60)
+        pool_txt = f"⏳ Kho điểm đang hồi (**~{mins}p** mở tiếp)"
+    else:
+        pool_txt = f"✅ Sẵn sàng nhận thêm **{me['pool_available']}** điểm ngay"
+    line = (
+        f"\n🎯 Nhiệm vụ của bạn (**Vòng {me['lap']} • C{me['node']}**): "
+        f"**{me['task_label']}** (`{me['progress_count']}/{me['target_count']}`) • {pool_txt} • Nhảy nhanh: **`{me['skip_gems']} 💎`**"
+    )
+    return line, me
+
+
+class HeroicRaceView(discord.ui.View):
+    def __init__(self, bot: "DragonRealmBot", owner_id: int, owner_name: str, skip_gems: int, finished: bool) -> None:
+        super().__init__(timeout=240.0)
+        self.bot = bot
+        self.owner_id = owner_id
+        self.owner_name = owner_name
+        self.skip_btn = discord.ui.Button(
+            label=f"Nhảy Nhanh Chặng ({skip_gems} 💎)" if not finished else "Đã Về Đích Vòng 5",
+            emoji="💎",
+            style=discord.ButtonStyle.danger,
+            disabled=finished,
+        )
+        self.skip_btn.callback = self._on_skip
+        self.add_item(self.skip_btn)
+
+        refresh_btn = discord.ui.Button(label="Làm Mới", emoji="🔄", style=discord.ButtonStyle.secondary)
+        refresh_btn.callback = self._on_refresh
+        self.add_item(refresh_btn)
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if interaction.user.id != self.owner_id:
+            await interaction.response.send_message(
+                "Hãy gõ `/duarong` riêng của bạn để bấm Nhảy Nhanh nhé!",
+                ephemeral=True,
+            )
+            return False
+        return True
+
+    async def _render_update(self, interaction: discord.Interaction, prefix: str = "") -> None:
+        race = await get_active_race(self.bot.db)
+        if race is None:
+            await interaction.edit_original_response(content="🏁 Mùa Heroic Race đã kết thúc!", view=None)
+            return
+        await enroll_all_players_in_race(self.bot.db, int(race["race_id"]))
+        lb = await get_race_leaderboard(self.bot.db, int(race["race_id"]))
+        rem = max(0, int(race["ends_at"]) - int(time.time()))
+        png = await self.bot.renderer.render_heroic_race(
+            season_no=int(race["season_no"]),
+            heroic_species_id=str(race["heroic_species_id"]),
+            remaining_sec=rem,
+            leaderboard=lb,
+        )
+        my_task, me = _format_my_race_line(lb, self.owner_id)
+        if me is not None:
+            done = me["finished_at"] is not None
+            self.skip_btn.disabled = done
+            self.skip_btn.label = "Đã Về Đích Vòng 5" if done else f"Nhảy Nhanh Chặng ({me['skip_gems']} 💎)"
+        await interaction.edit_original_response(
+            content=f"{prefix}🏆 **Heroic Race Mùa #{race['season_no']}** — Cả team tăng tốc về đích Vòng 5!{my_task}",
+            attachments=[discord.File(io.BytesIO(png), filename="heroic_race.png")],
+            view=self,
+        )
+
+    async def _on_skip(self, interaction: discord.Interaction) -> None:
+        await interaction.response.defer()
+        try:
+            sk = await skip_race_node_with_gems(self.bot.db, self.owner_id)
+            note = f"💎 **{self.owner_name}** vừa dùng **{sk['gems_spent']} Gems** nhảy sang **Vòng {sk['lap']} • C{sk['node']}**!\n"
+            await self._render_update(interaction, prefix=note)
+        except (ValueError, InsufficientFundsError) as exc:
+            await interaction.followup.send(f"⚠️ {exc}", ephemeral=True)
+
+    async def _on_refresh(self, interaction: discord.Interaction) -> None:
+        await interaction.response.defer()
+        await self._render_update(interaction)
+
+
 class SocialEventsCog(commands.Cog):
     def __init__(self, bot: "DragonRealmBot") -> None:
         self.bot = bot
@@ -221,19 +306,18 @@ class SocialEventsCog(commands.Cog):
             remaining_sec=rem,
             leaderboard=lb,
         )
-        me = next((r for r in lb if int(r["user_id"]) == interaction.user.id), None)
-        my_task = ""
-        if me is not None:
-            if me["finished_at"] is not None:
-                my_task = "\n🏁 Bạn đã hoàn thành đường đua **Vòng 5**!"
-            else:
-                my_task = (
-                    f"\n🎯 Nhiệm vụ của bạn (**Vòng {me['lap']} • C{me['node']}**): "
-                    f"**{me['task_label']}** (`{me['progress_count']}/{me['target_count']}`) • Nhảy nhanh: `{me['skip_gems']} 💎`"
-                )
+        my_task, me = _format_my_race_line(lb, interaction.user.id)
+        view = HeroicRaceView(
+            self.bot,
+            interaction.user.id,
+            interaction.user.display_name,
+            skip_gems=int(me["skip_gems"]) if me else 15,
+            finished=bool(me and me["finished_at"] is not None),
+        )
         await interaction.followup.send(
             content=f"{note}🏆 **Heroic Race Mùa #{race['season_no']}** — Cả team tăng tốc về đích Vòng 5!{my_task}",
             file=discord.File(io.BytesIO(png), filename="heroic_race.png"),
+            view=view,
         )
 
     @app_commands.command(name="shop", description="Cửa hàng Gems (Hạ tầng VIP, Lưới Hoàng Kim, Rương Mythic Pity 10, Pháo Hoa Đảo).")

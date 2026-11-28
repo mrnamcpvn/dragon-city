@@ -287,10 +287,21 @@ async def test_heroic_race_auto_enrolls_players_and_formats_notes(tmp_path: Path
         assert added == 1
         assert len(await get_race_leaderboard(db, race["race_id"])) == 3
 
-        # Collect gold credits Lap 1 Node 1
+        # Collect gold credits Lap 1 Node 1 (target 4, pool_max 3 -> 4th hit returns pool_empty with regen timer!)
         res = await record_race_action(db, 9101, "collect_gold", amount=2, now=t0 + 10)
         assert res["credited"] == 2
         note = format_race_credit_note(res)
         assert "Đua Rồng" in note and "2/4" in note
+
+        res2 = await record_race_action(db, 9101, "collect_gold", amount=1, now=t0 + 20)
+        assert res2["credited"] == 1 and res2["pool_empty_after"] is True
+        res3 = await record_race_action(db, 9101, "collect_gold", amount=1, now=t0 + 30)
+        assert res3["credited"] == 0 and res3["pool_empty"] is True and res3["pool_regen_in_sec"] > 0
+        assert "đang hồi" in format_race_credit_note(res3)
+
+        # Proportional skip cost at 3/4 (only 1 of 4 left -> ceil(15 * 1/4) = 4 Gems instead of 15!)
+        lb_now = await get_race_leaderboard(db, race["race_id"])
+        alpha = next(x for x in lb_now if x["user_id"] == 9101)
+        assert alpha["skip_gems"] == 4
     finally:
         await db.close()
