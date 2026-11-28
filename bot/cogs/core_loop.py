@@ -62,7 +62,7 @@ class CoreLoopCog(commands.Cog):
         await interaction.response.defer()
         p = await ensure_player(self.bot.db, interaction.user.id, interaction.user.display_name)
         farms = await get_farms_status(self.bot.db, interaction.user.id)
-        emb = build_farm_embed(interaction.user.display_name, farms, int(p["gold"]), int(p["food"]))
+        emb = build_farm_embed(interaction.user.display_name, farms, int(p["gold"]), int(p["food"]), int(p["gems"]))
         await interaction.followup.send(embed=emb, view=FarmView(self.bot, interaction.user.id, interaction.user.display_name))
 
     @app_commands.command(name="rong", description="Xem thẻ Rồng HD, cho rồng ăn lên cấp và tiến hóa lột xác.")

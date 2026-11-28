@@ -20,6 +20,8 @@ from bot.engine.dragon_engine import (
 from bot.engine.economy import InsufficientFundsError
 from bot.engine.island_engine import (
     FARM_CROPS,
+    FARM_SLOT_COSTS_GEMS,
+    FARM_SLOT_COSTS_GOLD,
     assign_dragon_to_habitat,
     auto_place_storage_dragons,
     build_habitat,
@@ -336,10 +338,17 @@ class IslandView(OwnerGuardView):
         )
 
 
-def build_farm_embed(username: str, farms: list[dict], gold: int, food: int) -> discord.Embed:
+def build_farm_embed(username: str, farms: list[dict], gold: int, food: int, gems: int | None = None) -> discord.Embed:
+    gem_part = f" | 💎 Gems: **{gems:,}**" if gems is not None else ""
+    next_slot = len(farms) + 1
+    unlock_hint = (
+        f"\n🔓 Mở Ô Trại #{next_slot}: **{FARM_SLOT_COSTS_GOLD[next_slot]:,} 🪙** hoặc **{FARM_SLOT_COSTS_GEMS[next_slot]} 💎**"
+        if next_slot in FARM_SLOT_COSTS_GOLD
+        else "\n✨ Đã mở tối đa 6/6 Ô Trại!"
+    )
     embed = discord.Embed(
         title=f"🌾 Trang Trại Trái Cây của {username}",
-        description=f"🪙 Vàng: **{gold:,}** | 🍖 Trái Cây: **{food:,}** | Ô Trại: **{len(farms)}/6**",
+        description=f"🪙 Vàng: **{gold:,}** | 🍖 Trái Cây: **{food:,}**{gem_part} | Ô Trại: **{len(farms)}/6**{unlock_hint}",
         color=discord.Color.green(),
     )
     total_speedup = 0
@@ -366,9 +375,9 @@ class FarmView(OwnerGuardView):
 
     async def _refresh(self, interaction: discord.Interaction, note: str = "") -> None:
         farms = await get_farms_status(self.bot.db, self.owner_id)
-        cur = await self.bot.db.execute("SELECT gold, food FROM players WHERE user_id = ?", (self.owner_id,))
+        cur = await self.bot.db.execute("SELECT gold, food, gems FROM players WHERE user_id = ?", (self.owner_id,))
         row = await cur.fetchone()
-        emb = build_farm_embed(self.username, farms, int(row["gold"]), int(row["food"]))
+        emb = build_farm_embed(self.username, farms, int(row["gold"]), int(row["food"]), int(row["gems"]))
         await interaction.edit_original_response(content=note or None, embed=emb, view=self)
 
     async def _do_plant(self, interaction: discord.Interaction, crop_key: str) -> None:
@@ -399,12 +408,24 @@ class FarmView(OwnerGuardView):
         )
         await self._refresh(interaction, note=msg)
 
-    @discord.ui.button(label="Mở Ô Trại", emoji="➕", style=discord.ButtonStyle.secondary, row=0)
+    @discord.ui.button(label="Mở Ô (Vàng)", emoji="🪙", style=discord.ButtonStyle.secondary, row=0)
     async def btn_unlock(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         await interaction.response.defer()
         try:
-            res = await unlock_farm_slot(self.bot.db, self.owner_id)
+            res = await unlock_farm_slot(self.bot.db, self.owner_id, currency="gold")
             await self._refresh(interaction, note=f"🎉 Mở thành công **Ô Trại #{res['slot_index']}** (-{res['cost_gold']:,} 🪙)!")
+        except (ValueError, InsufficientFundsError) as exc:
+            await interaction.followup.send(f"⚠️ {exc}", ephemeral=True)
+
+    @discord.ui.button(label="Mở Ô (Gems)", emoji="💎", style=discord.ButtonStyle.secondary, row=0)
+    async def btn_unlock_gems(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        await interaction.response.defer()
+        try:
+            res = await unlock_farm_slot(self.bot.db, self.owner_id, currency="gems")
+            await self._refresh(
+                interaction,
+                note=f"💎 Mở thành công **Ô Trại #{res['slot_index']}** (-{res['cost_gems']:,} 💎 | Còn: {res['new_gems_balance']:,} 💎)!",
+            )
         except (ValueError, InsufficientFundsError) as exc:
             await interaction.followup.send(f"⚠️ {exc}", ephemeral=True)
 

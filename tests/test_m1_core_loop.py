@@ -390,5 +390,12 @@ async def test_farm_speedup_with_gems_and_state_delta(tmp_path: Path):
         # Immediately ready & harvestable
         h = await harvest_ready_farms(db, 2007, now=t0 + 10)
         assert h["harvested_slots"] == 1 and h["food_gained"] == 840
+
+        # Unlock farm slot #2 using Gems (15 Gems)
+        gems_pre_unlock = (await get_balances(db, 2007))["gems"]
+        u2 = await unlock_farm_slot(db, 2007, currency="gems", now=t0 + 20)
+        assert u2["slot_index"] == 2 and u2["cost_gems"] == 15
+        assert (await get_balances(db, 2007))["gems"] == gems_pre_unlock - 15
+        assert len(await get_farms_status(db, 2007, now=t0 + 20)) == 2
     finally:
         await db.close()

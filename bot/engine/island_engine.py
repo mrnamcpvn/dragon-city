@@ -24,6 +24,14 @@ FARM_SLOT_COSTS_GOLD: dict[int, int] = {
     6: 120_000,
 }
 
+FARM_SLOT_COSTS_GEMS: dict[int, int] = {
+    2: 15,
+    3: 30,
+    4: 55,
+    5: 90,
+    6: 140,
+}
+
 FARM_CROPS: dict[str, dict[str, Any]] = {
     "berry_15m": {
         "name_vi": "Quả Mọng Hỏa (15p)",
@@ -687,22 +695,44 @@ async def speedup_growing_farms(
 async def unlock_farm_slot(
     db: aiosqlite.Connection,
     user_id: int,
+    currency: str = "gold",
     now: int | None = None,
 ) -> dict[str, Any]:
+    if currency not in ("gold", "gems"):
+        raise ValueError("Chỉ hỗ trợ mở ô trại bằng Vàng (gold) hoặc Gems (gems).")
     ts = int(now if now is not None else time.time())
     await db.execute("BEGIN IMMEDIATE")
     try:
         cur = await db.execute("SELECT COUNT(*) FROM farms WHERE user_id = ?", (user_id,))
         next_idx = int((await cur.fetchone())[0]) + 1
-        if next_idx not in FARM_SLOT_COSTS_GOLD:
+        cost_table = FARM_SLOT_COSTS_GEMS if currency == "gems" else FARM_SLOT_COSTS_GOLD
+        if next_idx not in cost_table:
             raise ValueError("Bạn đã mở tối đa 6 ô Trang Trại!")
-        cost = FARM_SLOT_COSTS_GOLD[next_idx]
-        new_gold = await mutate_currency_in_tx(
-            db, user_id, "gold", -cost, reason=f"unlock_farm:{next_idx}", ref_id=f"farm:{user_id}:{next_idx}", ts=ts
+        cost = cost_table[next_idx]
+        new_bal = await mutate_currency_in_tx(
+            db,
+            user_id,
+            currency,
+            -cost,
+            reason=f"unlock_farm_{currency}:{next_idx}",
+            ref_id=f"farm:{user_id}:{next_idx}",
+            ts=ts,
         )
         await db.execute("INSERT INTO farms (user_id, slot_index, claimed) VALUES (?, ?, 1)", (user_id, next_idx))
         await db.execute("COMMIT")
-        return {"slot_index": next_idx, "cost_gold": cost, "new_gold_balance": new_gold}
+        out: dict[str, Any] = {
+            "slot_index": next_idx,
+            "currency": currency,
+            "cost": cost,
+            "new_balance": new_bal,
+        }
+        if currency == "gold":
+            out["cost_gold"] = cost
+            out["new_gold_balance"] = new_bal
+        else:
+            out["cost_gems"] = cost
+            out["new_gems_balance"] = new_bal
+        return out
     except Exception:
         if db.in_transaction:
             await db.execute("ROLLBACK")
