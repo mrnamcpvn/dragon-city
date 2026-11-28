@@ -1,0 +1,191 @@
+from __future__ import annotations
+
+import io
+from typing import TYPE_CHECKING, Any
+
+import discord
+
+from bot.engine.arena_rules import RULES_BY_ID
+from bot.engine.battle_engine import (
+    BattleState,
+    execute_battle_turn,
+    run_auto_battle,
+    settle_arena_match,
+)
+from bot.engine.economy import ensure_player
+from bot.engine.wild_spawn import attempt_catch_wild
+
+if TYPE_CHECKING:
+    from bot.main import DragonRealmBot
+
+
+def _png(data: bytes, name: str) -> discord.File:
+    return discord.File(io.BytesIO(data), filename=name)
+
+
+class WildElementButton(discord.ui.Button):
+    def __init__(self, bot: "DragonRealmBot", spawn_id: int, element_code: str, use_golden: bool = False, row: int = 0) -> None:
+        el = bot.catalog.elements[element_code]
+        lbl = f"✨ {el.name_vi} (Lưới Vàng)" if use_golden else el.name_vi
+        super().__init__(
+            label=lbl,
+            emoji=el.emoji,
+            style=discord.ButtonStyle.success if use_golden else discord.ButtonStyle.primary,
+            row=row,
+        )
+        self.bot = bot
+        self.spawn_id = spawn_id
+        self.element_code = element_code
+        self.use_golden = use_golden
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        await interaction.response.defer(ephemeral=True)
+        await ensure_player(self.bot.db, interaction.user.id, interaction.user.display_name)
+        res = await attempt_catch_wild(
+            self.bot.db,
+            self.bot.catalog,
+            interaction.user.id,
+            self.spawn_id,
+            self.element_code,
+            use_golden_net=self.use_golden,
+        )
+        if res["status"] != "CAUGHT":
+            await interaction.followup.send(res["message"], ephemeral=True)
+            return
+
+        # Disable all buttons on the public spawn message & reveal the caught dragon!
+        for child in self.view.children:
+            child.disabled = True
+        shiny_txt = " ✨ **SHINY ĐỘT BIẾN!**" if res["is_shiny"] else ""
+        deliv = (
+            f"vào **Ô Ấp #{res['hatch_slot_index']}**"
+            if res["delivered_as"] == "EGG"
+            else f"quy đổi thành **+{res['orbs_granted']} Mảnh Rồng** (do Nhà Ấp đầy)"
+        )
+        card = await self.bot.renderer.render_dragon_card(res["species_id"], level=1, stars=0, is_shiny=res["is_shiny"])
+        try:
+            await interaction.message.edit(
+                content=f"🎉 **{interaction.user.display_name}** đã bắt thành công **{res['name_vi']}** ({res['rarity']}){shiny_txt} ({deliv})!",
+                attachments=[_png(card, "caught.png")],
+                view=self.view,
+            )
+        except Exception:
+            pass
+        await interaction.followup.send(f"🕸️ Bắt thành công **{res['name_vi']}** {deliv}!", ephemeral=True)
+
+
+class WildSpawnView(discord.ui.View):
+    def __init__(self, bot: "DragonRealmBot", spawn_id: int, choices: list[str]) -> None:
+        super().__init__(timeout=300.0)
+        for el in choices:
+            self.add_item(WildElementButton(bot, spawn_id, el, use_golden=False, row=0))
+        for el in choices:
+            self.add_item(WildElementButton(bot, spawn_id, el, use_golden=True, row=1))
+
+
+class SkillButton(discord.ui.Button):
+    def __init__(self, bot: "DragonRealmBot", skill_id: str, label: str, emoji: str, disabled: bool, row: int = 0) -> None:
+        super().__init__(label=label, emoji=emoji, style=discord.ButtonStyle.primary, disabled=disabled, row=row)
+        self.bot = bot
+        self.skill_id = skill_id
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        view: Battle3v3View = self.view
+        await view.handle_turn(interaction, {"type": "skill", "skill_id": self.skill_id})
+
+
+class Battle3v3View(discord.ui.View):
+    def __init__(
+        self,
+        bot: "DragonRealmBot",
+        owner_id: int,
+        p2_id: int | None,
+        week_id: str,
+        state: BattleState,
+    ) -> None:
+        super().__init__(timeout=240.0)
+        self.bot = bot
+        self.owner_id = owner_id
+        self.p2_id = p2_id
+        self.week_id = week_id
+        self.state = state
+        self._rebuild_buttons()
+
+    def _rebuild_buttons(self) -> None:
+        self.clear_items()
+        if self.state.winner_side is not None:
+            return
+        u = self.state.active_unit(1)
+        unlocked = set(u.unlocked_skills())
+        for idx, sk_id in enumerate(u.skills):
+            sk = self.bot.catalog.skills[sk_id]
+            el = self.bot.catalog.elements[sk.element]
+            cd = u.cooldowns.get(sk_id, 0)
+            is_locked = sk_id not in unlocked
+            disabled = is_locked or cd > 0
+            suffix = "🔒" if is_locked else (f"CD{cd}" if cd > 0 else f"P{sk.power}")
+            self.add_item(
+                SkillButton(
+                    self.bot,
+                    skill_id=sk_id,
+                    label=f"{sk.name_vi} ({suffix})"[:80],
+                    emoji=el.emoji,
+                    disabled=disabled,
+                    row=0 if idx < 2 else 1,
+                )
+            )
+        swap_btn = discord.ui.Button(label="Đổi Rồng", emoji="🔄", style=discord.ButtonStyle.secondary, row=2)
+        swap_btn.callback = self._on_swap
+        self.add_item(swap_btn)
+
+        auto_btn = discord.ui.Button(label="Tự Đánh Nốt", emoji="⚡", style=discord.ButtonStyle.danger, row=2)
+        auto_btn.callback = self._on_auto
+        self.add_item(auto_btn)
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if interaction.user.id != self.owner_id:
+            await interaction.response.send_message("Trận đấu này của người chơi khác!", ephemeral=True)
+            return False
+        return True
+
+    async def _render_and_update(self, interaction: discord.Interaction) -> None:
+        rule = RULES_BY_ID[self.state.rule_id]
+        self._rebuild_buttons()
+        png = await self.bot.renderer.render_battle_3v3(self.state, rule.name_vi)
+        note = self.state.logs[-1] if self.state.logs else ""
+        if self.state.winner_side is not None:
+            settled = await settle_arena_match(
+                self.bot.db,
+                match_id=self.state.match_id,
+                week_id=self.week_id,
+                rule_id=self.state.rule_id,
+                p1_id=self.owner_id,
+                p2_id=self.p2_id,
+                winner_side=self.state.winner_side,
+                state_summary={"turns": self.state.turn, "winner_side": self.state.winner_side},
+            )
+            if not settled.get("already_settled"):
+                note += (
+                    f"\n🎖️ ELO: **{settled['p1_elo_before']} → {settled['p1_elo_after']}** | "
+                    f"Thưởng: **+{settled['gold_reward']:,} 🪙**, **+{settled['food_reward']:,} 🍖**"
+                )
+        await interaction.edit_original_response(content=note, attachments=[_png(png, "battle.png")], view=self)
+
+    async def handle_turn(self, interaction: discord.Interaction, action: dict[str, Any]) -> None:
+        await interaction.response.defer()
+        execute_battle_turn(self.bot.catalog, self.state, action)
+        await self._render_and_update(interaction)
+
+    async def _on_swap(self, interaction: discord.Interaction) -> None:
+        alive_others = [
+            i for i, u in enumerate(self.state.p1_team) if u.alive and i != self.state.p1_active
+        ]
+        if not alive_others:
+            await interaction.response.send_message("Không còn rồng dự bị nào còn sống để đổi!", ephemeral=True)
+            return
+        await self.handle_turn(interaction, {"type": "swap", "slot_index": alive_others[0]})
+
+    async def _on_auto(self, interaction: discord.Interaction) -> None:
+        await interaction.response.defer()
+        run_auto_battle(self.bot.catalog, self.state)
+        await self._render_and_update(interaction)

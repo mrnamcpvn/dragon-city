@@ -1,0 +1,241 @@
+from __future__ import annotations
+
+import io
+import time
+from typing import TYPE_CHECKING
+
+import discord
+from discord import app_commands
+from discord.ext import commands
+
+from bot.engine.dragon_engine import list_player_dragons
+from bot.engine.economy import InsufficientFundsError, ensure_player
+from bot.engine.empower_engine import (
+    SUMMON_ORB_COSTS,
+    accept_trade_offer,
+    cancel_trade_offer,
+    create_trade_offer,
+    empower_dragon,
+    get_player_orbs,
+    list_open_trades,
+    recall_dragon,
+    summon_dragon_from_orbs,
+)
+from bot.engine.race_engine import (
+    get_active_race,
+    get_race_leaderboard,
+    skip_race_node_with_gems,
+)
+from bot.engine.shop_engine import SHOP_ITEMS, buy_gem_shop_item
+
+if TYPE_CHECKING:
+    from bot.main import DragonRealmBot
+
+
+class SocialEventsCog(commands.Cog):
+    def __init__(self, bot: "DragonRealmBot") -> None:
+        self.bot = bot
+
+    @app_commands.command(name="manh", description="Xem kho Mảnh Rồng (Orbs) hiện có để Nâng Sao, Triệu Hồi hoặc Trade.")
+    async def cmd_orbs(self, interaction: discord.Interaction) -> None:
+        await interaction.response.defer(ephemeral=True)
+        await ensure_player(self.bot.db, interaction.user.id, interaction.user.display_name)
+        orbs = await get_player_orbs(self.bot.db, interaction.user.id)
+        if not orbs:
+            await interaction.followup.send(
+                "🔮 Kho Mảnh Rồng của bạn đang trống! Dùng `/phanra` trên rồng trùng hoặc đua Heroic Race để nhận mảnh.",
+                ephemeral=True,
+            )
+            return
+        lines = []
+        for sid, amt in list(orbs.items())[:25]:
+            sp = self.bot.catalog.dragons.get(sid)
+            if sp:
+                need = SUMMON_ORB_COSTS[sp.rarity]
+                lines.append(f"`#{sid}` **{sp.name_vi}** ({sp.rarity}): **{amt}** mảnh *(Triệu hồi: {need})*")
+        emb = discord.Embed(title=f"🔮 Kho Mảnh Rồng của {interaction.user.display_name}", description="\n".join(lines), color=discord.Color.purple())
+        await interaction.followup.send(embed=emb, ephemeral=True)
+
+    @app_commands.command(name="phanra", description="Phân rã (Recall) 1 con rồng trùng lặp để lấy 40–100 Mảnh Rồng (Orbs).")
+    @app_commands.describe(so_thu_tu="Số thứ tự con rồng trong /rong muốn phân rã")
+    async def cmd_recall(self, interaction: discord.Interaction, so_thu_tu: int) -> None:
+        await interaction.response.defer(ephemeral=True)
+        await ensure_player(self.bot.db, interaction.user.id, interaction.user.display_name)
+        dragons = await list_player_dragons(self.bot.db, self.bot.catalog, interaction.user.id)
+        if not (1 <= so_thu_tu <= len(dragons)):
+            await interaction.followup.send("⚠️ Số thứ tự rồng không hợp lệ.", ephemeral=True)
+            return
+        try:
+            res = await recall_dragon(self.bot.db, self.bot.catalog, interaction.user.id, dragons[so_thu_tu - 1]["dragon_uid"])
+            await interaction.followup.send(
+                f"🔮 Đã phân rã **{res['name_vi']}** → thu về **+{res['orbs_gained']} Mảnh** (Tổng hiện có: **{res['total_orbs']}** mảnh)!",
+                ephemeral=True,
+            )
+        except ValueError as exc:
+            await interaction.followup.send(f"⚠️ {exc}", ephemeral=True)
+
+    @app_commands.command(name="nangsao", description="Nâng Sao (Empower 0★ → 5★) cho rồng bằng Mảnh Rồng cùng loài.")
+    @app_commands.describe(so_thu_tu="Số thứ tự con rồng trong /rong muốn nâng sao")
+    async def cmd_empower(self, interaction: discord.Interaction, so_thu_tu: int) -> None:
+        await interaction.response.defer()
+        await ensure_player(self.bot.db, interaction.user.id, interaction.user.display_name)
+        dragons = await list_player_dragons(self.bot.db, self.bot.catalog, interaction.user.id)
+        if not (1 <= so_thu_tu <= len(dragons)):
+            await interaction.followup.send("⚠️ Số thứ tự rồng không hợp lệ.", ephemeral=True)
+            return
+        d = dragons[so_thu_tu - 1]
+        try:
+            res = await empower_dragon(self.bot.db, self.bot.catalog, interaction.user.id, d["dragon_uid"])
+            png = await self.bot.renderer.render_dragon_card(
+                res["species_id"], level=d["level"], stars=res["new_stars"], is_shiny=d["is_shiny"]
+            )
+            await interaction.followup.send(
+                content=f"⭐ **{interaction.user.display_name}** vừa nâng sao **{res['name_vi']}** lên **{res['new_stars']}★** (-{res['orbs_spent']} mảnh)!",
+                file=discord.File(io.BytesIO(png), filename="empowered.png"),
+            )
+        except ValueError as exc:
+            await interaction.followup.send(f"⚠️ {exc}", ephemeral=True)
+
+    @app_commands.command(name="trieuhoi", description="Triệu hồi trứng rồng từ Mảnh Rồng (Orbs) vào Nhà Ấp.")
+    @app_commands.describe(ma_rong="Mã rồng 3 chữ số (vd: 049, 056)")
+    async def cmd_summon(self, interaction: discord.Interaction, ma_rong: str) -> None:
+        await interaction.response.defer()
+        await ensure_player(self.bot.db, interaction.user.id, interaction.user.display_name)
+        try:
+            res = await summon_dragon_from_orbs(self.bot.db, self.bot.catalog, interaction.user.id, ma_rong.zfill(3))
+            await interaction.followup.send(
+                f"🥚 **{interaction.user.display_name}** vừa triệu hồi trứng **{res['name_vi']} ({res['rarity']})** "
+                f"(-{res['orbs_spent']} mảnh) vào **Ô Ấp #{res['slot_index']}**!"
+            )
+        except ValueError as exc:
+            await interaction.followup.send(f"⚠️ {exc}", ephemeral=True)
+
+    @app_commands.command(name="trade", description="Chợ Trao Đổi Mảnh Rồng 13 người (xem / tạo / nhận / hủy lệnh).")
+    @app_commands.describe(
+        hanh_dong="xem | tao | nhan | huy",
+        ma_cho="Mã rồng bạn đưa (khi tạo)",
+        ma_muon="Mã rồng bạn muốn nhận (khi tạo)",
+        so_luong="Số lượng mảnh (khi tạo)",
+        id_lenh="ID lệnh trade (khi nhận/hủy)",
+    )
+    async def cmd_trade(
+        self,
+        interaction: discord.Interaction,
+        hanh_dong: str = "xem",
+        ma_cho: str | None = None,
+        ma_muon: str | None = None,
+        so_luong: int = 20,
+        id_lenh: int | None = None,
+    ) -> None:
+        await interaction.response.defer()
+        await ensure_player(self.bot.db, interaction.user.id, interaction.user.display_name)
+        act = hanh_dong.lower().strip()
+        try:
+            if act == "xem":
+                trades = await list_open_trades(self.bot.db)
+                if not trades:
+                    await interaction.followup.send("🏪 Chợ Trade đang trống! Dùng `/trade tao ma_cho:049 ma_muon:050 so_luong:20` để đăng lệnh.")
+                    return
+                lines = [
+                    f"`#{t['trade_id']}` **{t['proposer_name']}** đưa **{t['amount']}x {self.bot.catalog.dragons[t['give_species_id']].name_vi}** "
+                    f"⇄ muốn **{t['amount']}x {self.bot.catalog.dragons[t['want_species_id']].name_vi}**"
+                    for t in trades
+                ]
+                emb = discord.Embed(title="🏪 Chợ Trao Đổi Mảnh Rồng (13 Người)", description="\n".join(lines), color=discord.Color.teal())
+                emb.set_footer(text="Dùng /trade nhan id_lenh:<ID> để khớp lệnh ngay!")
+                await interaction.followup.send(embed=emb)
+            elif act == "tao":
+                if not ma_cho or not ma_muon:
+                    raise ValueError("Cần nhập `ma_cho` và `ma_muon` (vd: `049`, `050`).")
+                res = await create_trade_offer(
+                    self.bot.db, self.bot.catalog, interaction.user.id, ma_cho.zfill(3), ma_muon.zfill(3), so_luong
+                )
+                await interaction.followup.send(
+                    f"📢 Lệnh Trade **#{res['trade_id']}**: **{interaction.user.display_name}** đổi "
+                    f"**{res['amount']}x #{res['give_species_id']}** lấy **{res['amount']}x #{res['want_species_id']}**!"
+                )
+            elif act == "nhan":
+                if id_lenh is None:
+                    raise ValueError("Cần nhập `id_lenh` để nhận lệnh.")
+                res = await accept_trade_offer(self.bot.db, id_lenh, interaction.user.id)
+                await interaction.followup.send(
+                    f"🤝 Khớp lệnh Trade **#{res['trade_id']}** thành công! Đã trao đổi **{res['amount']}** mảnh giữa 2 bên."
+                )
+            elif act == "huy":
+                if id_lenh is None:
+                    raise ValueError("Cần nhập `id_lenh` để hủy lệnh.")
+                res = await cancel_trade_offer(self.bot.db, id_lenh, interaction.user.id)
+                await interaction.followup.send(
+                    f"♻️ Đã hủy Trade **#{res['trade_id']}** và hoàn lại **{res['refunded_amount']}** mảnh `#{res['refunded_species_id']}`.",
+                    ephemeral=True,
+                )
+            else:
+                raise ValueError("Hành động hợp lệ: `xem`, `tao`, `nhan`, `huy`.")
+        except (ValueError, InsufficientFundsError) as exc:
+            await interaction.followup.send(f"⚠️ {exc}", ephemeral=True)
+
+    @app_commands.command(name="duarong", description="Xem Bản Đồ Đường Đua Heroic Race 13 người (hoặc nhảy nhanh chặng bằng Gems).")
+    @app_commands.describe(nhay_chang_gems="Đặt True để dùng Gems hoàn thành ngay chặng hiện tại")
+    async def cmd_race(self, interaction: discord.Interaction, nhay_chang_gems: bool = False) -> None:
+        await interaction.response.defer()
+        await ensure_player(self.bot.db, interaction.user.id, interaction.user.display_name)
+        race = await get_active_race(self.bot.db)
+        if race is None:
+            await interaction.followup.send("🏁 Hiện chưa có mùa Heroic Race nào đang mở. Chờ Admin khởi động mùa mới nhé!")
+            return
+        note = ""
+        if nhay_chang_gems:
+            try:
+                sk = await skip_race_node_with_gems(self.bot.db, interaction.user.id)
+                note = f"💎 **{interaction.user.display_name}** vừa dùng **{sk['gems_spent']} Gems** nhảy sang **Vòng {sk['lap']} • Chặng {sk['node']}**!\n"
+            except (ValueError, InsufficientFundsError) as exc:
+                await interaction.followup.send(f"⚠️ {exc}", ephemeral=True)
+                return
+
+        lb = await get_race_leaderboard(self.bot.db, int(race["race_id"]))
+        rem = max(0, int(race["ends_at"]) - int(time.time()))
+        png = await self.bot.renderer.render_heroic_race(
+            season_no=int(race["season_no"]),
+            heroic_species_id=str(race["heroic_species_id"]),
+            remaining_sec=rem,
+            leaderboard=lb,
+        )
+        await interaction.followup.send(
+            content=f"{note}🏆 **Heroic Race Mùa #{race['season_no']}** — Cả team tăng tốc về đích Vòng 5!",
+            file=discord.File(io.BytesIO(png), filename="heroic_race.png"),
+        )
+
+    @app_commands.command(name="shop", description="Cửa hàng Gems (Hạ tầng VIP, Lưới Hoàng Kim, Rương Mythic Pity 10, Pháo Hoa Đảo).")
+    @app_commands.describe(mua_ma="Mã vật phẩm muốn mua (bỏ trống để xem danh sách)")
+    async def cmd_shop(self, interaction: discord.Interaction, mua_ma: str | None = None) -> None:
+        await interaction.response.defer()
+        p = await ensure_player(self.bot.db, interaction.user.id, interaction.user.display_name)
+        if not mua_ma:
+            lines = [
+                f"`{k}` — **{v['name_vi']}** (`💎 {v['cost_gems']} Gems`)\n> {v['desc']}"
+                for k, v in SHOP_ITEMS.items()
+            ]
+            emb = discord.Embed(
+                title=f"💎 Cửa Hàng Gems Dragon Realm (Bạn đang có: {int(p['gems']):,} 💎)",
+                description="\n".join(lines),
+                color=discord.Color.magenta(),
+            )
+            emb.set_footer(text="Dùng /shop mua_ma:<mã> để mua ngay!")
+            await interaction.followup.send(embed=emb)
+            return
+
+        try:
+            res = await buy_gem_shop_item(self.bot.db, self.bot.catalog, interaction.user.id, mua_ma.strip())
+            if res["item_id"] == "party_fireworks":
+                combat_cog = self.bot.get_cog("CombatWildCog")
+                if combat_cog is not None:
+                    combat_cog.party_buff_until = res["party_buff_until"]
+            await interaction.followup.send(
+                f"💎 **{interaction.user.display_name}** (-{res['cost_gems']} Gems | Còn: {res['new_gems_balance']:,} 💎)\n{res['summary']}"
+            )
+        except (ValueError, InsufficientFundsError) as exc:
+            await interaction.followup.send(f"⚠️ {exc}", ephemeral=True)
+
+
+async def setup(bot: "DragonRealmBot") -> None:
+    await bot.add_cog(SocialEventsCog(bot))

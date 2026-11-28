@@ -1,0 +1,277 @@
+from __future__ import annotations
+
+import hmac
+import time
+import uuid
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI, Form, Request
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+from itsdangerous import BadSignature, URLSafeTimedSerializer
+
+from bot.config import settings
+from bot.db.schema import open_db
+from bot.engine.catalog import MAX_LEVEL, MAX_STARS, load_catalog
+from bot.engine.economy import (
+    DuplicateTransactionError,
+    InsufficientFundsError,
+    apply_currency_delta,
+    ensure_player,
+)
+from bot.engine.empower_engine import grant_orbs_in_tx
+from bot.engine.race_engine import (
+    get_active_race,
+    get_race_leaderboard,
+    settle_heroic_race,
+    start_heroic_race,
+)
+from web.routes.portal import router as portal_router
+
+WEB_DIR = Path(__file__).resolve().parent
+templates = Jinja2Templates(directory=str(WEB_DIR / "templates"))
+serializer = URLSafeTimedSerializer(settings.web_admin_secret, salt="dragon-realm-admin")
+
+app = FastAPI(title="Dragon Realm — Admin Dashboard & Portal", version="0.4.0")
+if settings.assets_dir.exists():
+    app.mount("/assets", StaticFiles(directory=str(settings.assets_dir)), name="assets")
+app.include_router(portal_router)
+
+
+def _get_db_path(request: Request) -> Path:
+    return Path(getattr(request.app.state, "db_path", settings.database_path))
+
+
+def _is_authed(request: Request) -> bool:
+    token = request.cookies.get("dr_admin_session")
+    if not token:
+        return False
+    try:
+        data = serializer.loads(token, max_age=86400 * 7)
+        return data.get("role") == "admin"
+    except BadSignature:
+        return False
+
+
+@app.get("/health")
+async def health() -> dict[str, Any]:
+    catalog = load_catalog(settings.data_dir, active_phase=settings.active_phase)
+    return {
+        "status": "ok",
+        "active_phase": settings.active_phase,
+        "dragons_loaded": len(catalog.dragons),
+        "elements_loaded": len(catalog.elements),
+    }
+
+
+@app.get("/login", response_class=HTMLResponse)
+async def login_page(request: Request, error: str = "") -> HTMLResponse:
+    return templates.TemplateResponse(request, "login.html", {"error": error})
+
+
+@app.post("/login")
+async def login_submit(request: Request, password: str = Form(...)):
+    expected = getattr(request.app.state, "admin_password", settings.web_admin_password)
+    if hmac.compare_digest(password, expected):
+        resp = RedirectResponse(url="/admin", status_code=303)
+        resp.set_cookie(
+            "dr_admin_session",
+            serializer.dumps({"role": "admin", "ts": int(time.time())}),
+            httponly=True,
+            samesite="lax",
+        )
+        return resp
+    return templates.TemplateResponse(
+        request, "login.html", {"error": "Sai mật khẩu quản trị!"}, status_code=401
+    )
+
+
+@app.post("/logout")
+async def logout():
+    resp = RedirectResponse(url="/login", status_code=303)
+    resp.delete_cookie("dr_admin_session")
+    return resp
+
+
+@app.get("/admin", response_class=HTMLResponse)
+async def admin_dashboard(request: Request, msg: str = "", err: str = ""):
+    if not _is_authed(request):
+        return RedirectResponse(url="/login", status_code=303)
+
+    catalog = load_catalog(settings.data_dir, active_phase=settings.active_phase)
+    db = await open_db(_get_db_path(request))
+    try:
+        p_cur = await db.execute(
+            """
+            SELECT p.*, (SELECT COUNT(*) FROM player_dragons d WHERE d.user_id = p.user_id) AS dragon_count
+            FROM players p ORDER BY p.arena_elo DESC, p.gems DESC
+            """
+        )
+        players = [dict(r) for r in await p_cur.fetchall()]
+
+        l_cur = await db.execute(
+            """
+            SELECT l.*, p.username FROM currency_ledger l
+            LEFT JOIN players p ON p.user_id = l.user_id
+            ORDER BY l.tx_id DESC LIMIT 25
+            """
+        )
+        ledger = [dict(r) for r in await l_cur.fetchall()]
+
+        active_race = await get_active_race(db)
+        race_lb = await get_race_leaderboard(db, int(active_race["race_id"])) if active_race else []
+    finally:
+        await db.close()
+
+    dragons_sorted = [catalog.dragons[k] for k in sorted(catalog.dragons.keys())]
+    heroics = [d for d in dragons_sorted if d.rarity == "H"]
+    return templates.TemplateResponse(
+        request,
+        "admin.html",
+        {
+            "players": players,
+            "ledger": ledger,
+            "dragons": dragons_sorted,
+            "heroics": heroics,
+            "elements": catalog.elements,
+            "active_race": active_race,
+            "race_lb": race_lb,
+            "msg": msg,
+            "err": err,
+        },
+    )
+
+
+@app.post("/admin/grant_currency")
+async def admin_grant_currency(
+    request: Request,
+    user_id: int = Form(...),
+    currency: str = Form(...),
+    delta: int = Form(...),
+    reason: str = Form("admin_donate"),
+    bill_ref: str = Form(""),
+):
+    if not _is_authed(request):
+        return JSONResponse({"ok": False, "error": "Unauthorized"}, status_code=401)
+    db = await open_db(_get_db_path(request))
+    try:
+        await ensure_player(db, user_id)
+        ref = bill_ref.strip() or None
+        new_bal = await apply_currency_delta(db, user_id, currency, delta, reason.strip() or "admin_grant", ref_id=ref)
+        return RedirectResponse(
+            url=f"/admin?msg=Đã+cập+nhật+{delta:+d}+{currency}+cho+{user_id}+(Số+dư:+{new_bal:,})",
+            status_code=303,
+        )
+    except (ValueError, InsufficientFundsError, DuplicateTransactionError) as exc:
+        return RedirectResponse(url=f"/admin?err={exc}", status_code=303)
+    finally:
+        await db.close()
+
+
+@app.post("/admin/grant_dragon")
+async def admin_grant_dragon(
+    request: Request,
+    user_id: int = Form(...),
+    species_id: str = Form(...),
+    level: int = Form(1),
+    stars: int = Form(0),
+    is_shiny: int = Form(0),
+):
+    if not _is_authed(request):
+        return JSONResponse({"ok": False, "error": "Unauthorized"}, status_code=401)
+    catalog = load_catalog(settings.data_dir, active_phase=settings.active_phase)
+    sid = species_id.zfill(3)
+    if sid not in catalog.dragons:
+        return RedirectResponse(url="/admin?err=Mã+rồng+không+tồn+tại", status_code=303)
+    lv = max(1, min(MAX_LEVEL, level))
+    st = max(0, min(MAX_STARS, stars))
+    ts = int(time.time())
+
+    db = await open_db(_get_db_path(request))
+    try:
+        await ensure_player(db, user_id)
+        await db.execute("BEGIN IMMEDIATE")
+        await db.execute(
+            """
+            INSERT INTO player_dragons (dragon_uid, user_id, species_id, level, stars, is_shiny, habitat_id, status, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, NULL, 'IDLE', ?)
+            """,
+            (uuid.uuid4().hex, user_id, sid, lv, st, 1 if is_shiny else 0, ts),
+        )
+        await db.execute("COMMIT")
+        sp = catalog.dragons[sid]
+        return RedirectResponse(
+            url=f"/admin?msg=Đã+tặng+{sp.name_vi}+Lv.{lv}+{st}★+cho+{user_id}",
+            status_code=303,
+        )
+    finally:
+        await db.close()
+
+
+@app.post("/admin/grant_orbs")
+async def admin_grant_orbs(
+    request: Request,
+    user_id: int = Form(...),
+    species_id: str = Form(...),
+    amount: int = Form(...),
+):
+    if not _is_authed(request):
+        return JSONResponse({"ok": False, "error": "Unauthorized"}, status_code=401)
+    catalog = load_catalog(settings.data_dir, active_phase=settings.active_phase)
+    sid = species_id.zfill(3)
+    if sid not in catalog.dragons or amount <= 0:
+        return RedirectResponse(url="/admin?err=Tham+số+Mảnh+không+hợp+lệ", status_code=303)
+    db = await open_db(_get_db_path(request))
+    try:
+        await ensure_player(db, user_id)
+        await db.execute("BEGIN IMMEDIATE")
+        total = await grant_orbs_in_tx(db, user_id, sid, amount)
+        await db.execute("COMMIT")
+        return RedirectResponse(
+            url=f"/admin?msg=Đã+cấp+{amount}+Mảnh+#{sid}+cho+{user_id}+(Tổng:+{total})",
+            status_code=303,
+        )
+    finally:
+        await db.close()
+
+
+@app.post("/admin/race/start")
+async def admin_start_race(
+    request: Request,
+    season_no: int = Form(...),
+    heroic_species_id: str = Form("056"),
+    duration_days: int = Form(7),
+):
+    if not _is_authed(request):
+        return JSONResponse({"ok": False, "error": "Unauthorized"}, status_code=401)
+    db = await open_db(_get_db_path(request))
+    try:
+        res = await start_heroic_race(db, season_no, heroic_species_id.zfill(3), duration_days)
+        return RedirectResponse(
+            url=f"/admin?msg=Đã+mở+Heroic+Race+Mùa+#{res['season_no']}",
+            status_code=303,
+        )
+    except Exception as exc:
+        return RedirectResponse(url=f"/admin?err={exc}", status_code=303)
+    finally:
+        await db.close()
+
+
+@app.post("/admin/race/settle")
+async def admin_settle_race(request: Request, race_id: int = Form(...)):
+    if not _is_authed(request):
+        return JSONResponse({"ok": False, "error": "Unauthorized"}, status_code=401)
+    catalog = load_catalog(settings.data_dir, active_phase=settings.active_phase)
+    db = await open_db(_get_db_path(request))
+    try:
+        res = await settle_heroic_race(db, catalog, race_id)
+        return RedirectResponse(
+            url=f"/admin?msg=Đã+chốt+sổ+Heroic+Race+#{race_id}+({len(res['payouts'])}+người+nhận+thưởng)",
+            status_code=303,
+        )
+    except Exception as exc:
+        return RedirectResponse(url=f"/admin?err={exc}", status_code=303)
+    finally:
+        await db.close()

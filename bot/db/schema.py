@@ -1,0 +1,192 @@
+from __future__ import annotations
+
+from pathlib import Path
+import aiosqlite
+
+SCHEMA_SQL = """
+PRAGMA journal_mode = WAL;
+PRAGMA foreign_keys = ON;
+PRAGMA busy_timeout = 5000;
+
+CREATE TABLE IF NOT EXISTS players (
+    user_id            INTEGER PRIMARY KEY,
+    username           TEXT    NOT NULL DEFAULT '',
+    gold               INTEGER NOT NULL DEFAULT 1500 CHECK (gold >= 0),
+    food               INTEGER NOT NULL DEFAULT 500  CHECK (food >= 0),
+    gems               INTEGER NOT NULL DEFAULT 30   CHECK (gems >= 0),
+    vip_level          INTEGER NOT NULL DEFAULT 0,
+    monthly_pass_until INTEGER NOT NULL DEFAULT 0,
+    max_islands        INTEGER NOT NULL DEFAULT 1,
+    max_breed_slots    INTEGER NOT NULL DEFAULT 1,
+    max_hatch_slots    INTEGER NOT NULL DEFAULT 2,
+    pity_breed         INTEGER NOT NULL DEFAULT 0,
+    pity_gacha         INTEGER NOT NULL DEFAULT 0,
+    golden_nets        INTEGER NOT NULL DEFAULT 0 CHECK (golden_nets >= 0),
+    breed_stones       INTEGER NOT NULL DEFAULT 0 CHECK (breed_stones >= 0),
+    arena_elo          INTEGER NOT NULL DEFAULT 1000,
+    version            INTEGER NOT NULL DEFAULT 1,
+    created_at         INTEGER NOT NULL,
+    updated_at         INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS islands (
+    island_id   INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id     INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
+    slot_index  INTEGER NOT NULL CHECK (slot_index BETWEEN 1 AND 5),
+    theme       TEXT    NOT NULL DEFAULT 'starter',
+    unlocked_at INTEGER NOT NULL,
+    UNIQUE(user_id, slot_index)
+);
+
+CREATE TABLE IF NOT EXISTS habitats (
+    habitat_id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id           INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
+    island_slot       INTEGER NOT NULL DEFAULT 1,
+    grid_slot         INTEGER NOT NULL CHECK (grid_slot BETWEEN 1 AND 6),
+    element           TEXT    NOT NULL,
+    level             INTEGER NOT NULL DEFAULT 1 CHECK (level BETWEEN 1 AND 3),
+    last_collected_at INTEGER NOT NULL,
+    created_at        INTEGER NOT NULL,
+    UNIQUE(user_id, island_slot, grid_slot)
+);
+
+CREATE TABLE IF NOT EXISTS farms (
+    farm_id    INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id    INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
+    slot_index INTEGER NOT NULL CHECK (slot_index BETWEEN 1 AND 6),
+    crop_type  TEXT,
+    started_at INTEGER NOT NULL DEFAULT 0,
+    finish_at  INTEGER NOT NULL DEFAULT 0,
+    claimed    INTEGER NOT NULL DEFAULT 1,
+    UNIQUE(user_id, slot_index)
+);
+
+CREATE TABLE IF NOT EXISTS player_dragons (
+    dragon_uid  TEXT    PRIMARY KEY,
+    user_id     INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
+    species_id  TEXT    NOT NULL,
+    nickname    TEXT,
+    level       INTEGER NOT NULL DEFAULT 1 CHECK (level BETWEEN 1 AND 40),
+    stars       INTEGER NOT NULL DEFAULT 0 CHECK (stars BETWEEN 0 AND 5),
+    is_shiny    INTEGER NOT NULL DEFAULT 0,
+    habitat_id  INTEGER REFERENCES habitats(habitat_id) ON DELETE SET NULL,
+    status      TEXT    NOT NULL DEFAULT 'IDLE' CHECK (status IN ('IDLE', 'BREEDING', 'EMPOWERING', 'ARENA')),
+    created_at  INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_player_dragons_user ON player_dragons(user_id);
+CREATE INDEX IF NOT EXISTS idx_player_dragons_habitat ON player_dragons(habitat_id);
+
+CREATE TABLE IF NOT EXISTS breeding_slots (
+    slot_id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id           INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
+    slot_index        INTEGER NOT NULL CHECK (slot_index BETWEEN 1 AND 2),
+    parent1_uid       TEXT    NOT NULL REFERENCES player_dragons(dragon_uid),
+    parent2_uid       TEXT    NOT NULL REFERENCES player_dragons(dragon_uid),
+    result_species_id TEXT    NOT NULL,
+    result_shiny      INTEGER NOT NULL DEFAULT 0,
+    started_at        INTEGER NOT NULL,
+    finish_at         INTEGER NOT NULL,
+    claimed           INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_breeding_active ON breeding_slots(user_id, claimed);
+
+CREATE TABLE IF NOT EXISTS hatchery_slots (
+    slot_id    INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id    INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
+    slot_index INTEGER NOT NULL CHECK (slot_index BETWEEN 1 AND 4),
+    species_id TEXT    NOT NULL,
+    is_shiny   INTEGER NOT NULL DEFAULT 0,
+    source     TEXT    NOT NULL DEFAULT 'BREED',
+    started_at INTEGER NOT NULL,
+    finish_at  INTEGER NOT NULL,
+    claimed    INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_hatchery_active ON hatchery_slots(user_id, claimed);
+
+CREATE TABLE IF NOT EXISTS player_orbs (
+    user_id    INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
+    species_id TEXT    NOT NULL,
+    amount     INTEGER NOT NULL DEFAULT 0 CHECK (amount >= 0),
+    PRIMARY KEY (user_id, species_id)
+);
+
+CREATE TABLE IF NOT EXISTS trade_offers (
+    trade_id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    proposer_id     INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
+    target_id       INTEGER REFERENCES players(user_id) ON DELETE SET NULL,
+    give_species_id TEXT    NOT NULL,
+    want_species_id TEXT    NOT NULL,
+    amount          INTEGER NOT NULL CHECK (amount > 0),
+    status          TEXT    NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN', 'COMPLETED', 'CANCELLED')),
+    version         INTEGER NOT NULL DEFAULT 1,
+    created_at      INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS wild_spawns (
+    spawn_id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    channel_id     INTEGER NOT NULL,
+    species_id     TEXT    NOT NULL,
+    is_shiny       INTEGER NOT NULL DEFAULT 0,
+    answer_element TEXT    NOT NULL,
+    claimed_by     INTEGER REFERENCES players(user_id),
+    spawned_at     INTEGER NOT NULL,
+    expires_at     INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_wild_spawns_open ON wild_spawns(channel_id, claimed_by, expires_at);
+
+CREATE TABLE IF NOT EXISTS heroic_races (
+    race_id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    season_no        INTEGER NOT NULL UNIQUE,
+    heroic_species_id TEXT   NOT NULL,
+    starts_at        INTEGER NOT NULL,
+    ends_at          INTEGER NOT NULL,
+    status           TEXT    NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('SCHEDULED', 'ACTIVE', 'SETTLED'))
+);
+
+CREATE TABLE IF NOT EXISTS race_progress (
+    race_id            INTEGER NOT NULL REFERENCES heroic_races(race_id) ON DELETE CASCADE,
+    user_id            INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
+    lap                INTEGER NOT NULL DEFAULT 1 CHECK (lap BETWEEN 1 AND 5),
+    node               INTEGER NOT NULL DEFAULT 1 CHECK (node BETWEEN 1 AND 4),
+    task_progress_json TEXT    NOT NULL DEFAULT '{}',
+    pool_json          TEXT    NOT NULL DEFAULT '{}',
+    finished_at        INTEGER,
+    rewarded           INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (race_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS arena_matches (
+    match_id   TEXT    PRIMARY KEY,
+    week_id    TEXT    NOT NULL,
+    rule_id    TEXT    NOT NULL,
+    p1_id      INTEGER NOT NULL REFERENCES players(user_id),
+    p2_id      INTEGER,
+    state_json TEXT    NOT NULL,
+    winner_id  INTEGER,
+    version    INTEGER NOT NULL DEFAULT 1,
+    rewarded   INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS currency_ledger (
+    tx_id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id       INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
+    currency      TEXT    NOT NULL CHECK (currency IN ('gold', 'food', 'gems')),
+    delta         INTEGER NOT NULL,
+    balance_after INTEGER NOT NULL CHECK (balance_after >= 0),
+    reason        TEXT    NOT NULL,
+    ref_id        TEXT,
+    created_at    INTEGER NOT NULL,
+    UNIQUE(user_id, currency, ref_id)
+);
+CREATE INDEX IF NOT EXISTS idx_ledger_user ON currency_ledger(user_id, created_at);
+"""
+
+
+async def open_db(db_path: Path | str) -> aiosqlite.Connection:
+    path = Path(db_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = await aiosqlite.connect(str(path), isolation_level=None)
+    conn.row_factory = aiosqlite.Row
+    await conn.executescript(SCHEMA_SQL)
+    return conn

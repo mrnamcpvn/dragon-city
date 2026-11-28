@@ -1,0 +1,259 @@
+from __future__ import annotations
+
+import random
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from bot.db.schema import open_db
+from bot.engine.catalog import load_catalog
+from bot.engine.dragon_engine import list_player_dragons
+from bot.engine.economy import apply_currency_delta, ensure_player, get_balances
+from bot.engine.empower_engine import (
+    accept_trade_offer,
+    cancel_trade_offer,
+    create_trade_offer,
+    empower_dragon,
+    get_player_orbs,
+    grant_orbs_in_tx,
+    recall_dragon,
+    summon_dragon_from_orbs,
+)
+from bot.engine.race_engine import (
+    get_race_leaderboard,
+    record_race_action,
+    settle_heroic_race,
+    skip_race_node_with_gems,
+    start_heroic_race,
+)
+from bot.engine.shop_engine import buy_gem_shop_item
+from bot.renderer.card_renderer import CardRenderer
+from bot.renderer.pool import RenderPool
+from web.app import app
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+@pytest.mark.asyncio
+async def test_recall_empower_summon_and_13_player_orb_trade(tmp_path: Path):
+    catalog = load_catalog(ROOT / "data", active_phase=1)
+    db = await open_db(tmp_path / "orbs.db")
+    t0 = 1_700_000_000
+    try:
+        await ensure_player(db, 5001, "Alice", now=t0)
+        await ensure_player(db, 5002, "Bob", now=t0)
+
+        # Starter Alice has 2 dragons (#001 Lv4, #004 Lv4). Recall #004 -> +40 Orbs!
+        dragons = await list_player_dragons(db, catalog, 5001)
+        d004 = next(d for d in dragons if d["species_id"] == "004")
+        d001 = next(d for d in dragons if d["species_id"] == "001")
+        rec = await recall_dragon(db, catalog, 5001, d004["dragon_uid"])
+        assert rec["orbs_gained"] == 40
+
+        # Cannot recall last remaining dragon (#001)
+        with pytest.raises(ValueError):
+            await recall_dragon(db, catalog, 5001, d001["dragon_uid"])
+
+        # Grant 80 Orbs of #001 -> Empower #001 to 1★ (exact delta!)
+        await db.execute("BEGIN IMMEDIATE")
+        await grant_orbs_in_tx(db, 5001, "001", 100)
+        await grant_orbs_in_tx(db, 5001, "049", 50)
+        await grant_orbs_in_tx(db, 5002, "050", 50)
+        await db.execute("COMMIT")
+
+        emp = await empower_dragon(db, catalog, 5001, d001["dragon_uid"])
+        assert emp["new_stars"] == 1
+        assert emp["remaining_orbs"] == 20
+
+        # Summon #004 from 40 Orbs into Hatchery
+        sum_res = await summon_dragon_from_orbs(db, catalog, 5001, "004", now=t0)
+        assert sum_res["orbs_spent"] == 40
+        assert sum_res["remaining_orbs"] == 0
+
+        # Atomic Trade between Alice (gives 20x #049) & Bob (gives 20x #050)
+        g_alice_before = (await get_balances(db, 5001))["gold"]
+        offer = await create_trade_offer(db, catalog, 5001, "049", "050", 20, now=t0)
+        assert (await get_balances(db, 5001))["gold"] == g_alice_before - 200
+        assert (await get_player_orbs(db, 5001))["049"] == 30  # 20 escrowed
+
+        await accept_trade_offer(db, offer["trade_id"], 5002)
+        alice_orbs = await get_player_orbs(db, 5001)
+        bob_orbs = await get_player_orbs(db, 5002)
+        assert alice_orbs["049"] == 30 and alice_orbs["050"] == 20
+        assert bob_orbs["049"] == 20 and bob_orbs["050"] == 30
+
+        # Double-accept MUST fail
+        with pytest.raises(ValueError):
+            await accept_trade_offer(db, offer["trade_id"], 5002)
+
+        # Create + Cancel refunds escrowed Orbs cleanly
+        offer2 = await create_trade_offer(db, catalog, 5001, "049", "050", 10, now=t0 + 5)
+        assert (await get_player_orbs(db, 5001))["049"] == 20
+        await cancel_trade_offer(db, offer2["trade_id"], 5001)
+        assert (await get_player_orbs(db, 5001))["049"] == 30
+    finally:
+        await db.close()
+
+
+@pytest.mark.asyncio
+async def test_heroic_race_full_lifecycle_anti_farm_and_idempotent_settle(tmp_path: Path):
+    catalog = load_catalog(ROOT / "data", active_phase=1)
+    db = await open_db(tmp_path / "race.db")
+    t0 = 1_700_000_000
+    try:
+        for uid in (6001, 6002, 6003):
+            await ensure_player(db, uid, f"Racer{uid}", now=t0)
+            await apply_currency_delta(db, uid, "gems", 1000, "test_gems", now=t0)
+
+        race = await start_heroic_race(db, season_no=1, heroic_species_id="056", duration_days=7, now=t0)
+        rid = race["race_id"]
+
+        # Lap 1 Node 1 is collect_gold (target=4, pool_max=3, regen=1800s) -> anti-farm caps at 3 immediately!
+        r1 = await record_race_action(db, 6001, "collect_gold", amount=5, now=t0)
+        assert r1["credited"] == 3
+        r2 = await record_race_action(db, 6001, "collect_gold", amount=1, now=t0 + 60)
+        assert r2["credited"] == 0 and r2["pool_empty"] is True
+        # After 30 minutes (1800s), pool regens 1 -> completes Node 1 -> advances to Lap 1 Node 2!
+        r3 = await record_race_action(db, 6001, "collect_gold", amount=1, now=t0 + 1800)
+        assert r3["node_completed"] is True and r3["lap"] == 1 and r3["node"] == 2
+
+        # Racer 6001 uses Gems to rush all the way to Lap 5 Node 4 finish!
+        for step in range(19):
+            sk = await skip_race_node_with_gems(db, 6001, now=t0 + 2000 + step)
+        assert sk["finished"] is True
+
+        # Racer 6002 reaches Lap 3 Node 1 (qualifies for Top 2-5 Legendary + 80 Heroic Orbs)
+        for step in range(8):
+            await skip_race_node_with_gems(db, 6002, now=t0 + 2000 + step)
+        # Racer 6003 stays at Lap 1 Node 1 (participation tier)
+        await record_race_action(db, 6003, "collect_gold", amount=1, now=t0 + 2100)
+
+        lb = await get_race_leaderboard(db, rid)
+        assert [r["user_id"] for r in lb] == [6001, 6002, 6003]
+
+        # Settle race & verify payouts
+        settled = await settle_heroic_race(db, catalog, rid, now=t0 + 50000)
+        assert settled["already_settled"] is False
+        p_map = {p["user_id"]: p["items"] for p in settled["payouts"]}
+        assert any("056" in it for it in p_map[6001])  # Heroic #056 won!
+        assert any("orbs:056x80" in it for it in p_map[6002])  # Top 2-5 gets 80 Heroic Orbs!
+        assert any("food:+15000" in it for it in p_map[6003])  # Participation reward!
+
+        # Idempotent re-settle MUST NOT double-reward
+        g1_before = (await get_balances(db, 6001))["gems"]
+        settled2 = await settle_heroic_race(db, catalog, rid, now=t0 + 50010)
+        assert settled2["already_settled"] is True
+        assert (await get_balances(db, 6001))["gems"] == g1_before
+    finally:
+        await db.close()
+
+
+@pytest.mark.asyncio
+async def test_gem_shop_mythic_pity_and_party_fireworks(tmp_path: Path):
+    catalog = load_catalog(ROOT / "data", active_phase=1)
+    db = await open_db(tmp_path / "shop.db")
+    t0 = 1_700_000_000
+    try:
+        await ensure_player(db, 7001, "Whale", now=t0)
+        await apply_currency_delta(db, 7001, "gems", 2000, "donate", now=t0)
+
+        # Unlock Breed Slot #2 & Hatch Slot #3
+        b2 = await buy_gem_shop_item(db, catalog, 7001, "breed_slot_2", now=t0)
+        assert b2["cost_gems"] == 250
+        with pytest.raises(ValueError):
+            await buy_gem_shop_item(db, catalog, 7001, "breed_slot_2", now=t0 + 1)
+
+        # Party Fireworks grants +1 Golden Net and 60m server buff
+        fw = await buy_gem_shop_item(db, catalog, 7001, "party_fireworks", now=t0 + 2)
+        assert fw["party_buff_until"] == t0 + 2 + 3600
+
+        # Force Mythic Chest pity=9 -> 10th pull GUARANTEES Mythic (#054 or #055)!
+        await db.execute("UPDATE players SET pity_gacha = 9 WHERE user_id = 7001")
+        gacha = await buy_gem_shop_item(db, catalog, 7001, "mythic_chest", now=t0 + 3, rng=random.Random(1))
+        assert gacha["gacha_tier"] == "MYTHIC"
+        assert gacha["species_id"] in ("054", "055")
+        assert gacha["pity_after"] == 0
+    finally:
+        await db.close()
+
+
+def test_web_admin_dashboard_auth_grants_and_css_resilience(tmp_path: Path):
+    app.state.db_path = tmp_path / "web_admin.db"
+    app.state.admin_password = "test-secret-password"
+
+    with TestClient(app) as client:
+        # Unauthenticated /admin redirects to /login
+        r0 = client.get("/admin", follow_redirects=False)
+        assert r0.status_code == 303 and r0.headers["location"] == "/login"
+
+        # Login with correct password
+        r_login = client.post("/login", data={"password": "test-secret-password"}, follow_redirects=False)
+        assert r_login.status_code == 303
+
+        # Grant 500 Gems with bill_ref (idempotent!)
+        r_g1 = client.post(
+            "/admin/grant_currency",
+            data={"user_id": 8001, "currency": "gems", "delta": 500, "reason": "donate_vcb", "bill_ref": "VCB-999"},
+            follow_redirects=False,
+        )
+        assert r_g1.status_code == 303 and "msg=" in r_g1.headers["location"]
+
+        # Duplicate bill_ref rejected cleanly (no double Gems!)
+        r_g2 = client.post(
+            "/admin/grant_currency",
+            data={"user_id": 8001, "currency": "gems", "delta": 500, "reason": "donate_vcb", "bill_ref": "VCB-999"},
+            follow_redirects=False,
+        )
+        assert r_g2.status_code == 303 and "err=" in r_g2.headers["location"]
+
+        # Grant Dragon #056 & Start Heroic Race via Admin
+        r_d = client.post(
+            "/admin/grant_dragon",
+            data={"user_id": 8001, "species_id": "056", "level": 40, "stars": 5, "is_shiny": 1},
+            follow_redirects=False,
+        )
+        assert r_d.status_code == 303 and "msg=" in r_d.headers["location"]
+
+        r_race = client.post(
+            "/admin/race/start",
+            data={"season_no": 1, "heroic_species_id": "056", "duration_days": 7},
+            follow_redirects=False,
+        )
+        assert r_race.status_code == 303 and "msg=" in r_race.headers["location"]
+
+        # Verify Admin HTML renders cleanly and enforces CSS Resilience Protocol
+        page = client.get("/admin")
+        assert page.status_code == 200
+        assert "8001" in page.text and "VCB-999" in page.text
+        assert "text-overflow: ellipsis" in page.text
+        assert "max-width: 100%" in page.text
+
+
+@pytest.mark.asyncio
+async def test_render_heroic_race_track_13_players(tmp_path: Path):
+    catalog = load_catalog(ROOT / "data", active_phase=1)
+    pool = RenderPool(max_pages=1)
+    await pool.start()
+    try:
+        renderer = CardRenderer(pool, catalog, ROOT / "assets", tmp_path / "cache")
+        names = ["AnhNam", "MinhPro", "LinhKute", "DucDev", "HuyBoss", "TrangQA", "TuanBA", "PhongOps", "VyUI", "KhoaBE", "NganPM", "BaoTest", "SonLead"]
+        lb = [
+            {
+                "rank": i + 1,
+                "user_id": 9000 + i,
+                "username": names[i],
+                "lap": max(1, 5 - i // 3),
+                "node": max(1, 4 - (i % 4)),
+                "nodes_cleared": max(1, 19 - i),
+                "progress_count": 3,
+                "target_count": 4,
+                "task_label": "Thắng Đấu Trường 3v3" if i % 2 == 0 else "Lai Tạo / Ấp Nở Rồng",
+                "finished_at": 1700005000 if i == 0 else None,
+            }
+            for i in range(13)
+        ]
+        png = await renderer.render_heroic_race(1, "056", 2 * 86400 + 5 * 3600, lb)
+        assert png[:8] == b"\x89PNG\r\n\x1a\n" and len(png) > 35_000
+    finally:
+        await pool.close()

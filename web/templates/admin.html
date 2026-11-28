@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dragon Realm — Bảng Quản Trị Admin</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 24px; background: #0c1124; color: #f1f5f9;
+    font-family: "Segoe UI", system-ui, sans-serif;
+  }
+  .wrap { max-width: 1280px; margin: 0 auto; }
+  .topbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; }
+  .topbar h1 { margin: 0; font-size: 22px; }
+  .alert { padding: 11px 15px; border-radius: 10px; margin-bottom: 16px; font-size: 14px; font-weight: 600; }
+  .alert.ok { background: rgba(34,197,94,0.16); border: 1px solid #22c55e; color: #bbf7d0; }
+  .alert.err { background: rgba(239,68,68,0.16); border: 1px solid #ef4444; color: #fecaca; }
+
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; margin-bottom: 20px; }
+  .card {
+    background: #151c36; border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 14px; padding: 18px; min-width: 0; overflow: hidden;
+  }
+  .card h2 { margin: 0 0 12px; font-size: 16px; color: #fde047; }
+  label { display: block; font-size: 12px; color: #94a3b8; margin: 8px 0 4px; font-weight: 700; }
+
+  /* Mandatory CSS Resilience Protocol — prevents long option labels from breaking Grid */
+  input, select, button {
+    width: 100%; max-width: 100%; box-sizing: border-box; min-width: 0;
+    padding: 9px 11px; border-radius: 9px; font-size: 13.5px;
+  }
+  select {
+    text-overflow: ellipsis; white-space: nowrap; overflow: hidden;
+  }
+  input, select {
+    background: #0c1124; border: 1px solid #334155; color: #f8fafc;
+  }
+  button {
+    margin-top: 12px; border: none; font-weight: 800; cursor: pointer;
+    background: linear-gradient(90deg, #f59e0b, #eab308); color: #090d1a;
+  }
+  button.danger { background: #ef4444; color: #fff; }
+  button.sec { background: #334155; color: #f8fafc; width: auto; padding: 8px 14px; margin: 0; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid rgba(255,255,255,0.08); }
+  th { color: #94a3b8; font-size: 11.5px; text-transform: uppercase; }
+  .table-wrap { overflow-x: auto; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <h1>🐉 Dragon Realm — Web Admin Dashboard</h1>
+    <form method="post" action="/logout"><button type="submit" class="sec">Đăng Xuất</button></form>
+  </div>
+
+  {% if msg %}<div class="alert ok">✅ {{ msg }}</div>{% endif %}
+  {% if err %}<div class="alert err">⚠️ {{ err }}</div>{% endif %}
+
+  <div class="grid">
+    <!-- 1. Duyệt Donate Gems / Tài Nguyên -->
+    <div class="card">
+      <h2>💎 Duyệt Donate &amp; Cộng/Trừ Tài Nguyên</h2>
+      <form method="post" action="/admin/grant_currency">
+        <label>Discord User ID</label>
+        <input type="number" name="user_id" required placeholder="vd: 123456789012345678">
+        <label>Loại Tiền Tệ</label>
+        <select name="currency">
+          <option value="gems">💎 Gems (Tiền Donate)</option>
+          <option value="gold">🪙 Vàng (Gold)</option>
+          <option value="food">🍖 Trái Cây (Food)</option>
+        </select>
+        <label>Số Lượng (âm để thu hồi)</label>
+        <input type="number" name="delta" required value="100">
+        <label>Lý Do</label>
+        <input type="text" name="reason" value="admin_donate_approved">
+        <label>Mã Bill Chống Trùng (Tùy chọn)</label>
+        <input type="text" name="bill_ref" placeholder="vd: VCB-20261128-001">
+        <button type="submit">Xác Nhận Cập Nhật Sổ Cái</button>
+      </form>
+    </div>
+
+    <!-- 2. Cấp Tặng Rồng -->
+    <div class="card">
+      <h2>🐉 Cấp Tặng Rồng (56 Loài GĐ 1)</h2>
+      <form method="post" action="/admin/grant_dragon">
+        <label>Discord User ID</label>
+        <input type="number" name="user_id" required placeholder="Discord User ID">
+        <label>Chọn Loài Rồng</label>
+        <select name="species_id">
+          {% for d in dragons %}
+          <option value="{{ d.id }}">#{{ d.id }} — {{ d.name_vi }} ({{ d.name_en }} | {{ d.rarity }})</option>
+          {% endfor %}
+        </select>
+        <label>Cấp Độ (1–40)</label>
+        <input type="number" name="level" min="1" max="40" value="1">
+        <label>Số Sao (0–5★)</label>
+        <input type="number" name="stars" min="0" max="5" value="0">
+        <label>Biến Thể Shiny Đột Biến</label>
+        <select name="is_shiny">
+          <option value="0">Thường</option>
+          <option value="1">✨ Shiny Đột Biến</option>
+        </select>
+        <button type="submit">Tặng Rồng Ngay</button>
+      </form>
+    </div>
+
+    <!-- 3. Cấp Mảnh Rồng & Heroic Race -->
+    <div class="card">
+      <h2>🔮 Cấp Mảnh Rồng (Orbs)</h2>
+      <form method="post" action="/admin/grant_orbs">
+        <label>Discord User ID</label>
+        <input type="number" name="user_id" required>
+        <label>Loài Rồng</label>
+        <select name="species_id">
+          {% for d in dragons %}
+          <option value="{{ d.id }}">#{{ d.id }} — {{ d.name_vi }} ({{ d.rarity }})</option>
+          {% endfor %}
+        </select>
+        <label>Số Mảnh</label>
+        <input type="number" name="amount" min="1" value="80">
+        <button type="submit">Cấp Mảnh Orbs</button>
+      </form>
+    </div>
+
+    <!-- 4. Điều Hành Heroic Race -->
+    <div class="card">
+      <h2>🏆 Điều Hành Heroic Race (13 Người)</h2>
+      {% if active_race %}
+        <p style="font-size:13px; color:#86efac;">Đang diễn ra: <strong>Mùa #{{ active_race.season_no }}</strong> (Prize #{{ active_race.heroic_species_id }} • {{ race_lb|length }} tay đua)</p>
+        <form method="post" action="/admin/race/settle">
+          <input type="hidden" name="race_id" value="{{ active_race.race_id }}">
+          <button type="submit" class="danger">Chốt Sổ &amp; Trao Thưởng Mùa #{{ active_race.season_no }}</button>
+        </form>
+      {% else %}
+        <form method="post" action="/admin/race/start">
+          <label>Số Mùa (Season #)</label>
+          <input type="number" name="season_no" min="1" value="1" required>
+          <label>Rồng Thần Giải Nhất (Heroic)</label>
+          <select name="heroic_species_id">
+            {% for h in heroics %}
+            <option value="{{ h.id }}">#{{ h.id }} — {{ h.name_vi }} ({{ h.name_en }})</option>
+            {% endfor %}
+          </select>
+          <label>Thời Lượng (Ngày)</label>
+          <input type="number" name="duration_days" min="1" max="14" value="7">
+          <button type="submit">Mở Mùa Heroic Race Mới</button>
+        </form>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="card" style="margin-bottom:20px;">
+    <h2>👥 Danh Sách Người Chơi ({{ players|length }})</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>User ID</th><th>Tên</th><th>🪙 Gold</th><th>🍖 Food</th><th>💎 Gems</th><th>🐉 Số Rồng</th><th>🏆 ELO</th></tr></thead>
+        <tbody>
+          {% for p in players %}
+          <tr>
+            <td><code>{{ p.user_id }}</code></td>
+            <td>{{ p.username }}</td>
+            <td>{{ "{:,}".format(p.gold) }}</td>
+            <td>{{ "{:,}".format(p.food) }}</td>
+            <td style="color:#f9a8d4; font-weight:800;">{{ "{:,}".format(p.gems) }}</td>
+            <td>{{ p.dragon_count }}</td>
+            <td>{{ p.arena_elo }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>📒 Sổ Cái Giao Dịch Gần Nhất (Currency Ledger — Single Source of Truth)</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>TX</th><th>Người Chơi</th><th>Loại</th><th>Biến Động</th><th>Số Dư Sau</th><th>Lý Do</th><th>Ref ID</th></tr></thead>
+        <tbody>
+          {% for l in ledger %}
+          <tr>
+            <td>#{{ l.tx_id }}</td>
+            <td>{{ l.username or l.user_id }}</td>
+            <td>{{ l.currency }}</td>
+            <td style="color:{{ '#4ade80' if l.delta >= 0 else '#f87171' }}; font-weight:800;">{{ "{:+,}".format(l.delta) }}</td>
+            <td>{{ "{:,}".format(l.balance_after) }}</td>
+            <td>{{ l.reason }}</td>
+            <td><code>{{ l.ref_id or '' }}</code></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+</body>
+</html>

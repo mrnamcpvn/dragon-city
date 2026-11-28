@@ -1,0 +1,112 @@
+# Cấu hình công thức lai tạo & hệ thống bảo hiểm (Pity) Giai đoạn 1
+config:
+  min_parent_level: 4
+  pity_epic_plus_threshold: 10
+  level_bonus_15: 0.15
+  level_bonus_30: 0.30
+  shiny_base_chance: 0.015625 # 1/64
+  hatch_seconds_by_rarity:
+    C: 900       # 15 phút
+    R: 3600      # 1 giờ
+    VR: 10800    # 3 giờ
+    E: 21600     # 6 giờ
+    L: 50400     # 14 giờ
+    M: 72000     # 20 giờ
+    H: 100800    # 28 giờ
+
+# Công thức đích danh (cặp cha mẹ không phân biệt thứ tự)
+signature_recipes:
+  - parents: ["001", "004"]
+    outcomes:
+      - {species_id: "009", weight: 45}
+      - {species_id: "010", weight: 45}
+      - {species_id: "001", weight: 5}
+      - {species_id: "004", weight: 5}
+  - parents: ["001", "003"]
+    outcomes: [{species_id: "011", weight: 85}, {species_id: "001", weight: 8}, {species_id: "003", weight: 7}]
+  - parents: ["002", "004"]
+    outcomes: [{species_id: "012", weight: 45}, {species_id: "013", weight: 45}, {species_id: "002", weight: 5}, {species_id: "004", weight: 5}]
+  - parents: ["002", "003"]
+    outcomes: [{species_id: "014", weight: 85}, {species_id: "002", weight: 8}, {species_id: "003", weight: 7}]
+  - parents: ["003", "004"]
+    outcomes: [{species_id: "015", weight: 85}, {species_id: "003", weight: 8}, {species_id: "004", weight: 7}]
+  - parents: ["001", "002"]
+    outcomes: [{species_id: "016", weight: 70}, {species_id: "001", weight: 15}, {species_id: "002", weight: 15}]
+  - parents: ["001", "005"]
+    outcomes: [{species_id: "017", weight: 80}, {species_id: "001", weight: 10}, {species_id: "005", weight: 10}]
+  - parents: ["002", "005"]
+    outcomes: [{species_id: "018", weight: 80}, {species_id: "002", weight: 10}, {species_id: "005", weight: 10}]
+  - parents: ["004", "005"]
+    outcomes: [{species_id: "019", weight: 80}, {species_id: "004", weight: 10}, {species_id: "005", weight: 10}]
+  - parents: ["002", "006"]
+    outcomes: [{species_id: "020", weight: 80}, {species_id: "002", weight: 10}, {species_id: "006", weight: 10}]
+  - parents: ["004", "006"]
+    outcomes: [{species_id: "021", weight: 80}, {species_id: "004", weight: 10}, {species_id: "006", weight: 10}]
+  - parents: ["003", "006"]
+    outcomes: [{species_id: "022", weight: 80}, {species_id: "003", weight: 10}, {species_id: "006", weight: 10}]
+  - parents: ["005", "006"]
+    outcomes: [{species_id: "023", weight: 80}, {species_id: "005", weight: 10}, {species_id: "006", weight: 10}]
+  - parents: ["003", "005"]
+    outcomes: [{species_id: "024", weight: 80}, {species_id: "003", weight: 10}, {species_id: "005", weight: 10}]
+  - parents: ["009", "021"]
+    outcomes: [{species_id: "025", weight: 55}, {species_id: "009", weight: 25}, {species_id: "021", weight: 20}]
+  - parents: ["016", "020"]
+    outcomes: [{species_id: "026", weight: 55}, {species_id: "016", weight: 25}, {species_id: "020", weight: 20}]
+  - parents: ["007", "001"]
+    outcomes: [{species_id: "027", weight: 75}, {species_id: "007", weight: 13}, {species_id: "001", weight: 12}]
+  - parents: ["007", "002"]
+    outcomes: [{species_id: "028", weight: 75}, {species_id: "007", weight: 13}, {species_id: "002", weight: 12}]
+  - parents: ["007", "003"]
+    outcomes: [{species_id: "029", weight: 75}, {species_id: "007", weight: 13}, {species_id: "003", weight: 12}]
+  - parents: ["007", "004"]
+    outcomes: [{species_id: "030", weight: 75}, {species_id: "007", weight: 13}, {species_id: "004", weight: 12}]
+  - parents: ["007", "005"]
+    outcomes: [{species_id: "031", weight: 75}, {species_id: "007", weight: 13}, {species_id: "005", weight: 12}]
+  - parents: ["007", "006"]
+    outcomes: [{species_id: "032", weight: 75}, {species_id: "007", weight: 13}, {species_id: "006", weight: 12}]
+  - parents: ["008", "001"]
+    outcomes: [{species_id: "033", weight: 75}, {species_id: "008", weight: 13}, {species_id: "001", weight: 12}]
+  - parents: ["008", "002"]
+    outcomes: [{species_id: "034", weight: 75}, {species_id: "008", weight: 13}, {species_id: "002", weight: 12}]
+  - parents: ["008", "003"]
+    outcomes: [{species_id: "035", weight: 75}, {species_id: "008", weight: 13}, {species_id: "003", weight: 12}]
+  - parents: ["008", "004"]
+    outcomes: [{species_id: "036", weight: 75}, {species_id: "008", weight: 13}, {species_id: "004", weight: 12}]
+  - parents: ["008", "005"]
+    outcomes: [{species_id: "037", weight: 75}, {species_id: "008", weight: 13}, {species_id: "005", weight: 12}]
+  - parents: ["008", "006"]
+    outcomes: [{species_id: "038", weight: 75}, {species_id: "008", weight: 13}, {species_id: "006", weight: 12}]
+  # Epic recipes
+  - parents: ["009", "017"]
+    outcomes: [{species_id: "039", weight: 40}, {species_id: "009", weight: 30}, {species_id: "017", weight: 30}]
+  - parents: ["020", "034"]
+    outcomes: [{species_id: "040", weight: 40}, {species_id: "020", weight: 30}, {species_id: "034", weight: 30}]
+  - parents: ["015", "029"]
+    outcomes: [{species_id: "041", weight: 40}, {species_id: "015", weight: 30}, {species_id: "029", weight: 30}]
+  - parents: ["018", "031"]
+    outcomes: [{species_id: "042", weight: 40}, {species_id: "018", weight: 30}, {species_id: "031", weight: 30}]
+  - parents: ["020", "022"]
+    outcomes: [{species_id: "043", weight: 40}, {species_id: "020", weight: 30}, {species_id: "022", weight: 30}]
+  - parents: ["027", "032"]
+    outcomes: [{species_id: "044", weight: 40}, {species_id: "027", weight: 30}, {species_id: "032", weight: 30}]
+  - parents: ["033", "037"]
+    outcomes: [{species_id: "045", weight: 40}, {species_id: "033", weight: 30}, {species_id: "037", weight: 30}]
+  - parents: ["015", "036"]
+    outcomes: [{species_id: "046", weight: 40}, {species_id: "015", weight: 30}, {species_id: "036", weight: 30}]
+  - parents: ["028", "034"]
+    outcomes: [{species_id: "047", weight: 40}, {species_id: "028", weight: 30}, {species_id: "034", weight: 30}]
+  - parents: ["011", "014"]
+    outcomes: [{species_id: "048", weight: 40}, {species_id: "011", weight: 30}, {species_id: "014", weight: 30}]
+  # Legendary recipes
+  - parents: ["025", "027"]
+    outcomes: [{species_id: "049", weight: 20}, {species_id: "044", weight: 25}, {species_id: "025", weight: 28}, {species_id: "027", weight: 27}]
+  - parents: ["039", "044"]
+    outcomes: [{species_id: "049", weight: 28}, {species_id: "039", weight: 36}, {species_id: "044", weight: 36}]
+  - parents: ["040", "043"]
+    outcomes: [{species_id: "050", weight: 28}, {species_id: "040", weight: 36}, {species_id: "043", weight: 36}]
+  - parents: ["045", "046"]
+    outcomes: [{species_id: "051", weight: 28}, {species_id: "045", weight: 36}, {species_id: "046", weight: 36}]
+  - parents: ["042", "025"]
+    outcomes: [{species_id: "052", weight: 25}, {species_id: "042", weight: 38}, {species_id: "025", weight: 37}]
+  - parents: ["047", "041"]
+    outcomes: [{species_id: "053", weight: 28}, {species_id: "047", weight: 36}, {species_id: "041", weight: 36}]

@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    width: 1200px; height: 680px; overflow: hidden;
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    background: transparent;
+  }
+  #canvas {
+    width: 1200px; height: 680px; border-radius: 22px; overflow: hidden;
+    background: linear-gradient(150deg, #0c1228 0%, #191d46 52%, #0b1024 100%);
+    border: 3px solid #facc15;
+    color: #f8fafc; display: flex; flex-direction: column;
+  }
+  .banner {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 14px 24px;
+    background: linear-gradient(90deg, rgba(250,204,21,0.18), rgba(15,23,42,0.88) 55%, rgba(0,137,123,0.32));
+    border-bottom: 1px solid rgba(255,255,255,0.14);
+  }
+  .b-left h1 { font-size: 23px; font-weight: 900; color: #fde047; }
+  .b-left p { font-size: 12.5px; color: #cbd5e1; margin-top: 3px; }
+  .prize-box { display: flex; align-items: center; gap: 12px; }
+  .prize-box img { width: 82px; height: 82px; object-fit: contain; filter: drop-shadow(0 6px 12px rgba(0,0,0,0.65)); }
+  .prize-meta { text-align: right; }
+  .prize-tag {
+    display: inline-block; background: #facc15; color: #0b1020;
+    font-size: 10.5px; font-weight: 900; padding: 2px 9px; border-radius: 999px;
+  }
+  .prize-name { font-size: 16px; font-weight: 900; margin-top: 3px; }
+  .time-left { font-size: 12px; color: #7dd3fc; font-weight: 700; margin-top: 2px; }
+
+  /* Visual Track 5 Laps (20 nodes) */
+  .track-wrap { padding: 16px 26px 10px; }
+  .track-card {
+    background: rgba(10,15,34,0.72); border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 16px; padding: 14px 18px;
+  }
+  .laps-hdr { display: flex; justify-content: space-between; font-size: 11px; font-weight: 800; color: #94a3b8; margin-bottom: 10px; }
+  .track-rail {
+    position: relative; height: 42px; border-radius: 999px;
+    background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.14);
+    display: flex; align-items: center;
+  }
+  .lap-mark {
+    position: absolute; top: 0; bottom: 0; width: 2px; background: rgba(255,255,255,0.18);
+  }
+  .lap-mark.qual { background: #4ade80; box-shadow: 0 0 10px #4ade80; }
+  .racer-dot {
+    position: absolute; top: 50%; transform: translate(-50%, -50%);
+    width: 30px; height: 30px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 11.5px; font-weight: 900; color: #090d1a;
+    border: 2px solid #fff; box-shadow: 0 3px 10px rgba(0,0,0,0.65);
+  }
+  .racer-dot.top1 {
+    width: 36px; height: 36px; border-color: #fde047;
+    box-shadow: 0 0 16px rgba(250,204,21,0.85); z-index: 10; font-size: 13px;
+  }
+
+  /* 13-Player Standings Grid */
+  .lb-wrap { flex: 1; padding: 6px 26px 18px; display: flex; flex-direction: column; }
+  .lb-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px; }
+  .lb-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    background: rgba(15,23,42,0.78); border: 1px solid rgba(255,255,255,0.11);
+    border-radius: 11px; padding: 7px 12px;
+  }
+  .lb-row.r1 { background: linear-gradient(90deg, rgba(250,204,21,0.22), rgba(15,23,42,0.88)); border-color: rgba(250,204,21,0.65); }
+  .lb-row.top5 { border-color: rgba(168,85,247,0.45); }
+  .rank-num { width: 32px; font-size: 13px; font-weight: 900; color: #fde047; }
+  .r-info { flex: 1; min-width: 0; }
+  .r-name { font-size: 13px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .r-task { font-size: 10.5px; color: #94a3b8; }
+  .r-prog { text-align: right; flex-shrink: 0; }
+  .r-lap { font-size: 12px; font-weight: 900; color: #7dd3fc; }
+  .r-mini-bar { width: 88px; height: 5px; background: rgba(255,255,255,0.12); border-radius: 99px; overflow: hidden; margin-top: 3px; }
+  .r-mini-fill { height: 100%; background: linear-gradient(90deg, #38bdf8, #facc15); }
+</style>
+</head>
+<body>
+<div id="canvas">
+  <div class="banner">
+    <div class="b-left">
+      <h1>🏆 HEROIC RACE MÙA #{{ season_no }} — ĐƯỜNG ĐUA 13 NGƯỜI</h1>
+      <p>Vòng 3 mở khóa thưởng • Top 1 (và Top 2 về đích Vòng 5) nhận ngay Rồng Thần Độc Bản!</p>
+    </div>
+    <div class="prize-box">
+      <div class="prize-meta">
+        <span class="prize-tag">PHẦN THƯỞNG TOP 1</span>
+        <div class="prize-name">{{ heroic_name }} (H)</div>
+        <div class="time-left">⏳ Còn lại: {{ time_left_str }}</div>
+      </div>
+      {% if heroic_uri %}<img src="{{ heroic_uri }}" alt="">{% endif %}
+    </div>
+  </div>
+
+  <div class="track-wrap">
+    <div class="track-card">
+      <div class="laps-hdr">
+        <span>VÒNG 1 (BẮT ĐẦU)</span>
+        <span>VÒNG 2</span>
+        <span style="color:#4ade80;">✓ VÒNG 3 (ĐẠT CHUẨN THƯỞNG)</span>
+        <span>VÒNG 4</span>
+        <span style="color:#fde047;">🏁 VÒNG 5 (ĐÍCH)</span>
+      </div>
+      <div class="track-rail">
+        <div class="lap-mark" style="left:20%"></div>
+        <div class="lap-mark" style="left:40%"></div>
+        <div class="lap-mark qual" style="left:60%"></div>
+        <div class="lap-mark" style="left:80%"></div>
+        {% for r in racers %}
+          <div class="racer-dot {% if r.rank == 1 %}top1{% endif %}" style="left:{{ r.track_pct }}%; background:{{ r.badge_color }};">
+            {% if r.rank == 1 %}👑{% else %}{{ r.initials }}{% endif %}
+          </div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+
+  <div class="lb-wrap">
+    <div class="lb-grid">
+      {% for r in racers[:14] %}
+      <div class="lb-row {% if r.rank == 1 %}r1{% elif r.rank <= 5 %}top5{% endif %}">
+        <div class="rank-num">#{{ r.rank }}</div>
+        <div class="r-info">
+          <div class="r-name">{{ r.username }}</div>
+          <div class="r-task">{% if r.finished %}🏁 Đã về đích!{% else %}{{ r.task_label }} ({{ r.progress_count }}/{{ r.target_count }}){% endif %}</div>
+        </div>
+        <div class="r-prog">
+          <div class="r-lap">Vòng {{ r.lap }} • C{{ r.node }}</div>
+          <div class="r-mini-bar"><div class="r-mini-fill" style="width:{{ r.track_pct }}%"></div></div>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+</body>
+</html>

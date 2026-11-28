@@ -1,0 +1,171 @@
+elements:
+  FL:
+    code: FL
+    name_vi: "Lửa"
+    name_en: "Flame"
+    emoji: "🔥"
+    color: "#FF5722"
+    accent: "#FFB74D"
+    tier: "basic"
+    unlock_phase: 1
+    strong_against: ["NA", "IC"]
+    weak_against: ["SE", "TE"]
+    habitat:
+      base_cost_gold: 500
+      base_capacity_gold: 6000
+      max_dragons_lv1: 2
+      max_dragons_lv2: 3
+      max_dragons_lv3: 4
+  SE:
+    code: SE
+    name_vi: "Biển"
+    name_en: "Sea"
+    emoji: "🌊"
+    color: "#0288D1"
+    accent: "#4FC3F7"
+    tier: "basic"
+    unlock_phase: 1
+    strong_against: ["FL", "TE"]
+    weak_against: ["NA", "EL"]
+    habitat:
+      base_cost_gold: 800
+      base_capacity_gold: 8000
+      max_dragons_lv1: 2
+      max_dragons_lv2: 3
+      max_dragons_lv3: 4
+  NA:
+    code: NA
+    name_vi: "Tự Nhiên"
+    name_en: "Nature"
+    emoji: "🌿"
+    color: "#2E7D32"
+    accent: "#81C784"
+    tier: "basic"
+    unlock_phase: 1
+    strong_against: ["SE", "EL"]
+    weak_against: ["FL", "IC"]
+    habitat:
+      base_cost_gold: 800
+      base_capacity_gold: 8000
+      max_dragons_lv1: 2
+      max_dragons_lv2: 3
+      max_dragons_lv3: 4
+  TE:
+    code: TE
+    name_vi: "Đất"
+    name_en: "Terra"
+    emoji: "🪨"
+    color: "#8D6E63"
+    accent: "#D7CCC8"
+    tier: "basic"
+    unlock_phase: 1
+    strong_against: ["FL", "EL"]
+    weak_against: ["SE", "IC"]
+    habitat:
+      base_cost_gold: 500
+      base_capacity_gold: 6000
+      max_dragons_lv1: 2
+      max_dragons_lv2: 3
+      max_dragons_lv3: 4
+  EL:
+    code: EL
+    name_vi: "Sấm"
+    name_en: "Electric"
+    emoji: "⚡"
+    color: "#F9A825"
+    accent: "#FFF176"
+    tier: "mid"
+    unlock_phase: 1
+    strong_against: ["SE", "IC"]
+    weak_against: ["TE", "NA"]
+    habitat:
+      base_cost_gold: 3500
+      base_capacity_gold: 18000
+      max_dragons_lv1: 2
+      max_dragons_lv2: 3
+      max_dragons_lv3: 4
+  IC:
+    code: IC
+    name_vi: "Băng"
+    name_en: "Ice"
+    emoji: "❄️"
+    color: "#00ACC1"
+    accent: "#80DEEA"
+    tier: "mid"
+    unlock_phase: 1
+    strong_against: ["NA", "TE"]
+    weak_against: ["FL", "EL"]
+    habitat:
+      base_cost_gold: 3500
+      base_capacity_gold: 18000
+      max_dragons_lv1: 2
+      max_dragons_lv2: 3
+      max_dragons_lv3: 4
+  LI:
+    code: LI
+    name_vi: "Ánh Sáng"
+    name_en: "Light"
+    emoji: "☀️"
+    color: "#FBC02D"
+    accent: "#FFF9C4"
+    tier: "high"
+    unlock_phase: 1
+    strong_against: ["DA", "CH"]
+    weak_against: ["DA", "TI"]
+    habitat:
+      base_cost_gold: 12000
+      base_capacity_gold: 35000
+      max_dragons_lv1: 2
+      max_dragons_lv2: 3
+      max_dragons_lv3: 4
+  DA:
+    code: DA
+    name_vi: "Bóng Tối"
+    name_en: "Dark"
+    emoji: "🌑"
+    color: "#5E35B1"
+    accent: "#B39DDB"
+    tier: "high"
+    unlock_phase: 1
+    strong_against: ["LI", "TI"]
+    weak_against: ["LI", "CH"]
+    habitat:
+      base_cost_gold: 12000
+      base_capacity_gold: 35000
+      max_dragons_lv1: 2
+      max_dragons_lv2: 3
+      max_dragons_lv3: 4
+  CH:
+    code: CH
+    name_vi: "Hỗn Mang"
+    name_en: "Chaos"
+    emoji: "🌀"
+    color: "#D81B60"
+    accent: "#F48FB1"
+    tier: "ancient"
+    unlock_phase: 3
+    strong_against: ["TI", "DA"]
+    weak_against: ["TI", "LI"]
+    habitat:
+      base_cost_gold: 40000
+      base_capacity_gold: 75000
+      max_dragons_lv1: 2
+      max_dragons_lv2: 3
+      max_dragons_lv3: 4
+  TI:
+    code: TI
+    name_vi: "Thời Không"
+    name_en: "Time"
+    emoji: "⏳"
+    color: "#00897B"
+    accent: "#80CBC4"
+    tier: "ancient"
+    unlock_phase: 1
+    strong_against: ["CH", "LI"]
+    weak_against: ["CH", "DA"]
+    habitat:
+      base_cost_gold: 40000
+      base_capacity_gold: 75000
+      max_dragons_lv1: 2
+      max_dragons_lv2: 3
+      max_dragons_lv3: 4

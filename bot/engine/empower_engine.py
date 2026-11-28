@@ -1,0 +1,370 @@
+from __future__ import annotations
+
+import time
+from typing import Any
+
+import aiosqlite
+
+from bot.engine.catalog import EMPOWER_ORB_COSTS, GameCatalog, MAX_STARS
+from bot.engine.economy import mutate_currency_in_tx
+
+SUMMON_ORB_COSTS: dict[str, int] = {
+    "C": 40,
+    "R": 60,
+    "VR": 80,
+    "E": 100,
+    "L": 120,
+    "M": 150,
+    "H": 200,
+}
+
+TRADE_FEE_GOLD = 200
+
+
+def calc_recall_orbs(level: int) -> int:
+    if level >= 30:
+        return 100
+    if level >= 20:
+        return 80
+    if level >= 10:
+        return 60
+    return 40
+
+
+async def get_player_orbs(db: aiosqlite.Connection, user_id: int) -> dict[str, int]:
+    cur = await db.execute(
+        "SELECT species_id, amount FROM player_orbs WHERE user_id = ? AND amount > 0 ORDER BY amount DESC",
+        (user_id,),
+    )
+    return {str(r["species_id"]): int(r["amount"]) for r in await cur.fetchall()}
+
+
+async def grant_orbs_in_tx(
+    db: aiosqlite.Connection,
+    user_id: int,
+    species_id: str,
+    amount: int,
+) -> int:
+    if amount <= 0:
+        raise ValueError("Orb amount must be positive")
+    await db.execute(
+        """
+        INSERT INTO player_orbs (user_id, species_id, amount) VALUES (?, ?, ?)
+        ON CONFLICT(user_id, species_id) DO UPDATE SET amount = amount + excluded.amount
+        """,
+        (user_id, species_id, int(amount)),
+    )
+    cur = await db.execute(
+        "SELECT amount FROM player_orbs WHERE user_id = ? AND species_id = ?",
+        (user_id, species_id),
+    )
+    return int((await cur.fetchone())[0])
+
+
+async def deduct_orbs_in_tx(
+    db: aiosqlite.Connection,
+    user_id: int,
+    species_id: str,
+    amount: int,
+) -> int:
+    if amount <= 0:
+        raise ValueError("Orb amount must be positive")
+    cur = await db.execute(
+        "SELECT amount FROM player_orbs WHERE user_id = ? AND species_id = ?",
+        (user_id, species_id),
+    )
+    row = await cur.fetchone()
+    have = int(row[0]) if row is not None else 0
+    if have < amount:
+        raise ValueError(f"Không đủ Mảnh Rồng #{species_id}: đang có {have}, cần {amount}.")
+    new_amt = have - amount
+    await db.execute(
+        "UPDATE player_orbs SET amount = ? WHERE user_id = ? AND species_id = ?",
+        (new_amt, user_id, species_id),
+    )
+    return new_amt
+
+
+async def recall_dragon(
+    db: aiosqlite.Connection,
+    catalog: GameCatalog,
+    user_id: int,
+    dragon_uid: str,
+) -> dict[str, Any]:
+    """Recall (dismantle) a duplicate IDLE dragon into Orbs. Protects the player's last remaining dragon."""
+    await db.execute("BEGIN IMMEDIATE")
+    try:
+        cnt_cur = await db.execute("SELECT COUNT(*) FROM player_dragons WHERE user_id = ?", (user_id,))
+        if int((await cnt_cur.fetchone())[0]) <= 1:
+            raise ValueError("Không thể phân rã con rồng cuối cùng của bạn!")
+
+        cur = await db.execute(
+            "SELECT * FROM player_dragons WHERE dragon_uid = ? AND user_id = ?",
+            (dragon_uid, user_id),
+        )
+        row = await cur.fetchone()
+        if row is None:
+            raise ValueError("Không tìm thấy con rồng này.")
+        if row["status"] != "IDLE":
+            raise ValueError(f"Rồng đang bận ({row['status']}), không thể phân rã.")
+
+        sp = catalog.dragons[row["species_id"]]
+        orbs = calc_recall_orbs(int(row["level"]))
+        await db.execute("DELETE FROM player_dragons WHERE dragon_uid = ?", (dragon_uid,))
+        total_orbs = await grant_orbs_in_tx(db, user_id, sp.id, orbs)
+        await db.execute("COMMIT")
+        return {
+            "species_id": sp.id,
+            "name_vi": sp.name_vi,
+            "orbs_gained": orbs,
+            "total_orbs": total_orbs,
+        }
+    except Exception:
+        if db.in_transaction:
+            await db.execute("ROLLBACK")
+        raise
+
+
+async def empower_dragon(
+    db: aiosqlite.Connection,
+    catalog: GameCatalog,
+    user_id: int,
+    dragon_uid: str,
+) -> dict[str, Any]:
+    """Empower a dragon +1 Star (0★ -> 5★) by spending its matching species Orbs."""
+    await db.execute("BEGIN IMMEDIATE")
+    try:
+        cur = await db.execute(
+            "SELECT * FROM player_dragons WHERE dragon_uid = ? AND user_id = ?",
+            (dragon_uid, user_id),
+        )
+        row = await cur.fetchone()
+        if row is None:
+            raise ValueError("Không tìm thấy con rồng này.")
+        if row["status"] != "IDLE":
+            raise ValueError(f"Rồng đang bận ({row['status']}), không thể nâng sao.")
+        cur_stars = int(row["stars"])
+        if cur_stars >= MAX_STARS:
+            raise ValueError(f"Rồng đã đạt tối đa {MAX_STARS}★!")
+
+        next_star = cur_stars + 1
+        cost_orbs = EMPOWER_ORB_COSTS[next_star]
+        sp = catalog.dragons[row["species_id"]]
+        rem_orbs = await deduct_orbs_in_tx(db, user_id, sp.id, cost_orbs)
+
+        await db.execute(
+            "UPDATE player_dragons SET stars = ? WHERE dragon_uid = ?",
+            (next_star, dragon_uid),
+        )
+        await db.execute("COMMIT")
+        return {
+            "dragon_uid": dragon_uid,
+            "species_id": sp.id,
+            "name_vi": sp.name_vi,
+            "new_stars": next_star,
+            "orbs_spent": cost_orbs,
+            "remaining_orbs": rem_orbs,
+        }
+    except Exception:
+        if db.in_transaction:
+            await db.execute("ROLLBACK")
+        raise
+
+
+async def summon_dragon_from_orbs(
+    db: aiosqlite.Connection,
+    catalog: GameCatalog,
+    user_id: int,
+    species_id: str,
+    now: int | None = None,
+) -> dict[str, Any]:
+    """Spend Orbs to summon a dragon egg directly into a free Hatchery slot."""
+    if species_id not in catalog.dragons:
+        raise ValueError(f"Mã rồng không tồn tại: {species_id}")
+    sp = catalog.dragons[species_id]
+    cost_orbs = SUMMON_ORB_COSTS[sp.rarity]
+    ts = int(now if now is not None else time.time())
+
+    await db.execute("BEGIN IMMEDIATE")
+    try:
+        p_cur = await db.execute("SELECT max_hatch_slots FROM players WHERE user_id = ?", (user_id,))
+        prow = await p_cur.fetchone()
+        if prow is None:
+            raise ValueError(f"Player {user_id} not found")
+        max_hatch = int(prow["max_hatch_slots"])
+        h_cur = await db.execute(
+            "SELECT slot_index FROM hatchery_slots WHERE user_id = ? AND claimed = 0",
+            (user_id,),
+        )
+        used = {int(r[0]) for r in await h_cur.fetchall()}
+        free_slot = next((i for i in range(1, max_hatch + 1) if i not in used), None)
+        if free_slot is None:
+            raise ValueError(f"Nhà Ấp Trứng đã đầy ({len(used)}/{max_hatch}). Hãy nở bớt trứng trước!")
+
+        rem_orbs = await deduct_orbs_in_tx(db, user_id, sp.id, cost_orbs)
+        hatch_sec = max(300, sp.hatch_seconds // 2)
+        ins = await db.execute(
+            """
+            INSERT INTO hatchery_slots (user_id, slot_index, species_id, is_shiny, source, started_at, finish_at, claimed)
+            VALUES (?, ?, ?, 0, 'SUMMON', ?, ?, 0)
+            """,
+            (user_id, free_slot, sp.id, ts, ts + hatch_sec),
+        )
+        await db.execute("COMMIT")
+        return {
+            "hatch_slot_id": ins.lastrowid,
+            "slot_index": free_slot,
+            "species_id": sp.id,
+            "name_vi": sp.name_vi,
+            "rarity": sp.rarity,
+            "orbs_spent": cost_orbs,
+            "remaining_orbs": rem_orbs,
+            "hatch_seconds": hatch_sec,
+        }
+    except Exception:
+        if db.in_transaction:
+            await db.execute("ROLLBACK")
+        raise
+
+
+# ==================== 13-PLAYER ORB TRADE HUB ====================
+
+
+async def create_trade_offer(
+    db: aiosqlite.Connection,
+    catalog: GameCatalog,
+    proposer_id: int,
+    give_species_id: str,
+    want_species_id: str,
+    amount: int,
+    target_id: int | None = None,
+    now: int | None = None,
+) -> dict[str, Any]:
+    if give_species_id == want_species_id:
+        raise ValueError("Không thể đổi 2 loài giống hệt nhau.")
+    if give_species_id not in catalog.dragons or want_species_id not in catalog.dragons:
+        raise ValueError("Mã loài rồng không hợp lệ.")
+    if amount <= 0 or amount > 200:
+        raise ValueError("Số lượng mảnh giao dịch phải từ 1 đến 200.")
+    ts = int(now if now is not None else time.time())
+
+    await db.execute("BEGIN IMMEDIATE")
+    try:
+        # Escrow proposer's Orbs + small Gold listing fee
+        await mutate_currency_in_tx(db, proposer_id, "gold", -TRADE_FEE_GOLD, "trade_list_fee", ts=ts)
+        rem = await deduct_orbs_in_tx(db, proposer_id, give_species_id, amount)
+        cur = await db.execute(
+            """
+            INSERT INTO trade_offers (proposer_id, target_id, give_species_id, want_species_id, amount, status, version, created_at)
+            VALUES (?, ?, ?, ?, ?, 'OPEN', 1, ?)
+            """,
+            (proposer_id, target_id, give_species_id, want_species_id, amount, ts),
+        )
+        trade_id = cur.lastrowid
+        await db.execute("COMMIT")
+        return {
+            "trade_id": trade_id,
+            "give_species_id": give_species_id,
+            "want_species_id": want_species_id,
+            "amount": amount,
+            "remaining_give_orbs": rem,
+            "fee_gold": TRADE_FEE_GOLD,
+        }
+    except Exception:
+        if db.in_transaction:
+            await db.execute("ROLLBACK")
+        raise
+
+
+async def accept_trade_offer(
+    db: aiosqlite.Connection,
+    trade_id: int,
+    acceptor_id: int,
+) -> dict[str, Any]:
+    """Atomically swap escrowed Orbs using optimistic version locking."""
+    await db.execute("BEGIN IMMEDIATE")
+    try:
+        cur = await db.execute("SELECT * FROM trade_offers WHERE trade_id = ?", (trade_id,))
+        row = await cur.fetchone()
+        if row is None or row["status"] != "OPEN":
+            raise ValueError("Lệnh trao đổi không tồn tại hoặc đã hoàn tất/hủy.")
+        proposer_id = int(row["proposer_id"])
+        if acceptor_id == proposer_id:
+            raise ValueError("Bạn không thể tự khớp lệnh trao đổi của chính mình.")
+        if row["target_id"] is not None and int(row["target_id"]) != acceptor_id:
+            raise ValueError("Lệnh trao đổi riêng này dành cho người chơi khác.")
+
+        amt = int(row["amount"])
+        give_sid = str(row["give_species_id"])
+        want_sid = str(row["want_species_id"])
+        ver = int(row["version"])
+
+        await deduct_orbs_in_tx(db, acceptor_id, want_sid, amt)
+        upd = await db.execute(
+            "UPDATE trade_offers SET status = 'COMPLETED', version = version + 1 WHERE trade_id = ? AND status = 'OPEN' AND version = ?",
+            (trade_id, ver),
+        )
+        if upd.rowcount != 1:
+            raise ValueError("Lệnh trao đổi vừa bị thay đổi bởi người khác.")
+
+        await grant_orbs_in_tx(db, acceptor_id, give_sid, amt)
+        await grant_orbs_in_tx(db, proposer_id, want_sid, amt)
+        await db.execute("COMMIT")
+        return {
+            "trade_id": trade_id,
+            "proposer_id": proposer_id,
+            "acceptor_id": acceptor_id,
+            "give_species_id": give_sid,
+            "want_species_id": want_sid,
+            "amount": amt,
+        }
+    except Exception:
+        if db.in_transaction:
+            await db.execute("ROLLBACK")
+        raise
+
+
+async def cancel_trade_offer(
+    db: aiosqlite.Connection,
+    trade_id: int,
+    requester_id: int,
+) -> dict[str, Any]:
+    await db.execute("BEGIN IMMEDIATE")
+    try:
+        cur = await db.execute("SELECT * FROM trade_offers WHERE trade_id = ?", (trade_id,))
+        row = await cur.fetchone()
+        if row is None or row["status"] != "OPEN":
+            raise ValueError("Không thể hủy lệnh này (đã khớp hoặc đã hủy).")
+        if int(row["proposer_id"]) != requester_id:
+            raise ValueError("Chỉ người tạo lệnh mới được hủy.")
+        upd = await db.execute(
+            "UPDATE trade_offers SET status = 'CANCELLED', version = version + 1 WHERE trade_id = ? AND status = 'OPEN'",
+            (trade_id,),
+        )
+        if upd.rowcount != 1:
+            raise ValueError("Lệnh vừa bị khớp trước khi hủy.")
+        refunded_total = await grant_orbs_in_tx(db, requester_id, str(row["give_species_id"]), int(row["amount"]))
+        await db.execute("COMMIT")
+        return {
+            "trade_id": trade_id,
+            "refunded_species_id": str(row["give_species_id"]),
+            "refunded_amount": int(row["amount"]),
+            "total_orbs": refunded_total,
+        }
+    except Exception:
+        if db.in_transaction:
+            await db.execute("ROLLBACK")
+        raise
+
+
+async def list_open_trades(db: aiosqlite.Connection) -> list[dict[str, Any]]:
+    cur = await db.execute(
+        """
+        SELECT t.*, p.username AS proposer_name
+        FROM trade_offers t
+        JOIN players p ON p.user_id = t.proposer_id
+        WHERE t.status = 'OPEN'
+        ORDER BY t.created_at DESC LIMIT 20
+        """
+    )
+    return [dict(r) for r in await cur.fetchall()]

@@ -1,0 +1,211 @@
+from __future__ import annotations
+
+import time
+import uuid
+from typing import Any
+
+import aiosqlite
+
+from bot.engine.catalog import (
+    GameCatalog,
+    MAX_LEVEL,
+    calc_stats,
+    get_evolution_stage,
+)
+from bot.engine.economy import mutate_currency_in_tx
+
+# Starter / Pure-element dragons purchasable with Gold (matching Phase 1 catalog)
+GOLD_SHOP_DRAGONS: dict[str, dict[str, Any]] = {
+    "001": {"cost_gold": 500, "min_islands": 1},
+    "002": {"cost_gold": 1_200, "min_islands": 1},
+    "003": {"cost_gold": 1_200, "min_islands": 1},
+    "004": {"cost_gold": 500, "min_islands": 1},
+    "005": {"cost_gold": 6_000, "min_islands": 2},
+    "006": {"cost_gold": 6_000, "min_islands": 2},
+    "007": {"cost_gold": 25_000, "min_islands": 3},
+    "008": {"cost_gold": 25_000, "min_islands": 3},
+}
+
+
+def food_cost_for_next_level(current_level: int) -> int:
+    """
+    Smooth Dragon City-style food curve:
+    - Lv 1 -> 10: ~4,200 food total (quick early evolution excitement!)
+    - Lv 1 -> 25: ~165,000 food total
+    - Lv 1 -> 40: ~1,850,000 food total (meaningful endgame food sink)
+    """
+    if current_level >= MAX_LEVEL:
+        return 0
+    lv = max(1, current_level)
+    return int(round(35 * (lv ** 2.38)))
+
+
+def total_food_cost(from_level: int, levels_to_add: int) -> int:
+    target = min(MAX_LEVEL, from_level + max(0, levels_to_add))
+    return sum(food_cost_for_next_level(lv) for lv in range(from_level, target))
+
+
+async def list_player_dragons(
+    db: aiosqlite.Connection,
+    catalog: GameCatalog,
+    user_id: int,
+) -> list[dict[str, Any]]:
+    cur = await db.execute(
+        """
+        SELECT * FROM player_dragons
+        WHERE user_id = ?
+        ORDER BY level DESC, stars DESC, created_at ASC
+        """,
+        (user_id,),
+    )
+    rows = await cur.fetchall()
+    out = []
+    for r in rows:
+        sp = catalog.dragons[r["species_id"]]
+        lv = int(r["level"])
+        st = int(r["stars"])
+        out.append(
+            {
+                "dragon_uid": r["dragon_uid"],
+                "species_id": r["species_id"],
+                "name_vi": sp.name_vi,
+                "nickname": r["nickname"],
+                "rarity": sp.rarity,
+                "elements": sp.elements,
+                "level": lv,
+                "stars": st,
+                "stage": get_evolution_stage(lv),
+                "is_shiny": bool(r["is_shiny"]),
+                "habitat_id": r["habitat_id"],
+                "status": r["status"],
+                "stats": calc_stats(sp, lv, st),
+                "next_level_food": food_cost_for_next_level(lv),
+            }
+        )
+    return out
+
+
+async def feed_dragon(
+    db: aiosqlite.Connection,
+    catalog: GameCatalog,
+    user_id: int,
+    dragon_uid: str,
+    levels: int = 1,
+    now: int | None = None,
+) -> dict[str, Any]:
+    """Feed a dragon +N levels atomically, detecting evolution milestones (Lv10 Warrior, Lv25 Lord)."""
+    if levels < 1:
+        raise ValueError("Số cấp muốn tăng phải ≥ 1.")
+    ts = int(now if now is not None else time.time())
+
+    await db.execute("BEGIN IMMEDIATE")
+    try:
+        cur = await db.execute(
+            "SELECT * FROM player_dragons WHERE dragon_uid = ? AND user_id = ?",
+            (dragon_uid, user_id),
+        )
+        row = await cur.fetchone()
+        if row is None:
+            raise ValueError("Không tìm thấy con rồng này.")
+
+        old_lv = int(row["level"])
+        if old_lv >= MAX_LEVEL:
+            raise ValueError(f"Rồng đã đạt trần cấp tối đa Lv.{MAX_LEVEL}! Hãy Nâng Sao (Empower) để mạnh thêm.")
+
+        actual_add = min(levels, MAX_LEVEL - old_lv)
+        new_lv = old_lv + actual_add
+        cost = total_food_cost(old_lv, actual_add)
+
+        new_food = await mutate_currency_in_tx(
+            db, user_id, "food", -cost, reason=f"feed:{dragon_uid}:{old_lv}->{new_lv}", ts=ts
+        )
+        await db.execute(
+            "UPDATE player_dragons SET level = ? WHERE dragon_uid = ?",
+            (new_lv, dragon_uid),
+        )
+        await db.execute("COMMIT")
+
+        sp = catalog.dragons[row["species_id"]]
+        old_stage = get_evolution_stage(old_lv)
+        new_stage = get_evolution_stage(new_lv)
+        return {
+            "dragon_uid": dragon_uid,
+            "species_id": sp.id,
+            "name_vi": row["nickname"] or sp.name_vi,
+            "old_level": old_lv,
+            "new_level": new_lv,
+            "stars": int(row["stars"]),
+            "is_shiny": bool(row["is_shiny"]),
+            "food_spent": cost,
+            "new_food_balance": new_food,
+            "old_stage": old_stage,
+            "new_stage": new_stage,
+            "evolved": new_stage != old_stage,
+            "new_stats": calc_stats(sp, new_lv, int(row["stars"])),
+        }
+    except Exception:
+        if db.in_transaction:
+            await db.execute("ROLLBACK")
+        raise
+
+
+async def buy_gold_shop_dragon(
+    db: aiosqlite.Connection,
+    catalog: GameCatalog,
+    user_id: int,
+    species_id: str,
+    now: int | None = None,
+) -> dict[str, Any]:
+    """Purchase a base pure-element dragon from Gold Shop and place egg into Hatchery."""
+    if species_id not in GOLD_SHOP_DRAGONS:
+        raise ValueError("Loài rồng này không bán trong Shop Vàng.")
+    shop_cfg = GOLD_SHOP_DRAGONS[species_id]
+    sp = catalog.dragons[species_id]
+    ts = int(now if now is not None else time.time())
+
+    await db.execute("BEGIN IMMEDIATE")
+    try:
+        p_cur = await db.execute("SELECT max_islands, max_hatch_slots FROM players WHERE user_id = ?", (user_id,))
+        prow = await p_cur.fetchone()
+        if prow is None:
+            raise ValueError(f"Player {user_id} not found")
+        if int(prow["max_islands"]) < shop_cfg["min_islands"]:
+            raise ValueError(f"Cần mở khóa Đảo #{shop_cfg['min_islands']} để mua {sp.name_vi}.")
+
+        h_cur = await db.execute(
+            "SELECT slot_index FROM hatchery_slots WHERE user_id = ? AND claimed = 0",
+            (user_id,),
+        )
+        used = {int(r[0]) for r in await h_cur.fetchall()}
+        max_slots = int(prow["max_hatch_slots"])
+        free_slot = next((i for i in range(1, max_slots + 1) if i not in used), None)
+        if free_slot is None:
+            raise ValueError(f"Nhà Ấp Trứng đã đầy ({len(used)}/{max_slots}). Hãy nở trứng cũ trước!")
+
+        new_gold = await mutate_currency_in_tx(
+            db, user_id, "gold", -shop_cfg["cost_gold"], reason=f"buy_dragon:{species_id}", ts=ts
+        )
+        hatch_sec = max(60, sp.hatch_seconds // 2)
+        finish_at = ts + hatch_sec
+        cur = await db.execute(
+            """
+            INSERT INTO hatchery_slots (user_id, slot_index, species_id, is_shiny, source, started_at, finish_at, claimed)
+            VALUES (?, ?, ?, 0, 'SHOP', ?, ?, 0)
+            """,
+            (user_id, free_slot, species_id, ts, finish_at),
+        )
+        await db.execute("COMMIT")
+        return {
+            "hatch_slot_id": cur.lastrowid,
+            "slot_index": free_slot,
+            "species_id": species_id,
+            "name_vi": sp.name_vi,
+            "cost_gold": shop_cfg["cost_gold"],
+            "finish_at": finish_at,
+            "hatch_seconds": hatch_sec,
+            "new_gold_balance": new_gold,
+        }
+    except Exception:
+        if db.in_transaction:
+            await db.execute("ROLLBACK")
+        raise

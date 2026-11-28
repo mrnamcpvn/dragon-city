@@ -1,0 +1,170 @@
+skills:
+  # --- LỬA (FL) ---
+  FL1: {name_vi: "Tia Lửa", element: FL, power: 90, cooldown: 0, effects: [], description_vi: "Phóng tia lửa cơ bản gây sát thương hệ Lửa."}
+  FL2: {name_vi: "Cầu Dung Nham", element: FL, power: 110, cooldown: 1, effects: [{type: burn, chance: 0.25, pct: 0.08, turns: 2}], description_vi: "25% gây Thiêu Đốt 8% HP/lượt trong 2 lượt."}
+  FL3: {name_vi: "Bão Hỏa Diễm", element: FL, power: 130, cooldown: 2, effects: [{type: burn, chance: 1.0, pct: 0.10, turns: 2}], description_vi: "Gây Thiêu Đốt 10% HP/lượt trong 2 lượt."}
+  FL4: {name_vi: "Thiên Hỏa Giáng Thế", element: FL, power: 155, cooldown: 3, effects: [{type: buff_atk, pct: 0.15, turns: 2}], description_vi: "Tăng +15% ATK bản thân trong 2 lượt."}
+
+  # --- BIỂN (SE) ---
+  SE1: {name_vi: "Sóng Nhỏ", element: SE, power: 90, cooldown: 0, effects: [], description_vi: "Tung sóng nước cơ bản gây sát thương hệ Biển."}
+  SE2: {name_vi: "Thủy Tiễn", element: SE, power: 110, cooldown: 1, effects: [{type: heal_self, pct: 0.08}], description_vi: "Hồi 8% Max HP cho bản thân."}
+  SE3: {name_vi: "Xoáy Đại Dương", element: SE, power: 125, cooldown: 2, effects: [{type: debuff_atk, pct: 0.15, turns: 2}], description_vi: "Giảm 15% ATK đối thủ trong 2 lượt."}
+  SE4: {name_vi: "Sóng Thần Hủy Diệt", element: SE, power: 150, cooldown: 3, effects: [{type: dispel_enemy, count: 1}], description_vi: "Xóa 1 buff có lợi của đối thủ."}
+
+  # --- TỰ NHIÊN (NA) ---
+  NA1: {name_vi: "Đòn Dây Leo", element: NA, power: 90, cooldown: 0, effects: [], description_vi: "Quất dây leo cơ bản gây sát thương hệ Tự Nhiên."}
+  NA2: {name_vi: "Phấn Độc", element: NA, power: 105, cooldown: 1, effects: [{type: poison, chance: 1.0, pct: 0.08, turns: 2}], description_vi: "Gây Trúng Độc 8% HP/lượt trong 2 lượt."}
+  NA3: {name_vi: "Rừng Gai Trói Buộc", element: NA, power: 125, cooldown: 2, effects: [{type: heal_self, pct: 0.12}], description_vi: "Hồi 12% Max HP cho bản thân."}
+  NA4: {name_vi: "Nộ Khí Cổ Thụ", element: NA, power: 150, cooldown: 3, effects: [{type: buff_dr, pct: 0.20, turns: 2}], description_vi: "Giảm 20% sát thương nhận vào trong 2 lượt."}
+
+  # --- ĐẤT (TE) ---
+  TE1: {name_vi: "Đập Đá", element: TE, power: 90, cooldown: 0, effects: [], description_vi: "Húc tảng đá cơ bản gây sát thương hệ Đất."}
+  TE2: {name_vi: "Chấn Động", element: TE, power: 110, cooldown: 1, effects: [{type: shield_self, pct: 0.08}], description_vi: "Tạo Khiên bằng 8% Max HP."}
+  TE3: {name_vi: "Lở Núi", element: TE, power: 130, cooldown: 2, effects: [{type: stun, chance: 0.25, turns: 1}], description_vi: "25% làm Choáng đối thủ bỏ qua 1 lượt."}
+  TE4: {name_vi: "Địa Long Nổi Dậy", element: TE, power: 150, cooldown: 3, effects: [{type: shield_self, pct: 0.18}], description_vi: "Tạo Khiên bằng 18% Max HP."}
+
+  # --- SẤM (EL) ---
+  EL1: {name_vi: "Tia Điện", element: EL, power: 90, cooldown: 0, effects: [], description_vi: "Phóng tia điện cơ bản gây sát thương hệ Sấm."}
+  EL2: {name_vi: "Xung Sét", element: EL, power: 110, cooldown: 1, effects: [{type: buff_spd, pct: 0.15, turns: 2}], description_vi: "Tăng +15% SPD bản thân trong 2 lượt."}
+  EL3: {name_vi: "Lôi Đình Trảm", element: EL, power: 130, cooldown: 2, effects: [{type: paralyze, chance: 0.25, pct: 0.30, turns: 1}], description_vi: "25% Tê Liệt làm giảm 30% sát thương địch 1 lượt."}
+  EL4: {name_vi: "Cửu Thiên Thần Lôi", element: EL, power: 155, cooldown: 3, effects: [{type: pierce_shield}], description_vi: "Giáng thần lôi xuyên qua Khiên của đối thủ."}
+
+  # --- BĂNG (IC) ---
+  IC1: {name_vi: "Mảnh Băng", element: IC, power: 90, cooldown: 0, effects: [], description_vi: "Bắn mảnh băng cơ bản gây sát thương hệ Băng."}
+  IC2: {name_vi: "Hơi Thở Giá Buốt", element: IC, power: 110, cooldown: 1, effects: [{type: debuff_spd, pct: 0.20, turns: 2}], description_vi: "Giảm 20% SPD đối thủ trong 2 lượt."}
+  IC3: {name_vi: "Bão Tuyết", element: IC, power: 125, cooldown: 2, effects: [{type: freeze, chance: 0.25, turns: 1}], description_vi: "25% Đóng Băng đối thủ bỏ qua 1 lượt."}
+  IC4: {name_vi: "Tuyệt Đối Lĩnh Vực", element: IC, power: 150, cooldown: 3, effects: [{type: debuff_atk, pct: 0.20, turns: 2}, {type: debuff_spd, pct: 0.20, turns: 2}], description_vi: "Giảm 20% ATK và SPD đối thủ trong 2 lượt."}
+
+  # --- ÁNH SÁNG (LI) ---
+  LI1: {name_vi: "Quang Tiễn", element: LI, power: 95, cooldown: 0, effects: [], description_vi: "Bắn mũi tên ánh sáng gây sát thương hệ Ánh Sáng."}
+  LI2: {name_vi: "Chói Lòa", element: LI, power: 115, cooldown: 1, effects: [{type: blind, pct: 0.20, turns: 1}], description_vi: "Giảm 20% độ chính xác đòn kế của đối thủ."}
+  LI3: {name_vi: "Thánh Quang Thanh Tẩy", element: LI, power: 125, cooldown: 2, effects: [{type: cleanse_self}, {type: heal_self, pct: 0.12}], description_vi: "Xóa toàn bộ debuff và hồi 12% Max HP."}
+  LI4: {name_vi: "Phán Quyết Thái Dương", element: LI, power: 160, cooldown: 3, effects: [{type: bonus_if_enemy_hp_above, threshold: 0.70, pct: 0.25}], description_vi: "Gây thêm +25% sát thương nếu địch trên 70% HP."}
+
+  # --- BÓNG TỐI (DA) ---
+  DA1: {name_vi: "Móng Vuốt Bóng", element: DA, power: 95, cooldown: 0, effects: [], description_vi: "Cào bóng tối gây sát thương hệ Bóng Tối."}
+  DA2: {name_vi: "Lời Nguyền U Ám", element: DA, power: 115, cooldown: 1, effects: [{type: vulnerable, pct: 0.15, turns: 2}], description_vi: "Địch chịu thêm +15% sát thương trong 2 lượt."}
+  DA3: {name_vi: "Hố Đen Hút Hồn", element: DA, power: 130, cooldown: 2, effects: [{type: lifesteal, pct: 0.25}], description_vi: "Hút 25% sát thương gây ra thành HP."}
+  DA4: {name_vi: "Nhật Thực Vĩnh Hằng", element: DA, power: 160, cooldown: 3, effects: [{type: bonus_if_enemy_hp_below, threshold: 0.40, pct: 0.25}], description_vi: "Gây thêm +25% sát thương nếu địch dưới 40% HP."}
+
+  # --- HỖN MANG (CH) ---
+  CH1: {name_vi: "Nhiễu Loạn", element: CH, power: 95, cooldown: 0, effects: [], description_vi: "Đòn nhiễu loạn nguyên tố hệ Hỗn Mang."}
+  CH2: {name_vi: "Vết Nứt Hư Không", element: CH, power: 115, cooldown: 1, effects: [{type: random_debuff, turns: 2}], description_vi: "Gây 1 debuff ngẫu nhiên trong 2 lượt."}
+  CH3: {name_vi: "Bão Loạn Nguyên Tố", element: CH, power: 135, cooldown: 2, effects: [{type: ignore_dr}], description_vi: "Đánh xuyên hiệu ứng giảm sát thương của địch."}
+  CH4: {name_vi: "Hủy Diệt Hư Vô", element: CH, power: 165, cooldown: 3, effects: [{type: steal_buff, count: 1}], description_vi: "Cướp 1 buff của đối thủ chuyển sang bản thân."}
+
+  # --- THỜI KHÔNG (TI) ---
+  TI1: {name_vi: "Xung Thời Gian", element: TI, power: 95, cooldown: 0, effects: [], description_vi: "Tung xung động hệ Thời Không."}
+  TI2: {name_vi: "Đảo Ngược Khoảnh Khắc", element: TI, power: 110, cooldown: 1, effects: [{type: reduce_cd_self, amount: 1}], description_vi: "Giảm 1 lượt hồi chiêu cho toàn bộ kỹ năng bản thân."}
+  TI3: {name_vi: "Bẻ Cong Không Gian", element: TI, power: 130, cooldown: 2, effects: [{type: priority_next_turn}], description_vi: "Đảm bảo đánh trước ở lượt kế tiếp."}
+  TI4: {name_vi: "Ngưng Đọng Vĩnh Cửu", element: TI, power: 160, cooldown: 3, effects: [{type: stasis, chance: 0.35, turns: 1}], description_vi: "35% Đình Trệ khiến đối thủ bỏ qua 1 lượt."}
+
+  # --- CHIÊU ĐỘC QUYỀN PHASE 1 (LEGENDARY / MYTHIC / HEROIC) ---
+  SIG_049_S4:
+    name_vi: "Niết Bàn Diệm Vũ"
+    element: FL
+    power: 165
+    cooldown: 3
+    effects: [{type: burn, chance: 1.0, pct: 0.12, turns: 2}, {type: heal_self, pct: 0.20}]
+    description_vi: "Thiêu Đốt 12% HP × 2 lượt và hồi 20% Max HP bản thân."
+  SIG_050_S4:
+    name_vi: "Hầm Ngục Thủy Triều"
+    element: SE
+    power: 160
+    cooldown: 3
+    effects: [{type: freeze, chance: 0.35, turns: 1}, {type: shield_self, pct: 0.15}]
+    description_vi: "35% Đóng Băng đối thủ và tạo Khiên 15% Max HP."
+  SIG_051_S4:
+    name_vi: "Hơi Thở Diệt Vong"
+    element: DA
+    power: 165
+    cooldown: 3
+    effects: [{type: poison, chance: 1.0, pct: 0.10, turns: 3}, {type: anti_heal, pct: 0.50, turns: 2}]
+    description_vi: "Trúng Độc 10% HP × 3 lượt và giảm 50% hồi máu của địch."
+  SIG_052_S4:
+    name_vi: "Lôi Ngục Phán Quyết"
+    element: EL
+    power: 170
+    cooldown: 3
+    effects: [{type: pierce_shield}, {type: bonus_if_enemy_debuffed, tags: [paralyze, debuff_spd], pct: 0.20}]
+    description_vi: "Xuyên Khiên; gây thêm +20% sát thương nếu địch đang Tê Liệt hoặc Giảm Tốc."
+  SIG_053_S4:
+    name_vi: "Tinh Hà Giáng Lâm"
+    element: LI
+    power: 160
+    cooldown: 3
+    effects: [{type: dispel_enemy, count: 99}, {type: heal_team, pct: 0.15}]
+    description_vi: "Xóa toàn bộ buff địch và hồi 15% Max HP cho cả đội."
+  SIG_054_S4:
+    name_vi: "Pháo Đài Dung Nham"
+    element: FL
+    power: 170
+    cooldown: 3
+    effects: [{type: shield_self, pct: 0.20}]
+    description_vi: "Giáng hỏa ngục và dựng thêm Khiên 20% Max HP."
+  SIG_055_S3:
+    name_vi: "Huyết Nha Hút Hồn"
+    element: DA
+    power: 140
+    cooldown: 2
+    effects: [{type: lifesteal, pct: 0.70}]
+    description_vi: "Đòn độc quyền Huyết Tộc: hút 70% sát thương gây ra thành HP."
+  SIG_055_S4:
+    name_vi: "Huyết Chiến Liều Mạng"
+    element: IC
+    power: 190
+    cooldown: 3
+    effects: [{type: recoil_self_hp, pct: 0.15}]
+    description_vi: "Tự tiêu hao 15% HP hiện tại để tung đòn Băng cực đại."
+  SIG_056_S4:
+    name_vi: "Dòng Chảy Tận Thế"
+    element: TI
+    power: 180
+    cooldown: 3
+    effects: [{type: pierce_shield}, {type: stasis, chance: 0.40, turns: 1}, {type: reduce_cd_self, amount: 1}]
+    description_vi: "Xuyên Khiên, 40% Đình Trệ địch 1 lượt và giảm 1 CD toàn kỹ năng."
+
+  # --- CHIÊU ĐỘC QUYỀN PHASE 2 (#069 - #078) ---
+  SIG_069_S4: {name_vi: "Băng Phong Vạn Dặm", element: IC, power: 160, cooldown: 3, effects: [{type: freeze, chance: 0.40, turns: 1}, {type: debuff_atk, pct: 0.20, turns: 2}], description_vi: "40% Đóng Băng địch và giảm 20% ATK địch 2 lượt."}
+  SIG_070_S4: {name_vi: "Vương Miện Chói Lọi", element: LI, power: 165, cooldown: 3, effects: [{type: buff_atk, pct: 0.20, turns: 2}], description_vi: "Tăng +20% ATK cho bản thân trong 2 lượt."}
+  SIG_071_S4: {name_vi: "Đại Bác U Minh", element: DA, power: 170, cooldown: 3, effects: [{type: steal_buff, count: 1}, {type: vulnerable, pct: 0.20, turns: 2}], description_vi: "Cướp 1 buff địch và khiến địch chịu thêm +20% sát thương."}
+  SIG_072_S4: {name_vi: "Nhựa Sống Vĩnh Hằng", element: NA, power: 155, cooldown: 3, effects: [{type: heal_team, pct: 0.20}, {type: cleanse_self}], description_vi: "Hồi 20% HP toàn đội và thanh tẩy debuff."}
+  SIG_073_S4: {name_vi: "Phun Trào Hủy Diệt", element: FL, power: 175, cooldown: 3, effects: [{type: splash_bench, pct: 0.15}], description_vi: "Gây sát thương lớn và lan 15% sát thương lên rồng dự bị địch."}
+  SIG_074_S4: {name_vi: "Bức Tường Băng Vĩnh Cửu", element: IC, power: 165, cooldown: 3, effects: [{type: shield_self, pct: 0.20}, {type: debuff_spd, pct: 0.20, turns: 2}], description_vi: "Dựng Khiên 20% HP và làm chậm địch 20% SPD."}
+  SIG_075_S4: {name_vi: "Lốc Xoáy Vực Thẳm", element: SE, power: 165, cooldown: 3, effects: [{type: dispel_enemy, count: 2}, {type: heal_self, pct: 0.15}], description_vi: "Xóa 2 buff địch và hồi 15% HP bản thân."}
+  SIG_076_S4: {name_vi: "Liên Trảm Lục Hợp", element: DA, power: 168, cooldown: 3, effects: [{type: multi_hit, min_hits: 3, max_hits: 5}], description_vi: "Tung liên hoàn 3–5 nhát chém Hắc Ám ngẫu nhiên."}
+  SIG_077_S4: {name_vi: "Siêu Tân Tinh", element: LI, power: 185, cooldown: 3, effects: [{type: pierce_shield}, {type: burn, chance: 1.0, pct: 0.10, turns: 2}], description_vi: "Xuyên Khiên và Thiêu Đốt 10% HP trong 2 lượt."}
+  SIG_078_S4: {name_vi: "Nuốt Chửng Ánh Sáng", element: DA, power: 180, cooldown: 3, effects: [{type: lifesteal, pct: 0.35}, {type: execute_below, threshold: 0.18}], description_vi: "Hút 35% sát thương và hành quyết ngay nếu địch dưới 18% HP."}
+
+  # --- CHIÊU ĐỘC QUYỀN PHASE 3 (#089 - #100) ---
+  SIG_089_S4: {name_vi: "Xé Rách Thực Tại", element: CH, power: 170, cooldown: 3, effects: [{type: steal_buff, count: 2}], description_vi: "Cướp tối đa 2 buff của địch chuyển sang bản thân."}
+  SIG_090_S4: {name_vi: "Vòng Lặp Thời Gian", element: TI, power: 160, cooldown: 3, effects: [{type: reduce_cd_self, amount: 2}], description_vi: "Giảm 2 lượt hồi chiêu toàn bộ kỹ năng bản thân."}
+  SIG_091_S4: {name_vi: "Cơn Bão Hỗn Băng", element: CH, power: 165, cooldown: 3, effects: [{type: debuff_atk, pct: 0.25, turns: 2}, {type: debuff_spd, pct: 0.25, turns: 2}], description_vi: "Giảm 25% ATK và SPD địch trong 2 lượt."}
+  SIG_092_S4: {name_vi: "Phục Hồi Cổ Xưa", element: TI, power: 160, cooldown: 3, effects: [{type: shield_self, pct: 0.22}, {type: cleanse_self}], description_vi: "Dựng Khiên 22% HP và thanh tẩy toàn bộ debuff."}
+  SIG_093_S4: {name_vi: "Gương Phản Chiếu", element: CH, power: 165, cooldown: 3, effects: [{type: buff_dr, pct: 0.25, turns: 2}], description_vi: "Giảm 25% sát thương nhận vào trong 2 lượt."}
+  SIG_094_S4: {name_vi: "Cắt Đứt Không Gian", element: TI, power: 175, cooldown: 3, effects: [{type: priority_next_turn}, {type: ignore_dr}], description_vi: "Đánh xuyên giảm sát thương và chắc chắn ra đòn trước lượt kế."}
+  SIG_095_S4: {name_vi: "Luân Hồi Nghiệp Quả", element: CH, power: 170, cooldown: 3, effects: [{type: karma_burst}], description_vi: "Kích nổ Nghiệp Lực (gây x2.0 dmg nếu đã né đòn)."}
+  SIG_096_S4: {name_vi: "Phản Phệ Vô Cực", element: DA, power: 170, cooldown: 3, effects: [{type: karma_burst}, {type: stun, chance: 0.30, turns: 1}], description_vi: "Kích nổ Nghiệp Lực + 30% làm Choáng đối thủ."}
+  SIG_097_S4: {name_vi: "Thánh Hiến Quang Minh", element: LI, power: 155, cooldown: 3, effects: [{type: recoil_self_hp, pct: 0.20}, {type: splash_bench, pct: 0.30}, {type: heal_team, pct: 0.25}, {type: buff_atk, pct: 0.15, turns: 2}], description_vi: "Hiến 20% HP gây sát thương lan 3 địch và hồi 25% HP toàn đội."}
+  SIG_098_S4: {name_vi: "Thánh Hiến Sinh Mệnh", element: NA, power: 155, cooldown: 3, effects: [{type: recoil_self_hp, pct: 0.20}, {type: splash_bench, pct: 0.30}, {type: heal_team, pct: 0.25}, {type: cleanse_self}], description_vi: "Hiến 20% HP gây sát thương lan và hồi 25% HP + thanh tẩy."}
+  SIG_099_S4: {name_vi: "Đại Hủy Diệt Hư Không", element: CH, power: 185, cooldown: 3, effects: [{type: dispel_enemy, count: 99}, {type: random_debuff, turns: 2}, {type: random_debuff, turns: 2}], description_vi: "Xóa sạch buff địch và gieo 2 debuff ngẫu nhiên."}
+  SIG_100_S4: {name_vi: "Vụ Nổ Khởi Nguyên", element: TI, power: 180, cooldown: 3, effects: [{type: splash_bench, pct: 0.25}, {type: reduce_cd_self, amount: 1}], description_vi: "Gây sát thương lan 25% lên dự bị và giảm 1 CD bản thân."}
+
+  # --- CHIÊU ĐỘC QUYỀN PHASE 4 (#105 - #120) ---
+  SIG_105_S4: {name_vi: "Ngọn Lửa Khởi Thủy", element: FL, power: 170, cooldown: 3, effects: [{type: burn, chance: 1.0, pct: 0.12, turns: 2}], description_vi: "Thiêu Đốt cổ đại 12% HP trong 2 lượt."}
+  SIG_106_S4: {name_vi: "Vực Sâu Vĩnh Cửu", element: SE, power: 165, cooldown: 3, effects: [{type: debuff_atk, pct: 0.25, turns: 2}, {type: anti_heal, pct: 0.70, turns: 2}], description_vi: "Giảm 25% ATK và khóa 70% hồi máu của địch."}
+  SIG_107_S4: {name_vi: "Rễ Cây Thế Giới", element: NA, power: 160, cooldown: 3, effects: [{type: heal_team, pct: 0.18}, {type: shield_self, pct: 0.12}], description_vi: "Hồi 18% HP toàn đội và tạo Khiên 12% HP."}
+  SIG_108_S4: {name_vi: "Thiên Phạt Hư Không", element: EL, power: 175, cooldown: 3, effects: [{type: pierce_shield}, {type: reduce_cd_self, amount: 1}], description_vi: "Xuyên Khiên và giảm 1 lượt hồi chiêu bản thân."}
+  SIG_109_S4: {name_vi: "Thời Gian Đóng Băng", element: IC, power: 165, cooldown: 3, effects: [{type: freeze, chance: 0.45, turns: 1}], description_vi: "45% Đóng Băng đối thủ bỏ qua 1 lượt."}
+  SIG_110_S4: {name_vi: "Giáp Kim Cương", element: TE, power: 165, cooldown: 3, effects: [{type: shield_self, pct: 0.25}, {type: buff_dr, pct: 0.20, turns: 2}], description_vi: "Dựng Khiên 25% HP và giảm 20% sát thương nhận 2 lượt."}
+  SIG_111_S4: {name_vi: "Huyết Nanh Tha Hóa", element: FL, power: 160, cooldown: 3, effects: [{type: lifesteal, pct: 0.60}], description_vi: "Hút 60% sát thương Hỏa Tha Hóa thành HP."}
+  SIG_112_S4: {name_vi: "Băng Nanh Tha Hóa", element: IC, power: 160, cooldown: 3, effects: [{type: lifesteal, pct: 0.60}, {type: debuff_spd, pct: 0.20, turns: 2}], description_vi: "Hút 60% sát thương và làm chậm đối thủ."}
+  SIG_113_S4: {name_vi: "Nuốt Chửng Hư Vô", element: CH, power: 165, cooldown: 3, effects: [{type: lifesteal, pct: 0.60}, {type: steal_buff, count: 1}], description_vi: "Hút 60% sát thương và cướp 1 buff địch."}
+  SIG_114_S4: {name_vi: "Ánh Sáng Cứu Rỗi", element: LI, power: 165, cooldown: 3, effects: [{type: heal_team, pct: 0.15}], description_vi: "Gây sát thương Ánh Sáng và hồi 15% HP cho đội."}
+  SIG_115_S4: {name_vi: "Kiếm Hồn Phục Sinh", element: FL, power: 170, cooldown: 3, effects: [{type: bonus_if_ally_dead, pct: 0.25}], description_vi: "Gây thêm +25% sát thương nếu có đồng đội đã ngã."}
+  SIG_116_S4: {name_vi: "Lời Thề Đêm Trắng", element: DA, power: 170, cooldown: 3, effects: [{type: vulnerable, pct: 0.20, turns: 2}], description_vi: "Đánh dấu kẻ địch chịu thêm +20% sát thương trong 2 lượt."}
+  SIG_117_S4: {name_vi: "Hợp Nhất Tứ Linh", element: FL, power: 185, cooldown: 3, effects: [{type: best_element_auto}], description_vi: "Tự động chọn hệ khắc chế mạnh nhất trong 4 hệ bản thân!"}
+  SIG_118_S4: {name_vi: "Cực Quang Lôi Bão", element: EL, power: 180, cooldown: 3, effects: [{type: pierce_shield}, {type: freeze, chance: 0.35, turns: 1}], description_vi: "Xuyên Khiên và 35% Đóng Băng đối thủ."}
+  SIG_119_S4: {name_vi: "Lệnh Trảm Đế Vương", element: DA, power: 185, cooldown: 3, effects: [{type: pierce_shield}, {type: ignore_karma}], description_vi: "Chém xuyên Khiên và bỏ qua né đòn Karma."}
+  SIG_120_S3: {name_vi: "Cân Bằng Quang Ám", element: LI, power: 155, cooldown: 2, effects: [{type: cleanse_self}, {type: heal_self, pct: 0.20}], description_vi: "Xóa sạch debuff và hồi 20% Max HP."}
+  SIG_120_S4: {name_vi: "Phán Quyết Luân Hồi", element: CH, power: 190, cooldown: 3, effects: [{type: karma_burst}, {type: pierce_shield}], description_vi: "Xuyên Khiên và kích nổ Nghiệp Lực x2.0 sát thương!"}

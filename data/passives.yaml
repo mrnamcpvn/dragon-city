@@ -1,0 +1,93 @@
+passives:
+  P_049_REBIRTH:
+    name_vi: "Tái Sinh Tro Tàn"
+    archetype: legendary
+    hook: on_hp_below_threshold
+    params: {threshold: 0.30, heal_pct: 0.25, cleanse: true, max_triggers: 1}
+    description_vi: "Khi HP lần đầu tụt dưới 30%, tự thanh tẩy debuff và hồi ngay 25% Max HP (1 lần/trận)."
+
+  P_050_OCEAN_ARMOR:
+    name_vi: "Giáp Đại Dương"
+    archetype: legendary
+    hook: on_incoming_damage
+    params: {non_crit_dr: 0.15}
+    description_vi: "Giảm 15% sát thương nhận vào từ các đòn đánh không khắc chế."
+
+  P_051_CORRODE:
+    name_vi: "Ăn Mòn Huyết Mạch"
+    archetype: legendary
+    hook: on_outgoing_damage
+    params: {bonus_vs_dot: 0.20}
+    description_vi: "Gây thêm +20% sát thương lên mục tiêu đang dính Độc hoặc Thiêu Đốt."
+
+  P_052_LIGHTNING_SPEED:
+    name_vi: "Tốc Độ Ánh Sét"
+    archetype: legendary
+    hook: on_first_turn
+    params: {bonus_spd: 40, bonus_atk_pct: 0.15}
+    description_vi: "Lượt đầu tiên khi ra sân nhận +40 SPD và +15% ATK."
+
+  P_053_ASTRAL_BALANCE:
+    name_vi: "Hào Quang Cân Bằng"
+    archetype: legendary
+    hook: on_elemental_crit
+    params: {reduce_cd: 1}
+    description_vi: "Mỗi khi đánh trúng khắc chế (x2.0), giảm 1 lượt hồi chiêu toàn bộ kỹ năng bản thân."
+
+  P_TITAN_FLAME:
+    name_vi: "Khiên Hỏa Thần (Titan)"
+    archetype: titan
+    hook: titan_shield
+    params: {blocks_first_hit: true, break_reflect_atk_pct: 0.15}
+    description_vi: "Chặn hoàn toàn 100% sát thương đòn đánh đầu tiên; khi khiên vỡ phản ngược 15% ATK."
+
+  P_VAMP_BASE:
+    name_vi: "Huyết Tộc (Vampire)"
+    archetype: vampire
+    hook: passive_lifesteal
+    params: {lifesteal_pct: 0.18}
+    description_vi: "Mọi đòn đánh tự động hút 18% sát thương gây ra thành HP."
+
+  P_HEROIC_CHRONOS:
+    name_vi: "Nghịch Đảo Thời Gian (Heroic)"
+    archetype: heroic
+    hook: on_hp_below_threshold
+    params: {threshold: 0.20, rewind_to_pct: 0.50, cleanse: true, max_triggers: 1}
+    description_vi: "1 lần duy nhất mỗi trận, khi HP tụt về ≤20%, tua ngược trạng thái về 50% HP và xóa sạch debuff."
+
+  # --- PHASE 2 PASSIVES ---
+  P_069_FROST_ARMOR: {name_vi: "Hàn Khí Bọc Giáp", archetype: legendary, hook: on_hit_slow_attacker, params: {slow_pct: 0.15, turns: 2}, description_vi: "Kẻ đánh trúng mình bị giảm 15% SPD trong 2 lượt."}
+  P_070_ROYAL_WILL: {name_vi: "Uy Nghi Đế Vương", archetype: legendary, hook: cc_immune_once, params: {max_triggers: 1}, description_vi: "Miễn nhiễm Choáng và Đóng Băng 1 lần mỗi trận."}
+  P_071_PLUNDER: {name_vi: "Cướp Bóc Chiến Trường", archetype: legendary, hook: on_kill_heal, params: {heal_pct: 0.25, atk_pct: 0.15}, description_vi: "Hạ gục 1 địch → hồi 25% HP và +15% ATK."}
+  P_072_LONGEVITY: {name_vi: "Trường Sinh", archetype: legendary, hook: end_turn_regen, params: {heal_pct: 0.06}, description_vi: "Cuối mỗi lượt tự động hồi 6% Max HP."}
+  P_073_VOLCANIC_RAGE: {name_vi: "Bùng Nổ Nộ Hỏa", archetype: legendary, hook: low_hp_atk_boost, params: {threshold: 0.50, bonus_dmg: 0.20}, description_vi: "Khi dưới 50% HP, tăng +20% toàn bộ sát thương."}
+  P_TITAN_ICE: {name_vi: "Khiên Băng Thần (Titan)", archetype: titan, hook: titan_shield, params: {blocks_first_hit: true, break_freeze_chance: 0.35}, description_vi: "Chặn 100% đòn đầu tiên; khi khiên vỡ có 35% Đóng Băng kẻ đánh."}
+  P_TITAN_SEA: {name_vi: "Khiên Hải Thần (Titan)", archetype: titan, hook: titan_shield, params: {blocks_first_hit: true, break_heal_team_pct: 0.15}, description_vi: "Chặn 100% đòn đầu tiên; khi khiên vỡ hồi 15% HP toàn đội."}
+  P_HEROIC_SOLARIS: {name_vi: "Thái Dương Tỏa Sáng (Heroic)", archetype: heroic, hook: on_first_turn, params: {bonus_spd: 15, bonus_atk_pct: 0.12}, description_vi: "Khi ra sân nhận +12% ATK và +15 SPD lượt mở màn."}
+  P_HEROIC_UMBRA: {name_vi: "Bóng Tối Vĩnh Cửu (Heroic)", archetype: heroic, hook: on_incoming_damage, params: {non_crit_dr: 0.15}, description_vi: "Giảm 15% sát thương nhận vào từ các đòn không khắc chế."}
+
+  # --- PHASE 3 PASSIVES (KARMA & ASCENDED) ---
+  P_089_CHAOS_SPREAD: {name_vi: "Hỗn Độn Lan Tỏa", archetype: legendary, hook: on_attack_random_debuff, params: {chance: 0.25}, description_vi: "Đòn đánh có 25% gieo thêm 1 debuff ngẫu nhiên."}
+  P_090_TIME_PULSE: {name_vi: "Nhịp Đập Thời Gian", archetype: legendary, hook: end_turn_regen, params: {heal_pct: 0.08}, description_vi: "Tự động hồi 8% Max HP cuối mỗi lượt."}
+  P_091_SHIELD_BREAKER: {name_vi: "Phá Vỡ Trật Tự", archetype: legendary, hook: bonus_vs_shield, params: {bonus_dmg: 0.20}, description_vi: "Gây +20% sát thương lên mục tiêu đang có Khiên."}
+  P_092_IMMUTABLE: {name_vi: "Bất Biến", archetype: legendary, hook: dot_resist, params: {dot_dr: 0.25}, description_vi: "Giảm 25% sát thương nhận từ Độc và Thiêu Đốt."}
+  P_093_MIRAGE: {name_vi: "Hư Ảo", archetype: legendary, hook: karma_dodge, params: {dodge_chance: 0.15, charge_mult: 1.0}, description_vi: "15% né hoàn toàn đòn đánh của đối thủ."}
+  P_094_WARP_STRIKE: {name_vi: "Bước Nhảy Thời Không", archetype: legendary, hook: on_first_turn, params: {bonus_spd: 20, bonus_atk_pct: 0.20}, description_vi: "Lượt đầu vào sân nhận +20% ATK và +20 SPD."}
+  P_KARMA_BASE: {name_vi: "Nghiệp Báo Luân Hồi (Karma)", archetype: karma, hook: karma_dodge, params: {dodge_chance: 0.25, charge_mult: 2.0}, description_vi: "25% né hoàn toàn đòn địch và nạp Nghiệp Lực khiến đòn kế x2.0 sát thương!"}
+  P_ASCEND_BASE: {name_vi: "Thánh Hóa Hiến Tế (Ascended)", archetype: ascended, hook: ascended_aura, params: {low_hp_heal_boost: 0.30}, description_vi: "Chiêu Thánh Hiến hồi 25% HP toàn đội; dưới 30% HP tăng +30% lượng hồi máu."}
+  P_HEROIC_CHAOS: {name_vi: "Cơn Thịnh Nộ Hỗn Mang (Heroic)", archetype: heroic, hook: bonus_per_enemy_debuff, params: {per_debuff: 0.10, max_bonus: 0.30}, description_vi: "Mỗi debuff trên địch tăng +10% sát thương (tối đa +30%)."}
+  P_HEROIC_NEBULA: {name_vi: "Trọng Lực Tinh Vân (Heroic)", archetype: heroic, hook: crit_dampen, params: {crit_reduction: 0.20}, description_vi: "Giảm 20% sát thương từ đòn khắc chế (x2.0 giảm còn x1.6)."}
+
+  # --- PHASE 4 PASSIVES (CORRUPTED, REDEMPTION & VIP HEROIC) ---
+  P_105_ETERNAL_FLAME: {name_vi: "Hỏa Hoàng Bất Diệt", archetype: legendary, hook: end_turn_regen, params: {heal_pct: 0.08}, description_vi: "Tự hồi 8% HP cuối mỗi lượt nhờ ngọn lửa bất diệt."}
+  P_106_ANCIENT_SHELL: {name_vi: "Vỏ Giáp Cổ Đại", archetype: legendary, hook: on_incoming_damage, params: {non_crit_dr: 0.15}, description_vi: "Giảm 15% sát thương từ các đòn không khắc chế."}
+  P_107_WORLD_TREE: {name_vi: "Phước Lành Rừng Thiêng", archetype: legendary, hook: end_turn_regen, params: {heal_pct: 0.07}, description_vi: "Hồi 7% HP cuối lượt và tăng độ bền đội hình."}
+  P_108_STATIC_CHARGE: {name_vi: "Tích Điện Hư Không", archetype: legendary, hook: stacking_atk, params: {per_turn: 0.08, max_bonus: 0.24}, description_vi: "Mỗi lượt đứng sân tích +8% ATK (tối đa +24%)."}
+  P_109_PERMAFROST: {name_vi: "Tuyết Rơi Lạnh Lẽo", archetype: legendary, hook: on_hit_slow_attacker, params: {slow_pct: 0.15, turns: 2}, description_vi: "Giảm 15% SPD của kẻ tấn công trong 2 lượt."}
+  P_110_ADAMANTITE: {name_vi: "Thân Thép Kim Cương", archetype: legendary, hook: on_incoming_damage, params: {non_crit_dr: 0.18}, description_vi: "Giảm 18% sát thương nhận từ đòn không khắc chế."}
+  P_CORRUPT_BASE: {name_vi: "Khiên Huyết Tha Hóa (Corrupted)", archetype: corrupted, hook: corrupted_hybrid, params: {blocks_first_hit: true, lifesteal_pct: 0.12}, description_vi: "Kết hợp Khiên chặn 100% đòn đầu tiên + Hút 12% máu mọi đòn đánh!"}
+  P_REDEEM_BASE: {name_vi: "Ánh Sáng Cứu Chuộc (Redemption)", archetype: redemption, hook: redemption_revive, params: {revive_hp_pct: 0.45, fallback_heal_pct: 0.30}, description_vi: "Khi ngã xuống lần đầu: Hồi sinh 1 đồng đội đã chết với 45% HP (hoặc hồi 30% HP đồng đội còn sống)!"}
+  P_HEROIC_ELEMENTAL: {name_vi: "Tứ Linh Hộ Thể (Heroic)", archetype: heroic, hook: resist_basic_four, params: {dr: 0.15}, description_vi: "Kháng 15% sát thương từ cả 4 hệ tự nhiên cơ bản (Lửa, Biển, Mộc, Đất)."}
+  P_HEROIC_TEMPEST: {name_vi: "Bão Tuyết Điện Từ (Heroic)", archetype: heroic, hook: bonus_if_faster, params: {bonus_dmg: 0.15}, description_vi: "Gây thêm +15% sát thương nếu ra đòn trước đối thủ."}
+  P_HEROIC_SOVEREIGN: {name_vi: "Áp Chế Tối Cao (Heroic)", archetype: heroic, hook: anti_heal_aura, params: {reduce_pct: 0.50}, description_vi: "Giảm 50% hiệu quả hồi máu của đối thủ khi đang đối đầu trực tiếp."}
+  P_HEROIC_MASTER_KARMA: {name_vi: "Nghiệp Thần Tối Thượng (VIP Heroic)", archetype: heroic_vip, hook: heroic_karma_vip, params: {dodge_chance: 0.25, charge_mult: 2.0, ko_ally_shield_pct: 0.20}, description_vi: "Nội tại Kép: 25% né hoàn toàn & phản x2.0 sát thương; khi bị hạ gục tặng Khiên 20% HP cho đồng đội kế tiếp!"}

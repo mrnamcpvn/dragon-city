@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    width: 960px; height: 560px; overflow: hidden;
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    background: transparent;
+  }
+  #canvas {
+    width: 960px; height: 560px; position: relative;
+    border-radius: 22px; overflow: hidden;
+    background: linear-gradient(135deg, #0d1226 0%, #151d3b 55%, #0c1020 100%);
+    border: 4px solid {{ rarity.border }};
+    box-shadow: inset 0 0 40px rgba(0,0,0,0.65);
+    color: #f8fafc;
+    display: flex;
+  }
+  .shiny-overlay {
+    position: absolute; inset: 0; pointer-events: none; z-index: 10;
+    background: linear-gradient(120deg, rgba(255,255,255,0) 20%, rgba(255,215,0,0.16) 45%, rgba(0,229,255,0.18) 55%, rgba(255,255,255,0) 80%);
+  }
+  /* Left Stage */
+  .stage-col {
+    width: 410px; height: 100%; position: relative;
+    display: flex; flex-direction: column; justify-content: space-between;
+    padding: 18px 20px;
+    background: radial-gradient(circle at 50% 48%, {{ dragon.palette[0] }}44 0%, {{ dragon.palette[1] }}18 42%, transparent 72%);
+    border-right: 1px solid rgba(255,255,255,0.10);
+  }
+  .top-badges { display: flex; justify-content: space-between; align-items: center; z-index: 2; }
+  .pill {
+    padding: 4px 11px; border-radius: 999px; font-size: 12px; font-weight: 800;
+    letter-spacing: 0.4px; text-transform: uppercase;
+  }
+  .rarity-pill { background: {{ rarity.color }}; color: #090d1a; box-shadow: 0 2px 10px {{ rarity.color }}88; }
+  .stage-pill { background: rgba(15,23,42,0.85); border: 1px solid rgba(255,255,255,0.22); color: #e2e8f0; }
+  .shiny-tag {
+    position: absolute; top: 52px; left: 20px; z-index: 4;
+    background: linear-gradient(90deg, #ff6ec4, #7873f5, #4ade80);
+    color: #0b1020; font-size: 11px; font-weight: 900; padding: 3px 9px; border-radius: 999px;
+  }
+  .sprite-wrap {
+    flex: 1; display: flex; align-items: center; justify-content: center; position: relative;
+  }
+  .arcane-ring {
+    position: absolute; width: 300px; height: 300px; border-radius: 50%;
+    border: 2px dashed {{ rarity.border }}55;
+    box-shadow: 0 0 45px {{ dragon.palette[0] }}55;
+  }
+  .sprite-wrap img {
+    width: 345px; height: 345px; object-fit: contain; z-index: 2;
+    filter: drop-shadow(0 14px 18px rgba(0,0,0,0.65)) {% if is_shiny %}hue-rotate(28deg) saturate(1.25){% endif %};
+  }
+  .bottom-stage { z-index: 2; display: flex; flex-direction: column; gap: 8px; }
+  .stars { text-align: center; font-size: 22px; letter-spacing: 4px; text-shadow: 0 2px 8px rgba(255,215,0,0.6); }
+  .star-on { color: #ffd700; }
+  .star-off { color: rgba(255,255,255,0.18); }
+  .counter-strip {
+    display: flex; justify-content: space-between; gap: 8px;
+    background: rgba(9,13,28,0.75); border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 10px; padding: 7px 10px; font-size: 11.5px; color: #cbd5e1;
+  }
+  .counter-strip strong { color: #f8fafc; }
+
+  /* Right Info Column */
+  .info-col {
+    flex: 1; padding: 18px 22px; display: flex; flex-direction: column; gap: 11px;
+  }
+  .title-row { display: flex; flex-direction: column; gap: 7px; }
+  .title-top { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+  .dragon-name { font-size: 26px; font-weight: 900; line-height: 1.1; color: #ffffff; white-space: nowrap; }
+  .dragon-sub { font-size: 12px; color: #94a3b8; white-space: nowrap; }
+  .elements-row { display: flex; gap: 6px; flex-wrap: nowrap; }
+  .el-chip {
+    display: flex; align-items: center; gap: 4px;
+    padding: 4px 10px; border-radius: 9px; font-size: 11.5px; font-weight: 800;
+    border: 1px solid rgba(255,255,255,0.22); color: #fff;
+  }
+  /* Stats */
+  .stats-grid {
+    display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px;
+    background: rgba(15,23,42,0.62); border: 1px solid rgba(255,255,255,0.09);
+    border-radius: 12px; padding: 10px 12px;
+  }
+  .stat-item { display: flex; flex-direction: column; gap: 4px; }
+  .stat-top { display: flex; justify-content: space-between; font-size: 12px; font-weight: 700; }
+  .stat-top span:first-child { color: #94a3b8; }
+  .bar-bg { height: 7px; background: rgba(255,255,255,0.10); border-radius: 99px; overflow: hidden; }
+  .bar-fill { height: 100%; border-radius: 99px; }
+  .bar-hp { background: linear-gradient(90deg, #22c55e, #86efac); }
+  .bar-atk { background: linear-gradient(90deg, #ef4444, #fb923c); }
+  .bar-spd { background: linear-gradient(90deg, #06b6d4, #67e8f9); }
+
+  /* Skills 2x2 */
+  .section-lbl {
+    font-size: 11px; font-weight: 800; letter-spacing: 0.9px; text-transform: uppercase;
+    color: #94a3b8; display: flex; justify-content: space-between;
+  }
+  .skills-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .skill-box {
+    background: rgba(18,25,48,0.85); border: 1px solid rgba(255,255,255,0.11);
+    border-left: 4px solid var(--el-col); border-radius: 10px;
+    padding: 8px 10px; display: flex; flex-direction: column; gap: 3px;
+  }
+  .skill-box.sig {
+    background: linear-gradient(135deg, rgba(255,215,0,0.14), rgba(18,25,48,0.92));
+    border-color: rgba(255,215,0,0.45);
+  }
+  .skill-box.locked { opacity: 0.45; }
+  .sk-head { display: flex; justify-content: space-between; align-items: center; font-size: 12.5px; font-weight: 800; }
+  .sk-meta { font-size: 10.5px; color: #cbd5e1; font-weight: 700; }
+  .sk-desc { font-size: 10.8px; color: #94a3b8; line-height: 1.28; }
+
+  /* Passive Box */
+  .passive-box {
+    margin-top: auto;
+    background: linear-gradient(90deg, rgba(255,215,0,0.16), rgba(99,102,241,0.14));
+    border: 1px solid rgba(255,215,0,0.45); border-radius: 11px;
+    padding: 9px 12px;
+  }
+  .passive-box.none {
+    background: rgba(15,23,42,0.55); border-color: rgba(255,255,255,0.10);
+  }
+  .p-title { font-size: 12px; font-weight: 800; color: #fde047; margin-bottom: 2px; }
+  .p-desc { font-size: 11.2px; color: #e2e8f0; line-height: 1.3; }
+</style>
+</head>
+<body>
+<div id="canvas">
+  {% if is_shiny %}<div class="shiny-overlay"></div>{% endif %}
+
+  <div class="stage-col">
+    <div class="top-badges">
+      <span class="pill rarity-pill">{{ rarity.name_vi }} ({{ dragon.rarity }})</span>
+      <span class="pill stage-pill">Lv.{{ level }} • {{ stage_label }}</span>
+    </div>
+    {% if is_shiny %}<div class="shiny-tag">✨ SHINY ĐỘT BIẾN</div>{% endif %}
+
+    <div class="sprite-wrap">
+      <div class="arcane-ring"></div>
+      {% if sprite_uri %}<img src="{{ sprite_uri }}" alt="{{ display_name }}">{% endif %}
+    </div>
+
+    <div class="bottom-stage">
+      <div class="stars">
+        {% for i in range(1, 6) %}
+          <span class="{{ 'star-on' if i <= stars else 'star-off' }}">★</span>
+        {% endfor %}
+      </div>
+      <div class="counter-strip">
+        <div>⚔️ Khắc: <strong>{% for e in strong_against %}{{ e.emoji }}{% endfor %}</strong></div>
+        <div>🛡️ Yếu: <strong>{% for e in weak_against %}{{ e.emoji }}{% endfor %}</strong></div>
+        <div>🪙 <strong>{{ gold_per_min }}/p</strong></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="info-col">
+    <div class="title-row">
+      <div class="title-top">
+        <div class="dragon-name">{{ display_name }}</div>
+        <div class="dragon-sub">#{{ dragon.id }} • {{ dragon.name_en }}</div>
+      </div>
+      <div class="elements-row">
+        {% for el in elements %}
+          <div class="el-chip" style="background:{{ el.color }}cc">{{ el.emoji }} {{ el.name_vi }}</div>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="stats-grid">
+      <div class="stat-item">
+        <div class="stat-top"><span>❤️ HP</span><span>{{ "{:,}".format(stats.hp) }}</span></div>
+        <div class="bar-bg"><div class="bar-fill bar-hp" style="width:{{ stat_pct.hp }}%"></div></div>
+      </div>
+      <div class="stat-item">
+        <div class="stat-top"><span>⚔️ ATK</span><span>{{ "{:,}".format(stats.atk) }}</span></div>
+        <div class="bar-bg"><div class="bar-fill bar-atk" style="width:{{ stat_pct.atk }}%"></div></div>
+      </div>
+      <div class="stat-item">
+        <div class="stat-top"><span>⚡ SPD</span><span>{{ stats.spd }}</span></div>
+        <div class="bar-bg"><div class="bar-fill bar-spd" style="width:{{ stat_pct.spd }}%"></div></div>
+      </div>
+    </div>
+
+    <div class="section-lbl">
+      <span>Bộ 4 Kỹ Năng Chiến Đấu</span>
+      <span>Mở khóa: Lv1 / Lv10 / Lv25</span>
+    </div>
+
+    <div class="skills-grid">
+      {% for sk in skills %}
+      <div class="skill-box {% if sk.is_signature %}sig{% endif %} {% if not sk.unlocked %}locked{% endif %}" style="--el-col:{{ sk.element_color }}">
+        <div class="sk-head">
+          <span>{{ sk.element_emoji }} {{ sk.name_vi }}</span>
+          <span class="sk-meta">{% if sk.unlocked %}P{{ sk.power }} • CD{{ sk.cooldown }}{% else %}🔒 Lv{{ sk.unlock_lv }}{% endif %}</span>
+        </div>
+        <div class="sk-desc">{{ sk.description_vi }}</div>
+      </div>
+      {% endfor %}
+    </div>
+
+    {% if passive %}
+    <div class="passive-box">
+      <div class="p-title">✦ NỘI TẠI ĐỘC QUYỀN: {{ passive.name_vi }}</div>
+      <div class="p-desc">{{ passive.description_vi }}</div>
+    </div>
+    {% else %}
+    <div class="passive-box none">
+      <div class="p-title" style="color:#94a3b8;">DRAGON REALM • HỆ THỐNG KHẮC CHẾ 10 NGUYÊN TỐ</div>
+      <div class="p-desc" style="color:#94a3b8;">Đánh trúng hệ khắc gây x2.0 sát thương • Nâng tối đa Lv.40 & 5★ bằng Mảnh Rồng (Orbs).</div>
+    </div>
+    {% endif %}
+  </div>
+</div>
+</body>
+</html>

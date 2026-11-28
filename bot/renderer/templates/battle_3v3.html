@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    width: 1200px; height: 640px; overflow: hidden;
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    background: transparent;
+  }
+  #canvas {
+    width: 1200px; height: 640px; border-radius: 22px; overflow: hidden; position: relative;
+    background: radial-gradient(ellipse at 50% 42%, #242b57 0%, #121733 58%, #090c1c 100%);
+    border: 3px solid rgba(251, 191, 36, 0.45);
+    color: #f8fafc; display: flex; flex-direction: column;
+  }
+  .hud {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 13px 24px; background: rgba(7, 10, 24, 0.84);
+    border-bottom: 1px solid rgba(255,255,255,0.12);
+  }
+  .team-hdr { display: flex; align-items: center; gap: 10px; font-size: 16px; font-weight: 900; }
+  .pips { display: flex; gap: 5px; }
+  .pip { width: 12px; height: 12px; border-radius: 50%; background: #4ade80; border: 1.5px solid #fff; }
+  .pip.dead { background: #334155; border-color: #64748b; }
+  .center-rule { text-align: center; }
+  .rule-pill {
+    display: inline-block; padding: 3px 12px; border-radius: 999px; font-size: 11.5px; font-weight: 800;
+    background: rgba(250,204,21,0.18); border: 1px solid rgba(250,204,21,0.55); color: #fde047;
+  }
+  .turn-txt { font-size: 12px; color: #94a3b8; margin-top: 3px; font-weight: 700; }
+
+  /* Main Arena Floor */
+  .arena-floor {
+    flex: 1; position: relative; display: flex; justify-content: space-between; align-items: center;
+    padding: 12px 34px 10px;
+  }
+  .floor-glow {
+    position: absolute; bottom: 26px; left: 50%; transform: translateX(-50%);
+    width: 960px; height: 115px; border-radius: 50%;
+    background: radial-gradient(ellipse, rgba(99,102,241,0.28) 0%, rgba(15,23,42,0) 72%);
+    border: 1px solid rgba(255,255,255,0.08);
+  }
+  .side-col {
+    width: 470px; height: 100%; display: flex; flex-direction: column; justify-content: space-between;
+    z-index: 2;
+  }
+  .unit-card {
+    background: rgba(11, 16, 36, 0.85); border: 1.5px solid rgba(255,255,255,0.16);
+    border-radius: 14px; padding: 10px 14px;
+  }
+  .u-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+  .u-name { font-size: 17px; font-weight: 900; }
+  .u-meta { font-size: 12px; color: #cbd5e1; font-weight: 700; }
+  .hp-wrap { position: relative; height: 16px; background: rgba(255,255,255,0.10); border-radius: 99px; overflow: hidden; }
+  .hp-fill { height: 100%; background: linear-gradient(90deg, #16a34a, #4ade80); border-radius: 99px; }
+  .hp-fill.low { background: linear-gradient(90deg, #dc2626, #f87171); }
+  .hp-fill.mid { background: linear-gradient(90deg, #d97706, #facc15); }
+  .hp-txt {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    font-size: 11px; font-weight: 900; text-shadow: 0 1px 3px #000;
+  }
+  .status-row { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; min-height: 20px; }
+  .st-tag {
+    padding: 2px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 800;
+    background: rgba(51,65,85,0.85); border: 1px solid rgba(255,255,255,0.18);
+  }
+  .st-tag.titan { background: rgba(250,204,21,0.22); border-color: #facc15; color: #fde047; }
+  .st-tag.shield { background: rgba(56,189,248,0.22); border-color: #38bdf8; color: #7dd3fc; }
+
+  .sprites-zone {
+    flex: 1; display: flex; align-items: flex-end; justify-content: space-between; position: relative;
+    padding: 4px 8px;
+  }
+  .side-right .sprites-zone { flex-direction: row-reverse; }
+  .bench-col { display: flex; flex-direction: column; gap: 8px; align-self: center; }
+  .bench-mini {
+    width: 84px; height: 84px; border-radius: 12px; position: relative;
+    background: rgba(15,23,42,0.65); border: 1px solid rgba(255,255,255,0.14);
+    display: flex; align-items: center; justify-content: center;
+  }
+  .bench-mini.dead { opacity: 0.30; filter: grayscale(1); }
+  .bench-mini img { width: 72px; height: 72px; object-fit: contain; }
+  .side-right .bench-mini img { transform: scaleX(-1); }
+  .bench-hp {
+    position: absolute; bottom: 3px; left: 6px; right: 6px; height: 4px;
+    background: rgba(0,0,0,0.6); border-radius: 99px; overflow: hidden;
+  }
+  .bench-hp > div { height: 100%; background: #4ade80; }
+
+  .active-sprite { width: 300px; height: 300px; object-fit: contain; z-index: 3; filter: drop-shadow(0 14px 18px rgba(0,0,0,0.72)); }
+  .side-right .active-sprite { transform: scaleX(-1); }
+
+  /* Center VS / Hit Callout */
+  .vs-center {
+    position: absolute; left: 50%; top: 52%; transform: translate(-50%, -50%);
+    z-index: 5; text-align: center; pointer-events: none;
+  }
+  .vs-badge {
+    font-size: 34px; font-weight: 900; color: rgba(255,255,255,0.22); letter-spacing: 3px;
+  }
+  .hit-callout {
+    margin-top: 6px; padding: 7px 14px; border-radius: 12px; font-weight: 900; font-size: 14px;
+    background: rgba(15,23,42,0.92); border: 2px solid #94a3b8; white-space: nowrap;
+  }
+  .hit-callout.crit { border-color: #ef4444; color: #fca5a5; box-shadow: 0 0 22px rgba(239,68,68,0.55); }
+  .hit-callout.block { border-color: #facc15; color: #fde047; box-shadow: 0 0 20px rgba(250,204,21,0.45); }
+
+  /* Bottom Combat Log */
+  .log-bar {
+    padding: 11px 24px; background: rgba(7, 10, 24, 0.90);
+    border-top: 1px solid rgba(255,255,255,0.12);
+    display: flex; flex-direction: column; gap: 3px;
+    font-size: 12.5px; color: #e2e8f0;
+  }
+</style>
+</head>
+<body>
+<div id="canvas">
+  <div class="hud">
+    <div class="team-hdr">
+      <span>🛡️ {{ p1_name }}</span>
+      <div class="pips">{% for u in p1_team %}<span class="pip {% if not u.alive %}dead{% endif %}"></span>{% endfor %}</div>
+    </div>
+    <div class="center-rule">
+      <div class="rule-pill">⚖️ {{ rule_name }}</div>
+      <div class="turn-txt">{% if winner_name %}🏆 CHIẾN THẮNG: {{ winner_name }}{% else %}LƯỢT {{ turn }} • ĐẤU TRƯỜNG 3v3{% endif %}</div>
+    </div>
+    <div class="team-hdr">
+      <div class="pips">{% for u in p2_team %}<span class="pip {% if not u.alive %}dead{% endif %}"></span>{% endfor %}</div>
+      <span>{{ p2_name }} ⚔️</span>
+    </div>
+  </div>
+
+  <div class="arena-floor">
+    <div class="floor-glow"></div>
+
+    <!-- SIDE 1 (LEFT) -->
+    <div class="side-col side-left">
+      <div class="unit-card">
+        <div class="u-top">
+          <span class="u-name">{{ p1_act.elements_str }} {{ p1_act.name_vi }}</span>
+          <span class="u-meta">Lv.{{ p1_act.level }} • {{ p1_act.stars }}★ • {{ p1_act.rarity }}</span>
+        </div>
+        <div class="hp-wrap">
+          <div class="hp-fill {{ p1_act.hp_cls }}" style="width:{{ p1_act.hp_pct }}%"></div>
+          <div class="hp-txt">{{ "{:,}".format(p1_act.hp) }} / {{ "{:,}".format(p1_act.max_hp) }}</div>
+        </div>
+        <div class="status-row">
+          {% if p1_act.titan_shield %}<span class="st-tag titan">🛡️ Khiên Titan</span>{% endif %}
+          {% if p1_act.shield > 0 %}<span class="st-tag shield">💠 Khiên {{ "{:,}".format(p1_act.shield) }}</span>{% endif %}
+          {% for st in p1_act.status_tags %}<span class="st-tag">{{ st }}</span>{% endfor %}
+        </div>
+      </div>
+
+      <div class="sprites-zone">
+        <div class="bench-col">
+          {% for b in p1_bench %}
+          <div class="bench-mini {% if not b.alive %}dead{% endif %}">
+            {% if b.sprite_uri %}<img src="{{ b.sprite_uri }}" alt="">{% endif %}
+            <div class="bench-hp"><div style="width:{{ b.hp_pct }}%"></div></div>
+          </div>
+          {% endfor %}
+        </div>
+        {% if p1_act.sprite_uri %}<img class="active-sprite" src="{{ p1_act.sprite_uri }}" alt="">{% endif %}
+      </div>
+    </div>
+
+    <!-- CENTER CALLOUT -->
+    <div class="vs-center">
+      <div class="vs-badge">VS</div>
+      {% if last_hit and last_hit.skill_name %}
+      <div class="hit-callout {% if last_hit.blocked %}block{% elif last_hit.elem_mult >= 2.0 %}crit{% endif %}">
+        {% if last_hit.blocked %}
+          🛡️ CHẶN 100%!
+        {% elif last_hit.elem_mult >= 2.0 %}
+          🔥 CRIT x2.0! -{{ "{:,}".format(last_hit.damage) }}
+        {% elif last_hit.elem_mult <= 0.5 %}
+          🛡️ KHÁNG x0.5 • -{{ "{:,}".format(last_hit.damage) }}
+        {% else %}
+          ⚔️ -{{ "{:,}".format(last_hit.damage) }}
+        {% endif %}
+      </div>
+      {% endif %}
+    </div>
+
+    <!-- SIDE 2 (RIGHT) -->
+    <div class="side-col side-right">
+      <div class="unit-card">
+        <div class="u-top">
+          <span class="u-name">{{ p2_act.elements_str }} {{ p2_act.name_vi }}</span>
+          <span class="u-meta">Lv.{{ p2_act.level }} • {{ p2_act.stars }}★ • {{ p2_act.rarity }}</span>
+        </div>
+        <div class="hp-wrap">
+          <div class="hp-fill {{ p2_act.hp_cls }}" style="width:{{ p2_act.hp_pct }}%"></div>
+          <div class="hp-txt">{{ "{:,}".format(p2_act.hp) }} / {{ "{:,}".format(p2_act.max_hp) }}</div>
+        </div>
+        <div class="status-row">
+          {% if p2_act.titan_shield %}<span class="st-tag titan">🛡️ Khiên Titan</span>{% endif %}
+          {% if p2_act.shield > 0 %}<span class="st-tag shield">💠 Khiên {{ "{:,}".format(p2_act.shield) }}</span>{% endif %}
+          {% for st in p2_act.status_tags %}<span class="st-tag">{{ st }}</span>{% endfor %}
+        </div>
+      </div>
+
+      <div class="sprites-zone">
+        <div class="bench-col">
+          {% for b in p2_bench %}
+          <div class="bench-mini {% if not b.alive %}dead{% endif %}">
+            {% if b.sprite_uri %}<img src="{{ b.sprite_uri }}" alt="">{% endif %}
+            <div class="bench-hp"><div style="width:{{ b.hp_pct }}%"></div></div>
+          </div>
+          {% endfor %}
+        </div>
+        {% if p2_act.sprite_uri %}<img class="active-sprite" src="{{ p2_act.sprite_uri }}" alt="">{% endif %}
+      </div>
+    </div>
+  </div>
+
+  <div class="log-bar">
+    {% for line in recent_logs %}<div>{{ line }}</div>{% endfor %}
+  </div>
+</div>
+</body>
+</html>

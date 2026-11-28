@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    width: 880px; height: 480px; overflow: hidden;
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    background: transparent;
+  }
+  #canvas {
+    width: 880px; height: 480px; border-radius: 22px; overflow: hidden; position: relative;
+    background: radial-gradient(circle at 50% 46%, {{ hint_el.color }}55 0%, #151b38 56%, #090d1f 100%);
+    border: 3px solid {{ hint_el.accent }};
+    color: #f8fafc; display: flex; flex-direction: column; justify-content: space-between;
+    padding: 20px 26px;
+  }
+  .top-row { display: flex; justify-content: space-between; align-items: center; z-index: 2; }
+  .alert-pill {
+    padding: 5px 14px; border-radius: 999px; font-size: 12.5px; font-weight: 900;
+    background: rgba(15,23,42,0.85); border: 1.5px solid {{ hint_el.accent }}; color: #fff;
+  }
+  .party-pill {
+    padding: 5px 12px; border-radius: 999px; font-size: 12px; font-weight: 900;
+    background: linear-gradient(90deg, #f59e0b, #ec4899); color: #fff;
+  }
+  .stage {
+    flex: 1; display: flex; align-items: center; justify-content: center; position: relative;
+  }
+  .clue-ring {
+    position: absolute; width: 295px; height: 295px; border-radius: 50%;
+    border: 4px dashed {{ hint_el.accent }};
+    background: radial-gradient(circle, {{ hint_el.color }}66 0%, transparent 72%);
+    box-shadow: 0 0 55px {{ hint_el.color }}99;
+  }
+  .sil-img {
+    width: 280px; height: 280px; object-fit: contain; z-index: 2;
+    filter: drop-shadow(0 0 18px {{ hint_el.accent }});
+  }
+  .qmark {
+    position: absolute; right: 175px; top: 36px; font-size: 56px; font-weight: 900;
+    color: {{ hint_el.accent }}; opacity: 0.85; text-shadow: 0 0 18px rgba(0,0,0,0.8);
+  }
+  .bottom-box {
+    z-index: 2; display: flex; justify-content: space-between; align-items: center;
+    background: rgba(9,13,28,0.84); border: 1px solid rgba(255,255,255,0.16);
+    border-radius: 14px; padding: 12px 18px;
+  }
+  .b-title { font-size: 16px; font-weight: 900; }
+  .b-sub { font-size: 12px; color: #cbd5e1; margin-top: 2px; }
+  .rar-badge {
+    padding: 6px 14px; border-radius: 10px; font-size: 13px; font-weight: 900;
+    background: {{ rarity.color }}; color: #090d1a;
+  }
+</style>
+</head>
+<body>
+<div id="canvas">
+  <div class="top-row">
+    <span class="alert-pill">🕸️ RỒNG LẠC XUẤT HIỆN TRÊN KÊNH CHAT!</span>
+    {% if party_buff_active %}
+      <span class="party-pill">🎆 PHÁO HOA ĐẢO: x2 HIẾM &amp; SHINY!</span>
+    {% else %}
+      <span class="alert-pill" style="border-color:rgba(255,255,255,0.2)">⏱️ Bay mất sau 5 phút</span>
+    {% endif %}
+  </div>
+
+  <div class="stage">
+    <div class="clue-ring"></div>
+    {% if silhouette_uri %}<img class="sil-img" src="{{ silhouette_uri }}" alt="?">{% endif %}
+    <div class="qmark">?</div>
+  </div>
+
+  <div class="bottom-box">
+    <div>
+      <div class="b-title">Nhanh tay chọn đúng Nguyên Tố Chính khớp với vòng hào quang!</div>
+      <div class="b-sub">Lưới Thường có tỉ lệ trượt với hàng hiếm • ✨ Lưới Hoàng Kim bắt chắc 100% {% if is_shiny %}• ✨ PHÁT HIỆN ÁNH SÁNG ĐỘT BIẾN!{% endif %}</div>
+    </div>
+    <span class="rar-badge">Bậc: {{ rarity.name_vi }} ({{ rarity_code }})</span>
+  </div>
+</div>
+</body>
+</html>

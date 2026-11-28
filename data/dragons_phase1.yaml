@@ -1,0 +1,856 @@
+# Toàn bộ 56 loài Rồng Giai đoạn 1 (MVP Launch: #001 -> #056)
+# Phong cách mỹ thuật cố định: Semi-3D Stylized Fantasy (1x3 Evolution Sheet: Baby | Warrior | Lord)
+dragons:
+  # ==================== COMMON (8) ====================
+  - id: "001"
+    slug: flame_dragon
+    name_vi: "Hỏa Long"
+    name_en: "Flame Dragon"
+    phase: 1
+    rarity: C
+    elements: [FL]
+    stats_lv40: {hp: 7800, atk: 1880, spd: 92}
+    hatch_seconds: 900
+    gold_per_min_lv40: 45
+    skills: [FL1, FL2, FL3, FL4]
+    passive_id: null
+    obtain_methods: [starter, gold_shop, wild_spawn]
+    palette: ["#FF5722", "#FFD54F"]
+    visual_prompt: "Crimson and amber fire dragon with blazing mane and glowing ember tail tip"
+  - id: "002"
+    slug: sea_dragon
+    name_vi: "Thủy Long"
+    name_en: "Sea Dragon"
+    phase: 1
+    rarity: C
+    elements: [SE]
+    stats_lv40: {hp: 8300, atk: 1760, spd: 88}
+    hatch_seconds: 900
+    gold_per_min_lv40: 45
+    skills: [SE1, SE2, SE3, SE4]
+    passive_id: null
+    obtain_methods: [gold_shop, wild_spawn]
+    palette: ["#0288D1", "#80DEEA"]
+    visual_prompt: "Cobalt blue aquatic sea dragon with translucent fins and swirling water crest"
+  - id: "003"
+    slug: nature_dragon
+    name_vi: "Mộc Long"
+    name_en: "Nature Dragon"
+    phase: 1
+    rarity: C
+    elements: [NA]
+    stats_lv40: {hp: 8200, atk: 1780, spd: 90}
+    hatch_seconds: 900
+    gold_per_min_lv40: 45
+    skills: [NA1, NA2, NA3, NA4]
+    passive_id: null
+    obtain_methods: [gold_shop, wild_spawn]
+    palette: ["#2E7D32", "#A5D6A7"]
+    visual_prompt: "Emerald forest dragon adorned with leafy wings, vines, and blooming emerald petals"
+  - id: "004"
+    slug: terra_dragon
+    name_vi: "Thổ Long"
+    name_en: "Terra Dragon"
+    phase: 1
+    rarity: C
+    elements: [TE]
+    stats_lv40: {hp: 8600, atk: 1700, spd: 84}
+    hatch_seconds: 900
+    gold_per_min_lv40: 45
+    skills: [TE1, TE2, TE3, TE4]
+    passive_id: null
+    obtain_methods: [starter, gold_shop, wild_spawn]
+    palette: ["#8D6E63", "#D7CCC8"]
+    visual_prompt: "Sturdy earthy brown stone dragon with rocky armor plates and golden-tan belly"
+  - id: "005"
+    slug: electric_dragon
+    name_vi: "Lôi Long"
+    name_en: "Electric Dragon"
+    phase: 1
+    rarity: C
+    elements: [EL]
+    stats_lv40: {hp: 7500, atk: 1920, spd: 98}
+    hatch_seconds: 900
+    gold_per_min_lv40: 55
+    skills: [EL1, EL2, EL3, EL4]
+    passive_id: null
+    obtain_methods: [gold_shop_island2, wild_spawn]
+    palette: ["#FBC02D", "#40C4FF"]
+    visual_prompt: "Sleek golden-yellow lightning dragon crackling with bright cyan electric arcs"
+  - id: "006"
+    slug: ice_dragon
+    name_vi: "Băng Long"
+    name_en: "Ice Dragon"
+    phase: 1
+    rarity: C
+    elements: [IC]
+    stats_lv40: {hp: 8100, atk: 1800, spd: 89}
+    hatch_seconds: 900
+    gold_per_min_lv40: 55
+    skills: [IC1, IC2, IC3, IC4]
+    passive_id: null
+    obtain_methods: [gold_shop_island2, wild_spawn]
+    palette: ["#00ACC1", "#E0F7FA"]
+    visual_prompt: "Frosty crystalline glacial dragon with translucent icicle horns and snowy plumes"
+  - id: "007"
+    slug: light_dragon
+    name_vi: "Quang Long"
+    name_en: "Light Dragon"
+    phase: 1
+    rarity: C
+    elements: [LI]
+    stats_lv40: {hp: 7900, atk: 1860, spd: 93}
+    hatch_seconds: 900
+    gold_per_min_lv40: 65
+    skills: [LI1, LI2, LI3, LI4]
+    passive_id: null
+    obtain_methods: [gold_shop_island3, wild_spawn]
+    palette: ["#FFF176", "#FFD54F"]
+    visual_prompt: "Radiant pearl-white and gold dragon with feathered angelic wings and sun halo"
+  - id: "008"
+    slug: dark_dragon
+    name_vi: "Ám Long"
+    name_en: "Dark Dragon"
+    phase: 1
+    rarity: C
+    elements: [DA]
+    stats_lv40: {hp: 7700, atk: 1900, spd: 94}
+    hatch_seconds: 900
+    gold_per_min_lv40: 65
+    skills: [DA1, DA2, DA3, DA4]
+    passive_id: null
+    obtain_methods: [gold_shop_island3, wild_spawn]
+    palette: ["#4A148C", "#CE93D8"]
+    visual_prompt: "Obsidian-violet shadow dragon with glowing amethyst eyes and ragged bat wings"
+
+  # ==================== RARE (16) ====================
+  - id: "009"
+    slug: volcano_dragon
+    name_vi: "Nham Thạch Long"
+    name_en: "Volcano Dragon"
+    phase: 1
+    rarity: R
+    elements: [FL, TE]
+    stats_lv40: {hp: 9400, atk: 2060, spd: 92}
+    hatch_seconds: 3600
+    gold_per_min_lv40: 75
+    skills: [FL1, TE2, FL3, TE4]
+    passive_id: null
+    obtain_methods: [breeding, wild_spawn]
+    palette: ["#BF360C", "#FF8A65"]
+    visual_prompt: "Charred volcanic rock dragon with molten magma fissures glowing along its spine"
+  - id: "010"
+    slug: flaming_rock_dragon
+    name_vi: "Dung Nham Long"
+    name_en: "Flaming Rock Dragon"
+    phase: 1
+    rarity: R
+    elements: [TE, FL]
+    stats_lv40: {hp: 9600, atk: 2000, spd: 90}
+    hatch_seconds: 3600
+    gold_per_min_lv40: 75
+    skills: [TE1, FL2, TE3, FL4]
+    passive_id: null
+    obtain_methods: [breeding, wild_spawn]
+    palette: ["#6D4C41", "#FF7043"]
+    visual_prompt: "Heavy boulder-shelled dragon with fiery vents steaming from its rocky shoulders"
+  - id: "011"
+    slug: spicy_dragon
+    name_vi: "Hỏa Diệp Long"
+    name_en: "Spicy Dragon"
+    phase: 1
+    rarity: R
+    elements: [FL, NA]
+    stats_lv40: {hp: 9000, atk: 2120, spd: 97}
+    hatch_seconds: 3600
+    gold_per_min_lv40: 75
+    skills: [FL1, NA2, FL3, NA4]
+    passive_id: null
+    obtain_methods: [breeding, wild_spawn]
+    palette: ["#E64A19", "#66BB6A"]
+    visual_prompt: "Fiery red-and-green chili-petal dragon with glowing burning leaf wings"
+  - id: "012"
+    slug: mud_dragon
+    name_vi: "Rồng Đầm Lầy"
+    name_en: "Mud Dragon"
+    phase: 1
+    rarity: R
+    elements: [TE, SE]
+    stats_lv40: {hp: 9700, atk: 1980, spd: 89}
+    hatch_seconds: 3600
+    gold_per_min_lv40: 75
+    skills: [TE1, SE2, TE3, SE4]
+    passive_id: null
+    obtain_methods: [breeding, wild_spawn]
+    palette: ["#5D4037", "#4DD0E1"]
+    visual_prompt: "Amphibious swamp clay dragon with turquoise marsh reeds and mossy back"
+  - id: "013"
+    slug: waterfall_dragon
+    name_vi: "Thác Nước Long"
+    name_en: "Waterfall Dragon"
+    phase: 1
+    rarity: R
+    elements: [SE, TE]
+    stats_lv40: {hp: 9500, atk: 2020, spd: 92}
+    hatch_seconds: 3600
+    gold_per_min_lv40: 75
+    skills: [SE1, TE2, SE3, TE4]
+    passive_id: null
+    obtain_methods: [breeding, wild_spawn]
+    palette: ["#0277BD", "#A1887F"]
+    visual_prompt: "Cascading waterfall dragon with cliff-stone armor and flowing white-blue water mane"
+  - id: "014"
+    slug: coral_dragon
+    name_vi: "San Hô Long"
+    name_en: "Coral Dragon"
+    phase: 1
+    rarity: R
+    elements: [SE, NA]
+    stats_lv40: {hp: 9400, atk: 2030, spd: 94}
+    hatch_seconds: 3600
+    gold_per_min_lv40: 75
+    skills: [SE1, NA2, SE3, NA4]
+    passive_id: null
+    obtain_methods: [breeding, wild_spawn]
+    palette: ["#00838F", "#FF8A80"]
+    visual_prompt: "Vibrant reef dragon crowned with pink coral antlers and shimmering aqua scales"
+  - id: "015"
+    slug: tropical_dragon
+    name_vi: "Thảo Nguyên Long"
+    name_en: "Tropical Dragon"
+    phase: 1
+    rarity: R
+    elements: [NA, TE]
+    stats_lv40: {hp: 9300, atk: 2050, spd: 93}
+    hatch_seconds: 3600
+    gold_per_min_lv40: 75
+    skills: [NA1, TE2, NA3, TE4]
+    passive_id: null
+    obtain_methods: [breeding, wild_spawn]
+    palette: ["#388E3C", "#BCAAA4"]
+    visual_prompt: "Jungle palm-frond dragon with earthen bark scales and golden tropical blossoms"
+  - id: "016"
+    slug: cloud_dragon
+    name_vi: "Hơi Nước Long"
+    name_en: "Cloud Dragon"
+    phase: 1
+    rarity: R
+    elements: [FL, SE]
+    stats_lv40: {hp: 9100, atk: 2080, spd: 96}
+    hatch_seconds: 3600
+    gold_per_min_lv40: 80
+    skills: [FL1, SE2, SE3, FL4]
+    passive_id: null
+    obtain_methods: [breeding, wild_spawn]
+    palette: ["#FF7043", "#B3E5FC"]
+    visual_prompt: "Fluffy sunset-cloud steam dragon with warm orange glow inside swirling mist wings"
+  - id: "017"
+    slug: laser_dragon
+    name_vi: "Tia Chớp Lửa"
+    name_en: "Laser Dragon"
+    phase: 1
+    rarity: R
+    elements: [FL, EL]
+    stats_lv40: {hp: 8800, atk: 2180, spd: 101}
+    hatch_seconds: 3600
+    gold_per_min_lv40: 80
+    skills: [FL1, EL2, FL3, EL4]
+    passive_id: null
+    obtain_methods: [breeding, wild_spawn]
+    palette: ["#F4511E", "#FFEE58"]
+    visual_prompt: "Plasma-charged crimson dragon with bright laser-beam ridges and sharp metallic claws"
+  - id: "018"
+    slug: storm_dragon
+    name_vi: "Lôi Vân Long"
+    name_en: "Storm Dragon"
+    phase: 1
+    rarity: R
+    elements: [EL, SE]
+    stats_lv40: {hp: 8900, atk: 2150, spd: 100}
+    hatch_seconds: 3600
+    gold_per_min_lv40: 80
+    skills: [EL1, SE2, EL3, SE4]
+    passive_id: null
+    obtain_methods: [breeding, wild_spawn]
+    palette: ["#1565C0", "#FFD600"]
+    visual_prompt: "Thundercloud ocean dragon draped in dark storm mist and crackling yellow bolts"
+  - id: "019"
+    slug: star_dragon
+    name_vi: "Địa Lôi Long"
+    name_en: "Star Dragon"
+    phase: 1
+    rarity: R
+    elements: [TE, EL]
+    stats_lv40: {hp: 9500, atk: 2040, spd: 94}
+    hatch_seconds: 3600
+    gold_per_min_lv40: 80
+    skills: [TE1, EL2, TE3, EL4]
+    passive_id: null
+    obtain_methods: [breeding, wild_spawn]
+    palette: ["#5D4037", "#FFEA00"]
+    visual_prompt: "Meteorite stone dragon studded with glowing golden star-crystals and static sparks"
+  - id: "020"
+    slug: icecube_dragon
+    name_vi: "Băng Hải Long"
+    name_en: "Icecube Dragon"
+    phase: 1
+    rarity: R
+    elements: [SE, IC]
+    stats_lv40: {hp: 9400, atk: 2040, spd: 93}
+    hatch_seconds: 3600
+    gold_per_min_lv40: 80
+    skills: [SE1, IC2, SE3, IC4]
+    passive_id: null
+    obtain_methods: [breeding, wild_spawn]
+    palette: ["#0097A7", "#B2EBF2"]
+    visual_prompt: "Arctic sea dragon encased in crystal glacier fins with diamond-blue tail flukes"
+  - id: "021"
+    slug: alpine_dragon
+    name_vi: "Tuyết Sơn Long"
+    name_en: "Alpine Dragon"
+    phase: 1
+    rarity: R
+    elements: [TE, IC]
+    stats_lv40: {hp: 9600, atk: 2000, spd: 90}
+    hatch_seconds: 3600
+    gold_per_min_lv40: 80
+    skills: [TE1, IC2, TE3, IC4]
+    passive_id: null
+    obtain_methods: [breeding, wild_spawn]
+    palette: ["#78909C", "#E1F5FE"]
+    visual_prompt: "Snow-capped mountain ridge dragon with thick white fur collar and granite claws"
+  - id: "022"
+    slug: mojito_dragon
+    name_vi: "Rừng Tuyết Long"
+    name_en: "Mojito Dragon"
+    phase: 1
+    rarity: R
+    elements: [NA, IC]
+    stats_lv40: {hp: 9200, atk: 2060, spd: 95}
+    hatch_seconds: 3600
+    gold_per_min_lv40: 80
+    skills: [NA1, IC2, NA3, IC4]
+    passive_id: null
+    obtain_methods: [breeding, wild_spawn]
+    palette: ["#00897B", "#B2DFDB"]
+    visual_prompt: "Frosted pine-and-mint evergreen dragon with icy dewdrop antlers"
+  - id: "023"
+    slug: fluorescent_dragon
+    name_vi: "Băng Lôi Long"
+    name_en: "Fluorescent Dragon"
+    phase: 1
+    rarity: R
+    elements: [EL, IC]
+    stats_lv40: {hp: 8900, atk: 2140, spd: 99}
+    hatch_seconds: 3600
+    gold_per_min_lv40: 80
+    skills: [EL1, IC2, EL3, IC4]
+    passive_id: null
+    obtain_methods: [breeding, wild_spawn]
+    palette: ["#00B0FF", "#FFFF00"]
+    visual_prompt: "Neon-lit crystal lightning dragon glowing with electric blue aurora stripes"
+  - id: "024"
+    slug: gummy_dragon
+    name_vi: "Thảo Điện Long"
+    name_en: "Gummy Dragon"
+    phase: 1
+    rarity: R
+    elements: [NA, EL]
+    stats_lv40: {hp: 9100, atk: 2100, spd: 97}
+    hatch_seconds: 3600
+    gold_per_min_lv40: 80
+    skills: [NA1, EL2, NA3, EL4]
+    passive_id: null
+    obtain_methods: [breeding, wild_spawn]
+    palette: ["#43A047", "#FDD835"]
+    visual_prompt: "Vibrant lime-and-gold botanical spark dragon with glowing bioluminescent pollen wings"
+
+  # ==================== VERY RARE (14) ====================
+  - id: "025"
+    slug: cool_fire_dragon
+    name_vi: "Băng Hỏa Long"
+    name_en: "Cool Fire Dragon"
+    phase: 1
+    rarity: VR
+    elements: [IC, FL]
+    stats_lv40: {hp: 10200, atk: 2360, spd: 102}
+    hatch_seconds: 10800
+    gold_per_min_lv40: 105
+    skills: [IC1, FL2, IC3, FL4]
+    passive_id: null
+    obtain_methods: [breeding, wild_spawn]
+    palette: ["#00BCD4", "#FF5722"]
+    visual_prompt: "Dual-element frostfire dragon with crystalline ice body and blazing blue-orange flame wings"
+  - id: "026"
+    slug: soccer_dragon
+    name_vi: "Hỏa Tuyết Long"
+    name_en: "Frostflame Striker"
+    phase: 1
+    rarity: VR
+    elements: [FL, IC]
+    stats_lv40: {hp: 10100, atk: 2380, spd: 103}
+    hatch_seconds: 10800
+    gold_per_min_lv40: 105
+    skills: [FL1, IC2, FL3, IC4]
+    passive_id: null
+    obtain_methods: [breeding, wild_spawn]
+    palette: ["#E53935", "#81D4FA"]
+    visual_prompt: "Agile crimson flame dragon wearing frosty white crystal gauntlets and icy tail spikes"
+  - id: "027"
+    slug: sun_dragon
+    name_vi: "Nhật Diệu Long"
+    name_en: "Sun Dragon"
+    phase: 1
+    rarity: VR
+    elements: [LI, FL]
+    stats_lv40: {hp: 10200, atk: 2370, spd: 101}
+    hatch_seconds: 10800
+    gold_per_min_lv40: 110
+    skills: [LI1, FL2, LI3, FL4]
+    passive_id: null
+    obtain_methods: [breeding, wild_spawn]
+    palette: ["#FFB300", "#FF5722"]
+    visual_prompt: "Blazing solar dragon with golden sun-ray crest and radiant corona wings"
+  - id: "028"
+    slug: luminescent_dragon
+    name_vi: "Thánh Thủy Long"
+    name_en: "Luminescent Dragon"
+    phase: 1
+    rarity: VR
+    elements: [LI, SE]
+    stats_lv40: {hp: 10600, atk: 2260, spd: 99}
+    hatch_seconds: 10800
+    gold_per_min_lv40: 110
+    skills: [LI1, SE2, LI3, SE4]
+    passive_id: null
+    obtain_methods: [breeding, wild_spawn]
+    palette: ["#FFF59D", "#29B6F6"]
+    visual_prompt: "Pearly celestial sea dragon with glowing golden fins and shimmering prism bubbles"
+  - id: "029"
+    slug: gaia_dragon
+    name_vi: "Quang Thảo Long"
+    name_en: "Gaia Dragon"
+    phase: 1
+    rarity: VR
+    elements: [LI, NA]
+    stats_lv40: {hp: 10700, atk: 2240, spd: 98}
+    hatch_seconds: 10800
+    gold_per_min_lv40: 110
+    skills: [LI1, NA2, NA3, LI4]
+    passive_id: null
+    obtain_methods: [breeding, wild_spawn]
+    palette: ["#FFD54F", "#66BB6A"]
+    visual_prompt: "Sunlit sanctuary forest dragon with golden lotus crown and emerald stained-glass wings"
+  - id: "030"
+    slug: archangel_dragon
+    name_vi: "Kim Sa Long"
+    name_en: "Archangel Stone Dragon"
+    phase: 1
+    rarity: VR
+    elements: [LI, TE]
+    stats_lv40: {hp: 10900, atk: 2220, spd: 96}
+    hatch_seconds: 10800
+    gold_per_min_lv40: 110
+    skills: [LI1, TE2, TE3, LI4]
+    passive_id: null
+    obtain_methods: [breeding, wild_spawn]
+    palette: ["#FFCA28", "#A1887F"]
+    visual_prompt: "Sacred sandstone and gilded-marble guardian dragon with glowing golden runes"
+  - id: "031"
+    slug: photon_dragon
+    name_vi: "Quang Lôi Long"
+    name_en: "Photon Dragon"
+    phase: 1
+    rarity: VR
+    elements: [LI, EL]
+    stats_lv40: {hp: 9900, atk: 2420, spd: 105}
+    hatch_seconds: 10800
+    gold_per_min_lv40: 110
+    skills: [LI1, EL2, EL3, LI4]
+    passive_id: null
+    obtain_methods: [breeding, wild_spawn]
+    palette: ["#FFF176", "#00E5FF"]
+    visual_prompt: "Hyper-fast white-gold laser-lightning dragon trailing streaks of pure light"
+  - id: "032"
+    slug: crystal_frost_dragon
+    name_vi: "Băng Quang Long"
+    name_en: "Crystal Frost Dragon"
+    phase: 1
+    rarity: VR
+    elements: [LI, IC]
+    stats_lv40: {hp: 10400, atk: 2310, spd: 100}
+    hatch_seconds: 10800
+    gold_per_min_lv40: 110
+    skills: [LI1, IC2, IC3, LI4]
+    passive_id: null
+    obtain_methods: [breeding, wild_spawn]
+    palette: ["#E1F5FE", "#FFD54F"]
+    visual_prompt: "Diamond-crystal prism dragon refracting golden sunlight through icy wings"
+  - id: "033"
+    slug: dark_fire_dragon
+    name_vi: "Ma Hỏa Long"
+    name_en: "Dark Fire Dragon"
+    phase: 1
+    rarity: VR
+    elements: [DA, FL]
+    stats_lv40: {hp: 10000, atk: 2410, spd: 103}
+    hatch_seconds: 10800
+    gold_per_min_lv40: 110
+    skills: [DA1, FL2, DA3, FL4]
+    passive_id: null
+    obtain_methods: [breeding, wild_spawn]
+    palette: ["#6A1B9A", "#FF3D00"]
+    visual_prompt: "Hellfire shadow dragon wreathed in magenta-and-crimson cursed flames"
+  - id: "034"
+    slug: pirate_dragon
+    name_vi: "Hải Tặc U Minh"
+    name_en: "Pirate Dragon"
+    phase: 1
+    rarity: VR
+    elements: [DA, SE]
+    stats_lv40: {hp: 10500, atk: 2300, spd: 100}
+    hatch_seconds: 10800
+    gold_per_min_lv40: 110
+    skills: [DA1, SE2, DA3, SE4]
+    passive_id: null
+    obtain_methods: [breeding, wild_spawn]
+    palette: ["#311B92", "#00ACC1"]
+    visual_prompt: "Ghostly sea-raider dragon with tattered spectral sail wings and glowing teal lantern tail"
+  - id: "035"
+    slug: venom_dragon
+    name_vi: "Độc Dược Long"
+    name_en: "Venom Dragon"
+    phase: 1
+    rarity: VR
+    elements: [DA, NA]
+    stats_lv40: {hp: 10300, atk: 2340, spd: 101}
+    hatch_seconds: 10800
+    gold_per_min_lv40: 110
+    skills: [DA1, NA2, DA3, NA4]
+    passive_id: null
+    obtain_methods: [breeding, wild_spawn]
+    palette: ["#4A148C", "#76FF03"]
+    visual_prompt: "Nocturnal thorny cobra-dragon dripping glowing neon-green venom from dark fangs"
+  - id: "036"
+    slug: obsidian_dragon
+    name_vi: "Hắc Nham Long"
+    name_en: "Obsidian Dragon"
+    phase: 1
+    rarity: VR
+    elements: [DA, TE]
+    stats_lv40: {hp: 10800, atk: 2250, spd: 97}
+    hatch_seconds: 10800
+    gold_per_min_lv40: 110
+    skills: [DA1, TE2, DA3, TE4]
+    passive_id: null
+    obtain_methods: [breeding, wild_spawn]
+    palette: ["#263238", "#AB47BC"]
+    visual_prompt: "Volcanic black-glass armored dragon with sharp purple obsidian spikes"
+  - id: "037"
+    slug: neon_dragon
+    name_vi: "Ám Lôi Long"
+    name_en: "Neon Dragon"
+    phase: 1
+    rarity: VR
+    elements: [DA, EL]
+    stats_lv40: {hp: 9900, atk: 2430, spd: 106}
+    hatch_seconds: 10800
+    gold_per_min_lv40: 110
+    skills: [DA1, EL2, DA3, EL4]
+    passive_id: null
+    obtain_methods: [breeding, wild_spawn]
+    palette: ["#311B92", "#FFEA00"]
+    visual_prompt: "Midnight cyber-violet dragon pulsing with neon purple and electric yellow lightning veins"
+  - id: "038"
+    slug: penguin_dragon
+    name_vi: "Hàn Đêm Long"
+    name_en: "Nightfrost Dragon"
+    phase: 1
+    rarity: VR
+    elements: [DA, IC]
+    stats_lv40: {hp: 10400, atk: 2320, spd: 100}
+    hatch_seconds: 10800
+    gold_per_min_lv40: 110
+    skills: [DA1, IC2, DA3, IC4]
+    passive_id: null
+    obtain_methods: [breeding, wild_spawn]
+    palette: ["#283593", "#80DEEA"]
+    visual_prompt: "Moonlit winter shadow dragon with midnight-blue feathers and jagged frost claws"
+
+  # ==================== EPIC (10) ====================
+  - id: "039"
+    slug: inferno_knight_dragon
+    name_vi: "Hỏa Long Kỵ Sĩ"
+    name_en: "Inferno Knight"
+    phase: 1
+    rarity: E
+    elements: [FL, TE, EL]
+    stats_lv40: {hp: 11600, atk: 2600, spd: 106}
+    hatch_seconds: 21600
+    gold_per_min_lv40: 135
+    skills: [FL1, TE2, EL3, FL4]
+    passive_id: null
+    obtain_methods: [breeding, wild_spawn, race_lap3]
+    palette: ["#D84315", "#FFD54F"]
+    visual_prompt: "Armored crimson knight dragon forged in volcanic steel with crackling lightning lance tail"
+  - id: "040"
+    slug: abyssal_leviathan_dragon
+    name_vi: "Thủy Thần Hải Vương"
+    name_en: "Abyssal Leviathan"
+    phase: 1
+    rarity: E
+    elements: [SE, IC, DA]
+    stats_lv40: {hp: 12000, atk: 2500, spd: 104}
+    hatch_seconds: 21600
+    gold_per_min_lv40: 135
+    skills: [SE1, IC2, DA3, SE4]
+    passive_id: null
+    obtain_methods: [breeding, wild_spawn]
+    palette: ["#01579B", "#7E57C2"]
+    visual_prompt: "Deep-trench regal sea serpent dragon with bioluminescent frost fins and dark trident horns"
+  - id: "041"
+    slug: elder_treant_dragon
+    name_vi: "Cổ Thụ Linh Long"
+    name_en: "Elder Treant"
+    phase: 1
+    rarity: E
+    elements: [NA, TE, LI]
+    stats_lv40: {hp: 12200, atk: 2460, spd: 102}
+    hatch_seconds: 21600
+    gold_per_min_lv40: 135
+    skills: [NA1, TE2, LI3, NA4]
+    passive_id: null
+    obtain_methods: [breeding, wild_spawn]
+    palette: ["#1B5E20", "#FFE082"]
+    visual_prompt: "Ancient sacred world-tree dragon with golden spirit lanterns hanging from antler branches"
+  - id: "042"
+    slug: stormhawk_dragon
+    name_vi: "Lôi Ưng Đế Vương"
+    name_en: "Stormhawk"
+    phase: 1
+    rarity: E
+    elements: [EL, SE, LI]
+    stats_lv40: {hp: 11200, atk: 2660, spd: 112}
+    hatch_seconds: 21600
+    gold_per_min_lv40: 135
+    skills: [EL1, SE2, LI3, EL4]
+    passive_id: null
+    obtain_methods: [breeding, wild_spawn]
+    palette: ["#F9A825", "#29B6F6"]
+    visual_prompt: "Sky-ruling feathered thunderbird dragon with golden stormcrest and electric wings"
+  - id: "043"
+    slug: frost_queen_dragon
+    name_vi: "Hàn Băng Nữ Hoàng"
+    name_en: "Frost Queen"
+    phase: 1
+    rarity: E
+    elements: [IC, SE, NA]
+    stats_lv40: {hp: 11700, atk: 2560, spd: 106}
+    hatch_seconds: 21600
+    gold_per_min_lv40: 135
+    skills: [IC1, NA2, SE3, IC4]
+    passive_id: null
+    obtain_methods: [breeding, wild_spawn]
+    palette: ["#00ACC1", "#B2EBF2"]
+    visual_prompt: "Elegant sapphire-ice empress dragon wearing a crystalline snowflake tiara and frosted veil wings"
+  - id: "044"
+    slug: dawn_seraph_dragon
+    name_vi: "Thiên Sứ Hừng Đông"
+    name_en: "Dawn Seraph"
+    phase: 1
+    rarity: E
+    elements: [LI, FL, IC]
+    stats_lv40: {hp: 11500, atk: 2610, spd: 108}
+    hatch_seconds: 21600
+    gold_per_min_lv40: 135
+    skills: [LI1, FL2, IC3, LI4]
+    passive_id: null
+    obtain_methods: [breeding, wild_spawn]
+    palette: ["#FFD54F", "#FF8A65"]
+    visual_prompt: "Six-winged sunrise seraph dragon blending golden white feathers with frost-tipped fire plumes"
+  - id: "045"
+    slug: shadow_reaper_dragon
+    name_vi: "Tử Thần Hắc Diện"
+    name_en: "Shadow Reaper"
+    phase: 1
+    rarity: E
+    elements: [DA, FL, EL]
+    stats_lv40: {hp: 11300, atk: 2670, spd: 110}
+    hatch_seconds: 21600
+    gold_per_min_lv40: 135
+    skills: [DA1, EL2, FL3, DA4]
+    passive_id: null
+    obtain_methods: [breeding, wild_spawn]
+    palette: ["#4A148C", "#FF5252"]
+    visual_prompt: "Hooded spectral shadow dragon with scythe-shaped wings and glowing crimson lightning core"
+  - id: "046"
+    slug: quake_behemoth_dragon
+    name_vi: "Địa Chấn Cự Long"
+    name_en: "Quake Behemoth"
+    phase: 1
+    rarity: E
+    elements: [TE, NA, DA]
+    stats_lv40: {hp: 12400, atk: 2450, spd: 100}
+    hatch_seconds: 21600
+    gold_per_min_lv40: 135
+    skills: [TE1, NA2, DA3, TE4]
+    passive_id: null
+    obtain_methods: [breeding, wild_spawn]
+    palette: ["#4E342E", "#7CB342"]
+    visual_prompt: "Colossal tectonic earth dragon with mossy basalt shoulders and amethyst crystal spines"
+  - id: "047"
+    slug: eclipse_dragon
+    name_vi: "Nhật Nguyệt Giao Hòa"
+    name_en: "Eclipse Dragon"
+    phase: 1
+    rarity: E
+    elements: [LI, DA, SE]
+    stats_lv40: {hp: 11600, atk: 2590, spd: 107}
+    hatch_seconds: 21600
+    gold_per_min_lv40: 135
+    skills: [LI1, DA2, SE3, LI4]
+    passive_id: null
+    obtain_methods: [breeding, wild_spawn]
+    palette: ["#FFD740", "#512DA8"]
+    visual_prompt: "Split gold-and-indigo celestial eclipse dragon with orbiting sun and crescent moon halos"
+  - id: "048"
+    slug: prism_wing_dragon
+    name_vi: "Cầu Vồng Nguyên Tố"
+    name_en: "Prism Wing"
+    phase: 1
+    rarity: E
+    elements: [NA, FL, SE]
+    stats_lv40: {hp: 11800, atk: 2540, spd: 106}
+    hatch_seconds: 21600
+    gold_per_min_lv40: 140
+    skills: [NA1, FL2, SE3, FL4]
+    passive_id: null
+    obtain_methods: [breeding, race_lap3]
+    palette: ["#26A69A", "#FF7043"]
+    visual_prompt: "Iridescent elemental prism dragon with shimmering emerald, flame, and ocean-blue crystal wings"
+
+  # ==================== LEGENDARY (5) ====================
+  - id: "049"
+    slug: ignis_phoenix_dragon
+    name_vi: "Phượng Hoàng Hỏa Đế"
+    name_en: "Ignis Phoenix"
+    phase: 1
+    rarity: L
+    elements: [FL, LI, EL]
+    stats_lv40: {hp: 12800, atk: 2940, spd: 115}
+    hatch_seconds: 50400
+    gold_per_min_lv40: 165
+    skills: [FL1, LI2, EL3, SIG_049_S4]
+    passive_id: P_049_REBIRTH
+    obtain_methods: [breeding, wild_spawn_rare, race_top5]
+    palette: ["#FF3D00", "#FFD740"]
+    visual_prompt: "Mythic imperial phoenix-dragon with blazing golden flame plumage and solar crest"
+  - id: "050"
+    slug: poseidon_drake_dragon
+    name_vi: "Thủy Tổ Hải Thần"
+    name_en: "Poseidon Drake"
+    phase: 1
+    rarity: L
+    elements: [SE, IC, TE]
+    stats_lv40: {hp: 13500, atk: 2780, spd: 109}
+    hatch_seconds: 50400
+    gold_per_min_lv40: 165
+    skills: [SE1, IC2, TE3, SIG_050_S4]
+    passive_id: P_050_OCEAN_ARMOR
+    obtain_methods: [breeding, wild_spawn_rare, race_top5]
+    palette: ["#0277BD", "#80DEEA"]
+    visual_prompt: "Sovereign ocean god dragon clad in gilded coral armor with crystalline tidal crown"
+  - id: "051"
+    slug: nidhogg_venom_dragon
+    name_vi: "Hắc Long Độc Vương"
+    name_en: "Nidhogg Venom"
+    phase: 1
+    rarity: L
+    elements: [DA, NA, TE]
+    stats_lv40: {hp: 13100, atk: 2890, spd: 112}
+    hatch_seconds: 50400
+    gold_per_min_lv40: 165
+    skills: [DA1, NA2, TE3, SIG_051_S4]
+    passive_id: P_051_CORRODE
+    obtain_methods: [breeding, race_top5]
+    palette: ["#311B92", "#76FF03"]
+    visual_prompt: "Norse dread root-wyrm dragon with obsidian scales, glowing acid-green runes, and twisted horns"
+  - id: "052"
+    slug: raijin_sovereign_dragon
+    name_vi: "Thiên Lôi Chiến Thần"
+    name_en: "Raijin Sovereign"
+    phase: 1
+    rarity: L
+    elements: [EL, IC, LI]
+    stats_lv40: {hp: 12600, atk: 2960, spd: 118}
+    hatch_seconds: 50400
+    gold_per_min_lv40: 165
+    skills: [EL1, IC2, LI3, SIG_052_S4]
+    passive_id: P_052_LIGHTNING_SPEED
+    obtain_methods: [breeding, wild_spawn_rare]
+    palette: ["#FFD600", "#00E5FF"]
+    visual_prompt: "Celestial thunder-warlord dragon ringed by floating electric drums and icy-blue lightning aura"
+  - id: "053"
+    slug: astral_nova_dragon
+    name_vi: "Tinh Vân Thánh Long"
+    name_en: "Astral Nova"
+    phase: 1
+    rarity: L
+    elements: [LI, DA, NA]
+    stats_lv40: {hp: 13000, atk: 2870, spd: 113}
+    hatch_seconds: 50400
+    gold_per_min_lv40: 165
+    skills: [LI1, DA2, NA3, SIG_053_S4]
+    passive_id: P_053_ASTRAL_BALANCE
+    obtain_methods: [breeding, trade_orbs, event]
+    palette: ["#7C4DFF", "#FFD740"]
+    visual_prompt: "Cosmic nebula dragon with starry galaxy wings, golden constellation armor, and serene glow"
+
+  # ==================== MYTHIC VIP (2) ====================
+  - id: "054"
+    slug: flame_titan_dragon
+    name_vi: "Hỏa Thần Hộ Vệ"
+    name_en: "Flame Titan"
+    phase: 1
+    rarity: M
+    elements: [FL, TE, LI, EL]
+    stats_lv40: {hp: 14600, atk: 3050, spd: 115}
+    hatch_seconds: 72000
+    gold_per_min_lv40: 195
+    skills: [FL1, TE2, LI3, SIG_054_S4]
+    passive_id: P_TITAN_FLAME
+    obtain_methods: [mythic_chest, mythic_shop, event_orbs]
+    palette: ["#BF360C", "#FFD600"]
+    visual_prompt: "Colossal gilded magma-plate titan dragon radiating a hexagonal golden energy shield aura"
+  - id: "055"
+    slug: prideful_vampire_dragon
+    name_vi: "Bá Tước Huyết Long"
+    name_en: "Prideful Vampire"
+    phase: 1
+    rarity: M
+    elements: [DA, IC, SE, FL]
+    stats_lv40: {hp: 13900, atk: 3200, spd: 120}
+    hatch_seconds: 72000
+    gold_per_min_lv40: 195
+    skills: [DA1, IC2, SIG_055_S3, SIG_055_S4]
+    passive_id: P_VAMP_BASE
+    obtain_methods: [mythic_chest, mythic_shop, event_orbs]
+    palette: ["#880E4F", "#40C4FF"]
+    visual_prompt: "Aristocratic gothic crimson-and-black vampire dragon with spiked cape wings and icy blue fangs"
+
+  # ==================== HEROIC (1) ====================
+  - id: "056"
+    slug: high_chronos_dragon
+    name_vi: "Thiên Đế Thời Không"
+    name_en: "High Chronos"
+    phase: 1
+    rarity: H
+    elements: [TI, FL, IC, LI]
+    stats_lv40: {hp: 15500, atk: 3350, spd: 124}
+    hatch_seconds: 100800
+    gold_per_min_lv40: 230
+    skills: [TI1, FL2, IC3, SIG_056_S4]
+    passive_id: P_HEROIC_CHRONOS
+    obtain_methods: [heroic_race_1, summon_orbs]
+    palette: ["#00897B", "#FFD740"]
+    visual_prompt: "Supreme celestial time-emperor dragon adorned with floating golden astrolabe rings and emerald chrono flames"

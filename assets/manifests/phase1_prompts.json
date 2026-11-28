@@ -1,0 +1,912 @@
+{
+  "style_bible": "Semi-3D stylized fantasy creature game illustration, vibrant hand-painted textures with crisp cel-shaded rim lighting, heroic collectible card game aesthetic like Hearthstone and modern Dragon City, full body visible, 3/4 view facing right, clean silhouettes, isolated on flat pure solid white #FFFFFF background, no text, no letters, no labels, no frames, no ground shadow.",
+  "active_phase": 1,
+  "dragon_count": 56,
+  "dragons": [
+    {
+      "id": "001",
+      "slug": "flame_dragon",
+      "name_vi": "Hỏa Long",
+      "name_en": "Flame Dragon",
+      "rarity": "C",
+      "elements": [
+        "FL"
+      ],
+      "raw_sheet_path": "assets/raw_sheets/001_flame_dragon.png",
+      "output_dir": "assets/dragons/001_flame_dragon",
+      "aspect_ratio": "16:9",
+      "prompt": "A wide horizontal 3-stage dragon evolution reference sheet arranged cleanly in 3 equal side-by-side vertical columns with generous white space between them on a flat pure white #FFFFFF background: [Left column] adorable small baby hatchling dragon with big expressive eyes and tiny stubby wings; [Center column] agile adolescent warrior dragon with sharper horns, bigger wings, and glowing elemental accents; [Right column] majestic armored adult lord dragon with grand wingspan, ornate elemental crest, and radiant aura. Strict character consistency: identical color palette, horn motif, and elemental markings across all 3 stages. Subject: Crimson and amber fire dragon with blazing mane and glowing ember tail tip. Elemental theme: Flame. Rarity tier: C. Style: Semi-3D stylized fantasy creature game illustration, vibrant hand-painted textures with crisp cel-shaded rim lighting, heroic collectible card game aesthetic like Hearthstone and modern Dragon City, full body visible, 3/4 view facing right, clean silhouettes, isolated on flat pure solid white #FFFFFF background, no text, no letters, no labels, no frames, no ground shadow."
+    },
+    {
+      "id": "002",
+      "slug": "sea_dragon",
+      "name_vi": "Thủy Long",
+      "name_en": "Sea Dragon",
+      "rarity": "C",
+      "elements": [
+        "SE"
+      ],
+      "raw_sheet_path": "assets/raw_sheets/002_sea_dragon.png",
+      "output_dir": "assets/dragons/002_sea_dragon",
+      "aspect_ratio": "16:9",
+      "prompt": "A wide horizontal 3-stage dragon evolution reference sheet arranged cleanly in 3 equal side-by-side vertical columns with generous white space between them on a flat pure white #FFFFFF background: [Left column] adorable small baby hatchling dragon with big expressive eyes and tiny stubby wings; [Center column] agile adolescent warrior dragon with sharper horns, bigger wings, and glowing elemental accents; [Right column] majestic armored adult lord dragon with grand wingspan, ornate elemental crest, and radiant aura. Strict character consistency: identical color palette, horn motif, and elemental markings across all 3 stages. Subject: Cobalt blue aquatic sea dragon with translucent fins and swirling water crest. Elemental theme: Sea. Rarity tier: C. Style: Semi-3D stylized fantasy creature game illustration, vibrant hand-painted textures with crisp cel-shaded rim lighting, heroic collectible card game aesthetic like Hearthstone and modern Dragon City, full body visible, 3/4 view facing right, clean silhouettes, isolated on flat pure solid white #FFFFFF background, no text, no letters, no labels, no frames, no ground shadow."
+    },
+    {
+      "id": "003",
+      "slug": "nature_dragon",
+      "name_vi": "Mộc Long",
+      "name_en": "Nature Dragon",
+      "rarity": "C",
+      "elements": [
+        "NA"
+      ],
+      "raw_sheet_path": "assets/raw_sheets/003_nature_dragon.png",
+      "output_dir": "assets/dragons/003_nature_dragon",
+      "aspect_ratio": "16:9",
+      "prompt": "A wide horizontal 3-stage dragon evolution reference sheet arranged cleanly in 3 equal side-by-side vertical columns with generous white space between them on a flat pure white #FFFFFF background: [Left column] adorable small baby hatchling dragon with big expressive eyes and tiny stubby wings; [Center column] agile adolescent warrior dragon with sharper horns, bigger wings, and glowing elemental accents; [Right column] majestic armored adult lord dragon with grand wingspan, ornate elemental crest, and radiant aura. Strict character consistency: identical color palette, horn motif, and elemental markings across all 3 stages. Subject: Emerald forest dragon adorned with leafy wings, vines, and blooming emerald petals. Elemental theme: Nature. Rarity tier: C. Style: Semi-3D stylized fantasy creature game illustration, vibrant hand-painted textures with crisp cel-shaded rim lighting, heroic collectible card game aesthetic like Hearthstone and modern Dragon City, full body visible, 3/4 view facing right, clean silhouettes, isolated on flat pure solid white #FFFFFF background, no text, no letters, no labels, no frames, no ground shadow."
+    },
+    {
+      "id": "004",
+      "slug": "terra_dragon",
+      "name_vi": "Thổ Long",
+      "name_en": "Terra Dragon",
+      "rarity": "C",
+      "elements": [
+        "TE"
+      ],
+      "raw_sheet_path": "assets/raw_sheets/004_terra_dragon.png",
+      "output_dir": "assets/dragons/004_terra_dragon",
+      "aspect_ratio": "16:9",
+      "prompt": "A wide horizontal 3-stage dragon evolution reference sheet arranged cleanly in 3 equal side-by-side vertical columns with generous white space between them on a flat pure white #FFFFFF background: [Left column] adorable small baby hatchling dragon with big expressive eyes and tiny stubby wings; [Center column] agile adolescent warrior dragon with sharper horns, bigger wings, and glowing elemental accents; [Right column] majestic armored adult lord dragon with grand wingspan, ornate elemental crest, and radiant aura. Strict character consistency: identical color palette, horn motif, and elemental markings across all 3 stages. Subject: Sturdy earthy brown stone dragon with rocky armor plates and golden-tan belly. Elemental theme: Terra. Rarity tier: C. Style: Semi-3D stylized fantasy creature game illustration, vibrant hand-painted textures with crisp cel-shaded rim lighting, heroic collectible card game aesthetic like Hearthstone and modern Dragon City, full body visible, 3/4 view facing right, clean silhouettes, isolated on flat pure solid white #FFFFFF background, no text, no letters, no labels, no frames, no ground shadow."
+    },
+    {
+      "id": "005",
+      "slug": "electric_dragon",
+      "name_vi": "Lôi Long",
+      "name_en": "Electric Dragon",
+      "rarity": "C",
+      "elements": [
+        "EL"
+      ],
+      "raw_sheet_path": "assets/raw_sheets/005_electric_dragon.png",
+      "output_dir": "assets/dragons/005_electric_dragon",
+      "aspect_ratio": "16:9",
+      "prompt": "A wide horizontal 3-stage dragon evolution reference sheet arranged cleanly in 3 equal side-by-side vertical columns with generous white space between them on a flat pure white #FFFFFF background: [Left column] adorable small baby hatchling dragon with big expressive eyes and tiny stubby wings; [Center column] agile adolescent warrior dragon with sharper horns, bigger wings, and glowing elemental accents; [Right column] majestic armored adult lord dragon with grand wingspan, ornate elemental crest, and radiant aura. Strict character consistency: identical color palette, horn motif, and elemental markings across all 3 stages. Subject: Sleek golden-yellow lightning dragon crackling with bright cyan electric arcs. Elemental theme: Electric. Rarity tier: C. Style: Semi-3D stylized fantasy creature game illustration, vibrant hand-painted textures with crisp cel-shaded rim lighting, heroic collectible card game aesthetic like Hearthstone and modern Dragon City, full body visible, 3/4 view facing right, clean silhouettes, isolated on flat pure solid white #FFFFFF background, no text, no letters, no labels, no frames, no ground shadow."
+    },
+    {
+      "id": "006",
+      "slug": "ice_dragon",
+      "name_vi": "Băng Long",
+      "name_en": "Ice Dragon",
+      "rarity": "C",
+      "elements": [
+        "IC"
+      ],
+      "raw_sheet_path": "assets/raw_sheets/006_ice_dragon.png",
+      "output_dir": "assets/dragons/006_ice_dragon",
+      "aspect_ratio": "16:9",
+      "prompt": "A wide horizontal 3-stage dragon evolution reference sheet arranged cleanly in 3 equal side-by-side vertical columns with generous white space between them on a flat pure white #FFFFFF background: [Left column] adorable small baby hatchling dragon with big expressive eyes and tiny stubby wings; [Center column] agile adolescent warrior dragon with sharper horns, bigger wings, and glowing elemental accents; [Right column] majestic armored adult lord dragon with grand wingspan, ornate elemental crest, and radiant aura. Strict character consistency: identical color palette, horn motif, and elemental markings across all 3 stages. Subject: Frosty crystalline glacial dragon with translucent icicle horns and snowy plumes. Elemental theme: Ice. Rarity tier: C. Style: Semi-3D stylized fantasy creature game illustration, vibrant hand-painted textures with crisp cel-shaded rim lighting, heroic collectible card game aesthetic like Hearthstone and modern Dragon City, full body visible, 3/4 view facing right, clean silhouettes, isolated on flat pure solid white #FFFFFF background, no text, no letters, no labels, no frames, no ground shadow."
+    },
+    {
+      "id": "007",
+      "slug": "light_dragon",
+      "name_vi": "Quang Long",
+      "name_en": "Light Dragon",
+      "rarity": "C",
+      "elements": [
+        "LI"
+      ],
+      "raw_sheet_path": "assets/raw_sheets/007_light_dragon.png",
+      "output_dir": "assets/dragons/007_light_dragon",
+      "aspect_ratio": "16:9",
+      "prompt": "A wide horizontal 3-stage dragon evolution reference sheet arranged cleanly in 3 equal side-by-side vertical columns with generous white space between them on a flat pure white #FFFFFF background: [Left column] adorable small baby hatchling dragon with big expressive eyes and tiny stubby wings; [Center column] agile adolescent warrior dragon with sharper horns, bigger wings, and glowing elemental accents; [Right column] majestic armored adult lord dragon with grand wingspan, ornate elemental crest, and radiant aura. Strict character consistency: identical color palette, horn motif, and elemental markings across all 3 stages. Subject: Radiant pearl-white and gold dragon with feathered angelic wings and sun halo. Elemental theme: Light. Rarity tier: C. Style: Semi-3D stylized fantasy creature game illustration, vibrant hand-painted textures with crisp cel-shaded rim lighting, heroic collectible card game aesthetic like Hearthstone and modern Dragon City, full body visible, 3/4 view facing right, clean silhouettes, isolated on flat pure solid white #FFFFFF background, no text, no letters, no labels, no frames, no ground shadow."
+    },
+    {
+      "id": "008",
+      "slug": "dark_dragon",
+      "name_vi": "Ám Long",
+      "name_en": "Dark Dragon",
+      "rarity": "C",
+      "elements": [
+        "DA"
+      ],
+      "raw_sheet_path": "assets/raw_sheets/008_dark_dragon.png",
+      "output_dir": "assets/dragons/008_dark_dragon",
+      "aspect_ratio": "16:9",
+      "prompt": "A wide horizontal 3-stage dragon evolution reference sheet arranged cleanly in 3 equal side-by-side vertical columns with generous white space between them on a flat pure white #FFFFFF background: [Left column] adorable small baby hatchling dragon with big expressive eyes and tiny stubby wings; [Center column] agile adolescent warrior dragon with sharper horns, bigger wings, and glowing elemental accents; [Right column] majestic armored adult lord dragon with grand wingspan, ornate elemental crest, and radiant aura. Strict character consistency: identical color palette, horn motif, and elemental markings across all 3 stages. Subject: Obsidian-violet shadow dragon with glowing amethyst eyes and ragged bat wings. Elemental theme: Dark. Rarity tier: C. Style: Semi-3D stylized fantasy creature game illustration, vibrant hand-painted textures with crisp cel-shaded rim lighting, heroic collectible card game aesthetic like Hearthstone and modern Dragon City, full body visible, 3/4 view facing right, clean silhouettes, isolated on flat pure solid white #FFFFFF background, no text, no letters, no labels, no frames, no ground shadow."
+    },
+    {
+      "id": "009",
+      "slug": "volcano_dragon",
+      "name_vi": "Nham Thạch Long",
+      "name_en": "Volcano Dragon",
+      "rarity": "R",
+      "elements": [
+        "FL",
+        "TE"
+      ],
+      "raw_sheet_path": "assets/raw_sheets/009_volcano_dragon.png",
+      "output_dir": "assets/dragons/009_volcano_dragon",
+      "aspect_ratio": "16:9",
+      "prompt": "A wide horizontal 3-stage dragon evolution reference sheet arranged cleanly in 3 equal side-by-side vertical columns with generous white space between them on a flat pure white #FFFFFF background: [Left column] adorable small baby hatchling dragon with big expressive eyes and tiny stubby wings; [Center column] agile adolescent warrior dragon with sharper horns, bigger wings, and glowing elemental accents; [Right column] majestic armored adult lord dragon with grand wingspan, ornate elemental crest, and radiant aura. Strict character consistency: identical color palette, horn motif, and elemental markings across all 3 stages. Subject: Charred volcanic rock dragon with molten magma fissures glowing along its spine. Elemental theme: Flame, Terra. Rarity tier: R. Style: Semi-3D stylized fantasy creature game illustration, vibrant hand-painted textures with crisp cel-shaded rim lighting, heroic collectible card game aesthetic like Hearthstone and modern Dragon City, full body visible, 3/4 view facing right, clean silhouettes, isolated on flat pure solid white #FFFFFF background, no text, no letters, no labels, no frames, no ground shadow."
+    },
+    {
+      "id": "010",
+      "slug": "flaming_rock_dragon",
+      "name_vi": "Dung Nham Long",
+      "name_en": "Flaming Rock Dragon",
+      "rarity": "R",
+      "elements": [
+        "TE",
+        "FL"
+      ],
+      "raw_sheet_path": "assets/raw_sheets/010_flaming_rock_dragon.png",
+      "output_dir": "assets/dragons/010_flaming_rock_dragon",
+      "aspect_ratio": "16:9",
+      "prompt": "A wide horizontal 3-stage dragon evolution reference sheet arranged cleanly in 3 equal side-by-side vertical columns with generous white space between them on a flat pure white #FFFFFF background: [Left column] adorable small baby hatchling dragon with big expressive eyes and tiny stubby wings; [Center column] agile adolescent warrior dragon with sharper horns, bigger wings, and glowing elemental accents; [Right column] majestic armored adult lord dragon with grand wingspan, ornate elemental crest, and radiant aura. Strict character consistency: identical color palette, horn motif, and elemental markings across all 3 stages. Subject: Heavy boulder-shelled dragon with fiery vents steaming from its rocky shoulders. Elemental theme: Terra, Flame. Rarity tier: R. Style: Semi-3D stylized fantasy creature game illustration, vibrant hand-painted textures with crisp cel-shaded rim lighting, heroic collectible card game aesthetic like Hearthstone and modern Dragon City, full body visible, 3/4 view facing right, clean silhouettes, isolated on flat pure solid white #FFFFFF background, no text, no letters, no labels, no frames, no ground shadow."
+    },
+    {
+      "id": "011",
+      "slug": "spicy_dragon",
+      "name_vi": "Hỏa Diệp Long",
+      "name_en": "Spicy Dragon",
+      "rarity": "R",
+      "elements": [
+        "FL",
+        "NA"
+      ],
+      "raw_sheet_path": "assets/raw_sheets/011_spicy_dragon.png",
+      "output_dir": "assets/dragons/011_spicy_dragon",
+      "aspect_ratio": "16:9",
+      "prompt": "A wide horizontal 3-stage dragon evolution reference sheet arranged cleanly in 3 equal side-by-side vertical columns with generous white space between them on a flat pure white #FFFFFF background: [Left column] adorable small baby hatchling dragon with big expressive eyes and tiny stubby wings; [Center column] agile adolescent warrior dragon with sharper horns, bigger wings, and glowing elemental accents; [Right column] majestic armored adult lord dragon with grand wingspan, ornate elemental crest, and radiant aura. Strict character consistency: identical color palette, horn motif, and elemental markings across all 3 stages. Subject: Fiery red-and-green chili-petal dragon with glowing burning leaf wings. Elemental theme: Flame, Nature. Rarity tier: R. Style: Semi-3D stylized fantasy creature game illustration, vibrant hand-painted textures with crisp cel-shaded rim lighting, heroic collectible card game aesthetic like Hearthstone and modern Dragon City, full body visible, 3/4 view facing right, clean silhouettes, isolated on flat pure solid white #FFFFFF background, no text, no letters, no labels, no frames, no ground shadow."
+    },
+    {
+      "id": "012",
+      "slug": "mud_dragon",
+      "name_vi": "Rồng Đầm Lầy",
+      "name_en": "Mud Dragon",
+      "rarity": "R",
+      "elements": [
+        "TE",
+        "SE"
+      ],
+      "raw_sheet_path": "assets/raw_sheets/012_mud_dragon.png",
+      "output_dir": "assets/dragons/012_mud_dragon",
+      "aspect_ratio": "16:9",
+      "prompt": "A wide horizontal 3-stage dragon evolution reference sheet arranged cleanly in 3 equal side-by-side vertical columns with generous white space between them on a flat pure white #FFFFFF background: [Left column] adorable small baby hatchling dragon with big expressive eyes and tiny stubby wings; [Center column] agile adolescent warrior dragon with sharper horns, bigger wings, and glowing elemental accents; [Right column] majestic armored adult lord dragon with grand wingspan, ornate elemental crest, and radiant aura. Strict character consistency: identical color palette, horn motif, and elemental markings across all 3 stages. Subject: Amphibious swamp clay dragon with turquoise marsh reeds and mossy back. Elemental theme: Terra, Sea. Rarity tier: R. Style: Semi-3D stylized fantasy creature game illustration, vibrant hand-painted textures with crisp cel-shaded rim lighting, heroic collectible card game aesthetic like Hearthstone and modern Dragon City, full body visible, 3/4 view facing right, clean silhouettes, isolated on flat pure solid white #FFFFFF background, no text, no letters, no labels, no frames, no ground shadow."
+    },
+    {
+      "id": "013",
+      "slug": "waterfall_dragon",
+      "name_vi": "Thác Nước Long",
+      "name_en": "Waterfall Dragon",
+      "rarity": "R",
+      "elements": [
+        "SE",
+        "TE"
+      ],
+      "raw_sheet_path": "assets/raw_sheets/013_waterfall_dragon.png",
+      "output_dir": "assets/dragons/013_waterfall_dragon",
+      "aspect_ratio": "16:9",
+      "prompt": "A wide horizontal 3-stage dragon evolution reference sheet arranged cleanly in 3 equal side-by-side vertical columns with generous white space between them on a flat pure white #FFFFFF background: [Left column] adorable small baby hatchling dragon with big expressive eyes and tiny stubby wings; [Center column] agile adolescent warrior dragon with sharper horns, bigger wings, and glowing elemental accents; [Right column] majestic armored adult lord dragon with grand wingspan, ornate elemental crest, and radiant aura. Strict character consistency: identical color palette, horn motif, and elemental markings across all 3 stages. Subject: Cascading waterfall dragon with cliff-stone armor and flowing white-blue water mane. Elemental theme: Sea, Terra. Rarity tier: R. Style: Semi-3D stylized fantasy creature game illustration, vibrant hand-painted textures with crisp cel-shaded rim lighting, heroic collectible card game aesthetic like Hearthstone and modern Dragon City, full body visible, 3/4 view facing right, clean silhouettes, isolated on flat pure solid white #FFFFFF background, no text, no letters, no labels, no frames, no ground shadow."
+    },
+    {
+      "id": "014",
+      "slug": "coral_dragon",
+      "name_vi": "San Hô Long",
+      "name_en": "Coral Dragon",
+      "rarity": "R",
+      "elements": [
+        "SE",
+        "NA"
+      ],
+      "raw_sheet_path": "assets/raw_sheets/014_coral_dragon.png",
+      "output_dir": "assets/dragons/014_coral_dragon",
+      "aspect_ratio": "16:9",
+      "prompt": "A wide horizontal 3-stage dragon evolution reference sheet arranged cleanly in 3 equal side-by-side vertical columns with generous white space between them on a flat pure white #FFFFFF background: [Left column] adorable small baby hatchling dragon with big expressive eyes and tiny stubby wings; [Center column] agile adolescent warrior dragon with sharper horns, bigger wings, and glowing elemental accents; [Right column] majestic armored adult lord dragon with grand wingspan, ornate elemental crest, and radiant aura. Strict character consistency: identical color palette, horn motif, and elemental markings across all 3 stages. Subject: Vibrant reef dragon crowned with pink coral antlers and shimmering aqua scales. Elemental theme: Sea, Nature. Rarity tier: R. Style: Semi-3D stylized fantasy creature game illustration, vibrant hand-painted textures with crisp cel-shaded rim lighting, heroic collectible card game aesthetic like Hearthstone and modern Dragon City, full body visible, 3/4 view facing right, clean silhouettes, isolated on flat pure solid white #FFFFFF background, no text, no letters, no labels, no frames, no ground shadow."
+    },
+    {
+      "id": "015",
+      "slug": "tropical_dragon",
+      "name_vi": "Thảo Nguyên Long",
+      "name_en": "Tropical Dragon",
+      "rarity": "R",
+      "elements": [
+        "NA",
+        "TE"
+      ],
+      "raw_sheet_path": "assets/raw_sheets/015_tropical_dragon.png",
+      "output_dir": "assets/dragons/015_tropical_dragon",
+      "aspect_ratio": "16:9",
+      "prompt": "A wide horizontal 3-stage dragon evolution reference sheet arranged cleanly in 3 equal side-by-side vertical columns with generous white space between them on a flat pure white #FFFFFF background: [Left column] adorable small baby hatchling dragon with big expressive eyes and tiny stubby wings; [Center column] agile adolescent warrior dragon with sharper horns, bigger wings, and glowing elemental accents; [Right column] majestic armored adult lord dragon with grand wingspan, ornate elemental crest, and radiant aura. Strict character consistency: identical color palette, horn motif, and elemental markings across all 3 stages. Subject: Jungle palm-frond dragon with earthen bark scales and golden tropical blossoms. Elemental theme: Nature, Terra. Rarity tier: R. Style: Semi-3D stylized fantasy creature game illustration, vibrant hand-painted textures with crisp cel-shaded rim lighting, heroic collectible card game aesthetic like Hearthstone and modern Dragon City, full body visible, 3/4 view facing right, clean silhouettes, isolated on flat pure solid white #FFFFFF background, no text, no letters, no labels, no frames, no ground shadow."
+    },
+    {
+      "id": "016",
+      "slug": "cloud_dragon",
+      "name_vi": "Hơi Nước Long",
+      "name_en": "Cloud Dragon",
+      "rarity": "R",
+      "elements": [
+        "FL",
+        "SE"
+      ],
+      "raw_sheet_path": "assets/raw_sheets/016_cloud_dragon.png",
+      "output_dir": "assets/dragons/016_cloud_dragon",
+      "aspect_ratio": "16:9",
+      "prompt": "A wide horizontal 3-stage dragon evolution reference sheet arranged cleanly in 3 equal side-by-side vertical columns with generous white space between them on a flat pure white #FFFFFF background: [Left column] adorable small baby hatchling dragon with big expressive eyes and tiny stubby wings; [Center column] agile adolescent warrior dragon with sharper horns, bigger wings, and glowing elemental accents; [Right column] majestic armored adult lord dragon with grand wingspan, ornate elemental crest, and radiant aura. Strict character consistency: identical color palette, horn motif, and elemental markings across all 3 stages. Subject: Fluffy sunset-cloud steam dragon with warm orange glow inside swirling mist wings. Elemental theme: Flame, Sea. Rarity tier: R. Style: Semi-3D stylized fantasy creature game illustration, vibrant hand-painted textures with crisp cel-shaded rim lighting, heroic collectible card game aesthetic like Hearthstone and modern Dragon City, full body visible, 3/4 view facing right, clean silhouettes, isolated on flat pure solid white #FFFFFF background, no text, no letters, no labels, no frames, no ground shadow."
+    },
+    {
+      "id": "017",
+      "slug": "laser_dragon",
+      "name_vi": "Tia Chớp Lửa",
+      "name_en": "Laser Dragon",
+      "rarity": "R",
+      "elements": [
+        "FL",
+        "EL"
+      ],
+      "raw_sheet_path": "assets/raw_sheets/017_laser_dragon.png",
+      "output_dir": "assets/dragons/017_laser_dragon",
+      "aspect_ratio": "16:9",
+      "prompt": "A wide horizontal 3-stage dragon evolution reference sheet arranged cleanly in 3 equal side-by-side vertical columns with generous white space between them on a flat pure white #FFFFFF background: [Left column] adorable small baby hatchling dragon with big expressive eyes and tiny stubby wings; [Center column] agile adolescent warrior dragon with sharper horns, bigger wings, and glowing elemental accents; [Right column] majestic armored adult lord dragon with grand wingspan, ornate elemental crest, and radiant aura. Strict character consistency: identical color palette, horn motif, and elemental markings across all 3 stages. Subject: Plasma-charged crimson dragon with bright laser-beam ridges and sharp metallic claws. Elemental theme: Flame, Electric. Rarity tier: R. Style: Semi-3D stylized fantasy creature game illustration, vibrant hand-painted textures with crisp cel-shaded rim lighting, heroic collectible card game aesthetic like Hearthstone and modern Dragon City, full body visible, 3/4 view facing right, clean silhouettes, isolated on flat pure solid white #FFFFFF background, no text, no letters, no labels, no frames, no ground shadow."
+    },
+    {
+      "id": "018",
+      "slug": "storm_dragon",
+      "name_vi": "Lôi Vân Long",
+      "name_en": "Storm Dragon",
+      "rarity": "R",
+      "elements": [
+        "EL",
+        "SE"
+      ],
+      "raw_sheet_path": "assets/raw_sheets/018_storm_dragon.png",
+      "output_dir": "assets/dragons/018_storm_dragon",
+      "aspect_ratio": "16:9",
+      "prompt": "A wide horizontal 3-stage dragon evolution reference sheet arranged cleanly in 3 equal side-by-side vertical columns with generous white space between them on a flat pure white #FFFFFF background: [Left column] adorable small baby hatchling dragon with big expressive eyes and tiny stubby wings; [Center column] agile adolescent warrior dragon with sharper horns, bigger wings, and glowing elemental accents; [Right column] majestic armored adult lord dragon with grand wingspan, ornate elemental crest, and radiant aura. Strict character consistency: identical color palette, horn motif, and elemental markings across all 3 stages. Subject: Thundercloud ocean dragon draped in dark storm mist and crackling yellow bolts. Elemental theme: Electric, Sea. Rarity tier: R. Style: Semi-3D stylized fantasy creature game illustration, vibrant hand-painted textures with crisp cel-shaded rim lighting, heroic collectible card game aesthetic like Hearthstone and modern Dragon City, full body visible, 3/4 view facing right, clean silhouettes, isolated on flat pure solid white #FFFFFF background, no text, no letters, no labels, no frames, no ground shadow."
+    },
+    {
+      "id": "019",
+      "slug": "star_dragon",
+      "name_vi": "Địa Lôi Long",
+      "name_en": "Star Dragon",
+      "rarity": "R",
+      "elements": [
+        "TE",
+        "EL"
+      ],
+      "raw_sheet_path": "assets/raw_sheets/019_star_dragon.png",
+      "output_dir": "assets/dragons/019_star_dragon",
+      "aspect_ratio": "16:9",
+      "prompt": "A wide horizontal 3-stage dragon evolution reference sheet arranged cleanly in 3 equal side-by-side vertical columns with generous white space between them on a flat pure white #FFFFFF background: [Left column] adorable small baby hatchling dragon with big expressive eyes and tiny stubby wings; [Center column] agile adolescent warrior dragon with sharper horns, bigger wings, and glowing elemental accents; [Right column] majestic armored adult lord dragon with grand wingspan, ornate elemental crest, and radiant aura. Strict character consistency: identical color palette, horn motif, and elemental markings across all 3 stages. Subject: Meteorite stone dragon studded with glowing golden star-crystals and static sparks. Elemental theme: Terra, Electric. Rarity tier: R. Style: Semi-3D stylized fantasy creature game illustration, vibrant hand-painted textures with crisp cel-shaded rim lighting, heroic collectible card game aesthetic like Hearthstone and modern Dragon City, full body visible, 3/4 view facing right, clean silhouettes, isolated on flat pure solid white #FFFFFF background, no text, no letters, no labels, no frames, no ground shadow."
+    },
+    {
+      "id": "020",
+      "slug": "icecube_dragon",
+      "name_vi": "Băng Hải Long",
+      "name_en": "Icecube Dragon",
+      "rarity": "R",
+      "elements": [
+        "SE",
+        "IC"
+      ],
+      "raw_sheet_path": "assets/raw_sheets/020_icecube_dragon.png",
+      "output_dir": "assets/dragons/020_icecube_dragon",
+      "aspect_ratio": "16:9",
+      "prompt": "A wide horizontal 3-stage dragon evolution reference sheet arranged cleanly in 3 equal side-by-side vertical columns with generous white space between them on a flat pure white #FFFFFF background: [Left column] adorable small baby hatchling dragon with big expressive eyes and tiny stubby wings; [Center column] agile adolescent warrior dragon with sharper horns, bigger wings, and glowing elemental accents; [Right column] majestic armored adult lord dragon with grand wingspan, ornate elemental crest, and radiant aura. Strict character consistency: identical color palette, horn motif, and elemental markings across all 3 stages. Subject: Arctic sea dragon encased in crystal glacier fins with diamond-blue tail flukes. Elemental theme: Sea, Ice. Rarity tier: R. Style: Semi-3D stylized fantasy creature game illustration, vibrant hand-painted textures with crisp cel-shaded rim lighting, heroic collectible card game aesthetic like Hearthstone and modern Dragon City, full body visible, 3/4 view facing right, clean silhouettes, isolated on flat pure solid white #FFFFFF background, no text, no letters, no labels, no frames, no ground shadow."
+    },
+    {
+      "id": "021",
+      "slug": "alpine_dragon",
+      "name_vi": "Tuyết Sơn Long",
+      "name_en": "Alpine Dragon",
+      "rarity": "R",
+      "elements": [
+        "TE",
+        "IC"
+      ],
+      "raw_sheet_path": "assets/raw_sheets/021_alpine_dragon.png",
+      "output_dir": "assets/dragons/021_alpine_dragon",
+      "aspect_ratio": "16:9",
+      "prompt": "A wide horizontal 3-stage dragon evolution reference sheet arranged cleanly in 3 equal side-by-side vertical columns with generous white space between them on a flat pure white #FFFFFF background: [Left column] adorable small baby hatchling dragon with big expressive eyes and tiny stubby wings; [Center column] agile adolescent warrior dragon with sharper horns, bigger wings, and glowing elemental accents; [Right column] majestic armored adult lord dragon with grand wingspan, ornate elemental crest, and radiant aura. Strict character consistency: identical color palette, horn motif, and elemental markings across all 3 stages. Subject: Snow-capped mountain ridge dragon with thick white fur collar and granite claws. Elemental theme: Terra, Ice. Rarity tier: R. Style: Semi-3D stylized fantasy creature game illustration, vibrant hand-painted textures with crisp cel-shaded rim lighting, heroic collectible card game aesthetic like Hearthstone and modern Dragon City, full body visible, 3/4 view facing right, clean silhouettes, isolated on flat pure solid white #FFFFFF background, no text, no letters, no labels, no frames, no ground shadow."
+    },
+    {
+      "id": "022",
+      "slug": "mojito_dragon",
+      "name_vi": "Rừng Tuyết Long",
+      "name_en": "Mojito Dragon",
+      "rarity": "R",
+      "elements": [
+        "NA",
+        "IC"
+      ],
+      "raw_sheet_path": "assets/raw_sheets/022_mojito_dragon.png",
+      "output_dir": "assets/dragons/022_mojito_dragon",
+      "aspect_ratio": "16:9",
+      "prompt": "A wide horizontal 3-stage dragon evolution reference sheet arranged cleanly in 3 equal side-by-side vertical columns with generous white space between them on a flat pure white #FFFFFF background: [Left column] adorable small baby hatchling dragon with big expressive eyes and tiny stubby wings; [Center column] agile adolescent warrior dragon with sharper horns, bigger wings, and glowing elemental accents; [Right column] majestic armored adult lord dragon with grand wingspan, ornate elemental crest, and radiant aura. Strict character consistency: identical color palette, horn motif, and elemental markings across all 3 stages. Subject: Frosted pine-and-mint evergreen dragon with icy dewdrop antlers. Elemental theme: Nature, Ice. Rarity tier: R. Style: Semi-3D stylized fantasy creature game illustration, vibrant hand-painted textures with crisp cel-shaded rim lighting, heroic collectible card game aesthetic like Hearthstone and modern Dragon City, full body visible, 3/4 view facing right, clean silhouettes, isolated on flat pure solid white #FFFFFF background, no text, no letters, no labels, no frames, no ground shadow."
+    },
+    {
+      "id": "023",
+      "slug": "fluorescent_dragon",
+      "name_vi": "Băng Lôi Long",
+      "name_en": "Fluorescent Dragon",
+      "rarity": "R",
+      "elements": [
+        "EL",
+        "IC"
+      ],
+      "raw_sheet_path": "assets/raw_sheets/023_fluorescent_dragon.png",
+      "output_dir": "assets/dragons/023_fluorescent_dragon",
+      "aspect_ratio": "16:9",
+      "prompt": "A wide horizontal 3-stage dragon evolution reference sheet arranged cleanly in 3 equal side-by-side vertical columns with generous white space between them on a flat pure white #FFFFFF background: [Left column] adorable small baby hatchling dragon with big expressive eyes and tiny stubby wings; [Center column] agile adolescent warrior dragon with sharper horns, bigger wings, and glowing elemental accents; [Right column] majestic armored adult lord dragon with grand wingspan, ornate elemental crest, and radiant aura. Strict character consistency: identical color palette, horn motif, and elemental markings across all 3 stages. Subject: Neon-lit crystal lightning dragon glowing with electric blue aurora stripes. Elemental theme: Electric, Ice. Rarity tier: R. Style: Semi-3D stylized fantasy creature game illustration, vibrant hand-painted textures with crisp cel-shaded rim lighting, heroic collectible card game aesthetic like Hearthstone and modern Dragon City, full body visible, 3/4 view facing right, clean silhouettes, isolated on flat pure solid white #FFFFFF background, no text, no letters, no labels, no frames, no ground shadow."
+    },
+    {
+      "id": "024",
+      "slug": "gummy_dragon",
+      "name_vi": "Thảo Điện Long",
+      "name_en": "Gummy Dragon",
+      "rarity": "R",
+      "elements": [
+        "NA",
+        "EL"
+      ],
+      "raw_sheet_path": "assets/raw_sheets/024_gummy_dragon.png",
+      "output_dir": "assets/dragons/024_gummy_dragon",
+      "aspect_ratio": "16:9",
+      "prompt": "A wide horizontal 3-stage dragon evolution reference sheet arranged cleanly in 3 equal side-by-side vertical columns with generous white space between them on a flat pure white #FFFFFF background: [Left column] adorable small baby hatchling dragon with big expressive eyes and tiny stubby wings; [Center column] agile adolescent warrior dragon with sharper horns, bigger wings, and glowing elemental accents; [Right column] majestic armored adult lord dragon with grand wingspan, ornate elemental crest, and radiant aura. Strict character consistency: identical color palette, horn motif, and elemental markings across all 3 stages. Subject: Vibrant lime-and-gold botanical spark dragon with glowing bioluminescent pollen wings. Elemental theme: Nature, Electric. Rarity tier: R. Style: Semi-3D stylized fantasy creature game illustration, vibrant hand-painted textures with crisp cel-shaded rim lighting, heroic collectible card game aesthetic like Hearthstone and modern Dragon City, full body visible, 3/4 view facing right, clean silhouettes, isolated on flat pure solid white #FFFFFF background, no text, no letters, no labels, no frames, no ground shadow."
+    },
+    {
+      "id": "025",
+      "slug": "cool_fire_dragon",
+      "name_vi": "Băng Hỏa Long",
+      "name_en": "Cool Fire Dragon",
+      "rarity": "VR",
+      "elements": [
+        "IC",
+        "FL"
+      ],
+      "raw_sheet_path": "assets/raw_sheets/025_cool_fire_dragon.png",
+      "output_dir": "assets/dragons/025_cool_fire_dragon",
+      "aspect_ratio": "16:9",
+      "prompt": "A wide horizontal 3-stage dragon evolution reference sheet arranged cleanly in 3 equal side-by-side vertical columns with generous white space between them on a flat pure white #FFFFFF background: [Left column] adorable small baby hatchling dragon with big expressive eyes and tiny stubby wings; [Center column] agile adolescent warrior dragon with sharper horns, bigger wings, and glowing elemental accents; [Right column] majestic armored adult lord dragon with grand wingspan, ornate elemental crest, and radiant aura. Strict character consistency: identical color palette, horn motif, and elemental markings across all 3 stages. Subject: Dual-element frostfire dragon with crystalline ice body and blazing blue-orange flame wings. Elemental theme: Ice, Flame. Rarity tier: VR. Style: Semi-3D stylized fantasy creature game illustration, vibrant hand-painted textures with crisp cel-shaded rim lighting, heroic collectible card game aesthetic like Hearthstone and modern Dragon City, full body visible, 3/4 view facing right, clean silhouettes, isolated on flat pure solid white #FFFFFF background, no text, no letters, no labels, no frames, no ground shadow."
+    },
+    {
+      "id": "026",
+      "slug": "soccer_dragon",
+      "name_vi": "Hỏa Tuyết Long",
+      "name_en": "Frostflame Striker",
+      "rarity": "VR",
+      "elements": [
+        "FL",
+        "IC"
+      ],
+      "raw_sheet_path": "assets/raw_sheets/026_soccer_dragon.png",
+      "output_dir": "assets/dragons/026_soccer_dragon",
+      "aspect_ratio": "16:9",
+      "prompt": "A wide horizontal 3-stage dragon evolution reference sheet arranged cleanly in 3 equal side-by-side vertical columns with generous white space between them on a flat pure white #FFFFFF background: [Left column] adorable small baby hatchling dragon with big expressive eyes and tiny stubby wings; [Center column] agile adolescent warrior dragon with sharper horns, bigger wings, and glowing elemental accents; [Right column] majestic armored adult lord dragon with grand wingspan, ornate elemental crest, and radiant aura. Strict character consistency: identical color palette, horn motif, and elemental markings across all 3 stages. Subject: Agile crimson flame dragon wearing frosty white crystal gauntlets and icy tail spikes. Elemental theme: Flame, Ice. Rarity tier: VR. Style: Semi-3D stylized fantasy creature game illustration, vibrant hand-painted textures with crisp cel-shaded rim lighting, heroic collectible card game aesthetic like Hearthstone and modern Dragon City, full body visible, 3/4 view facing right, clean silhouettes, isolated on flat pure solid white #FFFFFF background, no text, no letters, no labels, no frames, no ground shadow."
+    },
+    {
+      "id": "027",
+      "slug": "sun_dragon",
+      "name_vi": "Nhật Diệu Long",
+      "name_en": "Sun Dragon",
+      "rarity": "VR",
+      "elements": [
+        "LI",
+        "FL"
+      ],
+      "raw_sheet_path": "assets/raw_sheets/027_sun_dragon.png",
+      "output_dir": "assets/dragons/027_sun_dragon",
+      "aspect_ratio": "16:9",
+      "prompt": "A wide horizontal 3-stage dragon evolution reference sheet arranged cleanly in 3 equal side-by-side vertical columns with generous white space between them on a flat pure white #FFFFFF background: [Left column] adorable small baby hatchling dragon with big expressive eyes and tiny stubby wings; [Center column] agile adolescent warrior dragon with sharper horns, bigger wings, and glowing elemental accents; [Right column] majestic armored adult lord dragon with grand wingspan, ornate elemental crest, and radiant aura. Strict character consistency: identical color palette, horn motif, and elemental markings across all 3 stages. Subject: Blazing solar dragon with golden sun-ray crest and radiant corona wings. Elemental theme: Light, Flame. Rarity tier: VR. Style: Semi-3D stylized fantasy creature game illustration, vibrant hand-painted textures with crisp cel-shaded rim lighting, heroic collectible card game aesthetic like Hearthstone and modern Dragon City, full body visible, 3/4 view facing right, clean silhouettes, isolated on flat pure solid white #FFFFFF background, no text, no letters, no labels, no frames, no ground shadow."
+    },
+    {
+      "id": "028",
+      "slug": "luminescent_dragon",
+      "name_vi": "Thánh Thủy Long",
+      "name_en": "Luminescent Dragon",
+      "rarity": "VR",
+      "elements": [
+        "LI",
+        "SE"
+      ],
+      "raw_sheet_path": "assets/raw_sheets/028_luminescent_dragon.png",
+      "output_dir": "assets/dragons/028_luminescent_dragon",
+      "aspect_ratio": "16:9",
+      "prompt": "A wide horizontal 3-stage dragon evolution reference sheet arranged cleanly in 3 equal side-by-side vertical columns with generous white space between them on a flat pure white #FFFFFF background: [Left column] adorable small baby hatchling dragon with big expressive eyes and tiny stubby wings; [Center column] agile adolescent warrior dragon with sharper horns, bigger wings, and glowing elemental accents; [Right column] majestic armored adult lord dragon with grand wingspan, ornate elemental crest, and radiant aura. Strict character consistency: identical color palette, horn motif, and elemental markings across all 3 stages. Subject: Pearly celestial sea dragon with glowing golden fins and shimmering prism bubbles. Elemental theme: Light, Sea. Rarity tier: VR. Style: Semi-3D stylized fantasy creature game illustration, vibrant hand-painted textures with crisp cel-shaded rim lighting, heroic collectible card game aesthetic like Hearthstone and modern Dragon City, full body visible, 3/4 view facing right, clean silhouettes, isolated on flat pure solid white #FFFFFF background, no text, no letters, no labels, no frames, no ground shadow."
+    },
+    {
+      "id": "029",
+      "slug": "gaia_dragon",
+      "name_vi": "Quang Thảo Long",
+      "name_en": "Gaia Dragon",
+      "rarity": "VR",
+      "elements": [
+        "LI",
+        "NA"
+      ],
+      "raw_sheet_path": "assets/raw_sheets/029_gaia_dragon.png",
+      "output_dir": "assets/dragons/029_gaia_dragon",
+      "aspect_ratio": "16:9",
+      "prompt": "A wide horizontal 3-stage dragon evolution reference sheet arranged cleanly in 3 equal side-by-side vertical columns with generous white space between them on a flat pure white #FFFFFF background: [Left column] adorable small baby hatchling dragon with big expressive eyes and tiny stubby wings; [Center column] agile adolescent warrior dragon with sharper horns, bigger wings, and glowing elemental accents; [Right column] majestic armored adult lord dragon with grand wingspan, ornate elemental crest, and radiant aura. Strict character consistency: identical color palette, horn motif, and elemental markings across all 3 stages. Subject: Sunlit sanctuary forest dragon with golden lotus crown and emerald stained-glass wings. Elemental theme: Light, Nature. Rarity tier: VR. Style: Semi-3D stylized fantasy creature game illustration, vibrant hand-painted textures with crisp cel-shaded rim lighting, heroic collectible card game aesthetic like Hearthstone and modern Dragon City, full body visible, 3/4 view facing right, clean silhouettes, isolated on flat pure solid white #FFFFFF background, no text, no letters, no labels, no frames, no ground shadow."
+    },
+    {
+      "id": "030",
+      "slug": "archangel_dragon",
+      "name_vi": "Kim Sa Long",
+      "name_en": "Archangel Stone Dragon",
+      "rarity": "VR",
+      "elements": [
+        "LI",
+        "TE"
+      ],
+      "raw_sheet_path": "assets/raw_sheets/030_archangel_dragon.png",
+      "output_dir": "assets/dragons/030_archangel_dragon",
+      "aspect_ratio": "16:9",
+      "prompt": "A wide horizontal 3-stage dragon evolution reference sheet arranged cleanly in 3 equal side-by-side vertical columns with generous white space between them on a flat pure white #FFFFFF background: [Left column] adorable small baby hatchling dragon with big expressive eyes and tiny stubby wings; [Center column] agile adolescent warrior dragon with sharper horns, bigger wings, and glowing elemental accents; [Right column] majestic armored adult lord dragon with grand wingspan, ornate elemental crest, and radiant aura. Strict character consistency: identical color palette, horn motif, and elemental markings across all 3 stages. Subject: Sacred sandstone and gilded-marble guardian dragon with glowing golden runes. Elemental theme: Light, Terra. Rarity tier: VR. Style: Semi-3D stylized fantasy creature game illustration, vibrant hand-painted textures with crisp cel-shaded rim lighting, heroic collectible card game aesthetic like Hearthstone and modern Dragon City, full body visible, 3/4 view facing right, clean silhouettes, isolated on flat pure solid white #FFFFFF background, no text, no letters, no labels, no frames, no ground shadow."
+    },
+    {
+      "id": "031",
+      "slug": "photon_dragon",
+      "name_vi": "Quang Lôi Long",
+      "name_en": "Photon Dragon",
+      "rarity": "VR",
+      "elements": [
+        "LI",
+        "EL"
+      ],
+      "raw_sheet_path": "assets/raw_sheets/031_photon_dragon.png",
+      "output_dir": "assets/dragons/031_photon_dragon",
+      "aspect_ratio": "16:9",
+      "prompt": "A wide horizontal 3-stage dragon evolution reference sheet arranged cleanly in 3 equal side-by-side vertical columns with generous white space between them on a flat pure white #FFFFFF background: [Left column] adorable small baby hatchling dragon with big expressive eyes and tiny stubby wings; [Center column] agile adolescent warrior dragon with sharper horns, bigger wings, and glowing elemental accents; [Right column] majestic armored adult lord dragon with grand wingspan, ornate elemental crest, and radiant aura. Strict character consistency: identical color palette, horn motif, and elemental markings across all 3 stages. Subject: Hyper-fast white-gold laser-lightning dragon trailing streaks of pure light. Elemental theme: Light, Electric. Rarity tier: VR. Style: Semi-3D stylized fantasy creature game illustration, vibrant hand-painted textures with crisp cel-shaded rim lighting, heroic collectible card game aesthetic like Hearthstone and modern Dragon City, full body visible, 3/4 view facing right, clean silhouettes, isolated on flat pure solid white #FFFFFF background, no text, no letters, no labels, no frames, no ground shadow."
+    },
+    {
+      "id": "032",
+      "slug": "crystal_frost_dragon",
+      "name_vi": "Băng Quang Long",
+      "name_en": "Crystal Frost Dragon",
+      "rarity": "VR",
+      "elements": [
+        "LI",
+        "IC"
+      ],
+      "raw_sheet_path": "assets/raw_sheets/032_crystal_frost_dragon.png",
+      "output_dir": "assets/dragons/032_crystal_frost_dragon",
+      "aspect_ratio": "16:9",
+      "prompt": "A wide horizontal 3-stage dragon evolution reference sheet arranged cleanly in 3 equal side-by-side vertical columns with generous white space between them on a flat pure white #FFFFFF background: [Left column] adorable small baby hatchling dragon with big expressive eyes and tiny stubby wings; [Center column] agile adolescent warrior dragon with sharper horns, bigger wings, and glowing elemental accents; [Right column] majestic armored adult lord dragon with grand wingspan, ornate elemental crest, and radiant aura. Strict character consistency: identical color palette, horn motif, and elemental markings across all 3 stages. Subject: Diamond-crystal prism dragon refracting golden sunlight through icy wings. Elemental theme: Light, Ice. Rarity tier: VR. Style: Semi-3D stylized fantasy creature game illustration, vibrant hand-painted textures with crisp cel-shaded rim lighting, heroic collectible card game aesthetic like Hearthstone and modern Dragon City, full body visible, 3/4 view facing right, clean silhouettes, isolated on flat pure solid white #FFFFFF background, no text, no letters, no labels, no frames, no ground shadow."
+    },
+    {
+      "id": "033",
+      "slug": "dark_fire_dragon",
+      "name_vi": "Ma Hỏa Long",
+      "name_en": "Dark Fire Dragon",
+      "rarity": "VR",
+      "elements": [
+        "DA",
+        "FL"
+      ],
+      "raw_sheet_path": "assets/raw_sheets/033_dark_fire_dragon.png",
+      "output_dir": "assets/dragons/033_dark_fire_dragon",
+      "aspect_ratio": "16:9",
+      "prompt": "A wide horizontal 3-stage dragon evolution reference sheet arranged cleanly in 3 equal side-by-side vertical columns with generous white space between them on a flat pure white #FFFFFF background: [Left column] adorable small baby hatchling dragon with big expressive eyes and tiny stubby wings; [Center column] agile adolescent warrior dragon with sharper horns, bigger wings, and glowing elemental accents; [Right column] majestic armored adult lord dragon with grand wingspan, ornate elemental crest, and radiant aura. Strict character consistency: identical color palette, horn motif, and elemental markings across all 3 stages. Subject: Hellfire shadow dragon wreathed in magenta-and-crimson cursed flames. Elemental theme: Dark, Flame. Rarity tier: VR. Style: Semi-3D stylized fantasy creature game illustration, vibrant hand-painted textures with crisp cel-shaded rim lighting, heroic collectible card game aesthetic like Hearthstone and modern Dragon City, full body visible, 3/4 view facing right, clean silhouettes, isolated on flat pure solid white #FFFFFF background, no text, no letters, no labels, no frames, no ground shadow."
+    },
+    {
+      "id": "034",
+      "slug": "pirate_dragon",
+      "name_vi": "Hải Tặc U Minh",
+      "name_en": "Pirate Dragon",
+      "rarity": "VR",
+      "elements": [
+        "DA",
+        "SE"
+      ],
+      "raw_sheet_path": "assets/raw_sheets/034_pirate_dragon.png",
+      "output_dir": "assets/dragons/034_pirate_dragon",
+      "aspect_ratio": "16:9",
+      "prompt": "A wide horizontal 3-stage dragon evolution reference sheet arranged cleanly in 3 equal side-by-side vertical columns with generous white space between them on a flat pure white #FFFFFF background: [Left column] adorable small baby hatchling dragon with big expressive eyes and tiny stubby wings; [Center column] agile adolescent warrior dragon with sharper horns, bigger wings, and glowing elemental accents; [Right column] majestic armored adult lord dragon with grand wingspan, ornate elemental crest, and radiant aura. Strict character consistency: identical color palette, horn motif, and elemental markings across all 3 stages. Subject: Ghostly sea-raider dragon with tattered spectral sail wings and glowing teal lantern tail. Elemental theme: Dark, Sea. Rarity tier: VR. Style: Semi-3D stylized fantasy creature game illustration, vibrant hand-painted textures with crisp cel-shaded rim lighting, heroic collectible card game aesthetic like Hearthstone and modern Dragon City, full body visible, 3/4 view facing right, clean silhouettes, isolated on flat pure solid white #FFFFFF background, no text, no letters, no labels, no frames, no ground shadow."
+    },
+    {
+      "id": "035",
+      "slug": "venom_dragon",
+      "name_vi": "Độc Dược Long",
+      "name_en": "Venom Dragon",
+      "rarity": "VR",
+      "elements": [
+        "DA",
+        "NA"
+      ],
+      "raw_sheet_path": "assets/raw_sheets/035_venom_dragon.png",
+      "output_dir": "assets/dragons/035_venom_dragon",
+      "aspect_ratio": "16:9",
+      "prompt": "A wide horizontal 3-stage dragon evolution reference sheet arranged cleanly in 3 equal side-by-side vertical columns with generous white space between them on a flat pure white #FFFFFF background: [Left column] adorable small baby hatchling dragon with big expressive eyes and tiny stubby wings; [Center column] agile adolescent warrior dragon with sharper horns, bigger wings, and glowing elemental accents; [Right column] majestic armored adult lord dragon with grand wingspan, ornate elemental crest, and radiant aura. Strict character consistency: identical color palette, horn motif, and elemental markings across all 3 stages. Subject: Nocturnal thorny cobra-dragon dripping glowing neon-green venom from dark fangs. Elemental theme: Dark, Nature. Rarity tier: VR. Style: Semi-3D stylized fantasy creature game illustration, vibrant hand-painted textures with crisp cel-shaded rim lighting, heroic collectible card game aesthetic like Hearthstone and modern Dragon City, full body visible, 3/4 view facing right, clean silhouettes, isolated on flat pure solid white #FFFFFF background, no text, no letters, no labels, no frames, no ground shadow."
+    },
+    {
+      "id": "036",
+      "slug": "obsidian_dragon",
+      "name_vi": "Hắc Nham Long",
+      "name_en": "Obsidian Dragon",
+      "rarity": "VR",
+      "elements": [
+        "DA",
+        "TE"
+      ],
+      "raw_sheet_path": "assets/raw_sheets/036_obsidian_dragon.png",
+      "output_dir": "assets/dragons/036_obsidian_dragon",
+      "aspect_ratio": "16:9",
+      "prompt": "A wide horizontal 3-stage dragon evolution reference sheet arranged cleanly in 3 equal side-by-side vertical columns with generous white space between them on a flat pure white #FFFFFF background: [Left column] adorable small baby hatchling dragon with big expressive eyes and tiny stubby wings; [Center column] agile adolescent warrior dragon with sharper horns, bigger wings, and glowing elemental accents; [Right column] majestic armored adult lord dragon with grand wingspan, ornate elemental crest, and radiant aura. Strict character consistency: identical color palette, horn motif, and elemental markings across all 3 stages. Subject: Volcanic black-glass armored dragon with sharp purple obsidian spikes. Elemental theme: Dark, Terra. Rarity tier: VR. Style: Semi-3D stylized fantasy creature game illustration, vibrant hand-painted textures with crisp cel-shaded rim lighting, heroic collectible card game aesthetic like Hearthstone and modern Dragon City, full body visible, 3/4 view facing right, clean silhouettes, isolated on flat pure solid white #FFFFFF background, no text, no letters, no labels, no frames, no ground shadow."
+    },
+    {
+      "id": "037",
+      "slug": "neon_dragon",
+      "name_vi": "Ám Lôi Long",
+      "name_en": "Neon Dragon",
+      "rarity": "VR",
+      "elements": [
+        "DA",
+        "EL"
+      ],
+      "raw_sheet_path": "assets/raw_sheets/037_neon_dragon.png",
+      "output_dir": "assets/dragons/037_neon_dragon",
+      "aspect_ratio": "16:9",
+      "prompt": "A wide horizontal 3-stage dragon evolution reference sheet arranged cleanly in 3 equal side-by-side vertical columns with generous white space between them on a flat pure white #FFFFFF background: [Left column] adorable small baby hatchling dragon with big expressive eyes and tiny stubby wings; [Center column] agile adolescent warrior dragon with sharper horns, bigger wings, and glowing elemental accents; [Right column] majestic armored adult lord dragon with grand wingspan, ornate elemental crest, and radiant aura. Strict character consistency: identical color palette, horn motif, and elemental markings across all 3 stages. Subject: Midnight cyber-violet dragon pulsing with neon purple and electric yellow lightning veins. Elemental theme: Dark, Electric. Rarity tier: VR. Style: Semi-3D stylized fantasy creature game illustration, vibrant hand-painted textures with crisp cel-shaded rim lighting, heroic collectible card game aesthetic like Hearthstone and modern Dragon City, full body visible, 3/4 view facing right, clean silhouettes, isolated on flat pure solid white #FFFFFF background, no text, no letters, no labels, no frames, no ground shadow."
+    },
+    {
+      "id": "038",
+      "slug": "penguin_dragon",
+      "name_vi": "Hàn Đêm Long",
+      "name_en": "Nightfrost Dragon",
+      "rarity": "VR",
+      "elements": [
+        "DA",
+        "IC"
+      ],
+      "raw_sheet_path": "assets/raw_sheets/038_penguin_dragon.png",
+      "output_dir": "assets/dragons/038_penguin_dragon",
+      "aspect_ratio": "16:9",
+      "prompt": "A wide horizontal 3-stage dragon evolution reference sheet arranged cleanly in 3 equal side-by-side vertical columns with generous white space between them on a flat pure white #FFFFFF background: [Left column] adorable small baby hatchling dragon with big expressive eyes and tiny stubby wings; [Center column] agile adolescent warrior dragon with sharper horns, bigger wings, and glowing elemental accents; [Right column] majestic armored adult lord dragon with grand wingspan, ornate elemental crest, and radiant aura. Strict character consistency: identical color palette, horn motif, and elemental markings across all 3 stages. Subject: Moonlit winter shadow dragon with midnight-blue feathers and jagged frost claws. Elemental theme: Dark, Ice. Rarity tier: VR. Style: Semi-3D stylized fantasy creature game illustration, vibrant hand-painted textures with crisp cel-shaded rim lighting, heroic collectible card game aesthetic like Hearthstone and modern Dragon City, full body visible, 3/4 view facing right, clean silhouettes, isolated on flat pure solid white #FFFFFF background, no text, no letters, no labels, no frames, no ground shadow."
+    },
+    {
+      "id": "039",
+      "slug": "inferno_knight_dragon",
+      "name_vi": "Hỏa Long Kỵ Sĩ",
+      "name_en": "Inferno Knight",
+      "rarity": "E",
+      "elements": [
+        "FL",
+        "TE",
+        "EL"
+      ],
+      "raw_sheet_path": "assets/raw_sheets/039_inferno_knight_dragon.png",
+      "output_dir": "assets/dragons/039_inferno_knight_dragon",
+      "aspect_ratio": "16:9",
+      "prompt": "A wide horizontal 3-stage dragon evolution reference sheet arranged cleanly in 3 equal side-by-side vertical columns with generous white space between them on a flat pure white #FFFFFF background: [Left column] adorable small baby hatchling dragon with big expressive eyes and tiny stubby wings; [Center column] agile adolescent warrior dragon with sharper horns, bigger wings, and glowing elemental accents; [Right column] majestic armored adult lord dragon with grand wingspan, ornate elemental crest, and radiant aura. Strict character consistency: identical color palette, horn motif, and elemental markings across all 3 stages. Subject: Armored crimson knight dragon forged in volcanic steel with crackling lightning lance tail. Elemental theme: Flame, Terra, Electric. Rarity tier: E. Style: Semi-3D stylized fantasy creature game illustration, vibrant hand-painted textures with crisp cel-shaded rim lighting, heroic collectible card game aesthetic like Hearthstone and modern Dragon City, full body visible, 3/4 view facing right, clean silhouettes, isolated on flat pure solid white #FFFFFF background, no text, no letters, no labels, no frames, no ground shadow."
+    },
+    {
+      "id": "040",
+      "slug": "abyssal_leviathan_dragon",
+      "name_vi": "Thủy Thần Hải Vương",
+      "name_en": "Abyssal Leviathan",
+      "rarity": "E",
+      "elements": [
+        "SE",
+        "IC",
+        "DA"
+      ],
+      "raw_sheet_path": "assets/raw_sheets/040_abyssal_leviathan_dragon.png",
+      "output_dir": "assets/dragons/040_abyssal_leviathan_dragon",
+      "aspect_ratio": "16:9",
+      "prompt": "A wide horizontal 3-stage dragon evolution reference sheet arranged cleanly in 3 equal side-by-side vertical columns with generous white space between them on a flat pure white #FFFFFF background: [Left column] adorable small baby hatchling dragon with big expressive eyes and tiny stubby wings; [Center column] agile adolescent warrior dragon with sharper horns, bigger wings, and glowing elemental accents; [Right column] majestic armored adult lord dragon with grand wingspan, ornate elemental crest, and radiant aura. Strict character consistency: identical color palette, horn motif, and elemental markings across all 3 stages. Subject: Deep-trench regal sea serpent dragon with bioluminescent frost fins and dark trident horns. Elemental theme: Sea, Ice, Dark. Rarity tier: E. Style: Semi-3D stylized fantasy creature game illustration, vibrant hand-painted textures with crisp cel-shaded rim lighting, heroic collectible card game aesthetic like Hearthstone and modern Dragon City, full body visible, 3/4 view facing right, clean silhouettes, isolated on flat pure solid white #FFFFFF background, no text, no letters, no labels, no frames, no ground shadow."
+    },
+    {
+      "id": "041",
+      "slug": "elder_treant_dragon",
+      "name_vi": "Cổ Thụ Linh Long",
+      "name_en": "Elder Treant",
+      "rarity": "E",
+      "elements": [
+        "NA",
+        "TE",
+        "LI"
+      ],
+      "raw_sheet_path": "assets/raw_sheets/041_elder_treant_dragon.png",
+      "output_dir": "assets/dragons/041_elder_treant_dragon",
+      "aspect_ratio": "16:9",
+      "prompt": "A wide horizontal 3-stage dragon evolution reference sheet arranged cleanly in 3 equal side-by-side vertical columns with generous white space between them on a flat pure white #FFFFFF background: [Left column] adorable small baby hatchling dragon with big expressive eyes and tiny stubby wings; [Center column] agile adolescent warrior dragon with sharper horns, bigger wings, and glowing elemental accents; [Right column] majestic armored adult lord dragon with grand wingspan, ornate elemental crest, and radiant aura. Strict character consistency: identical color palette, horn motif, and elemental markings across all 3 stages. Subject: Ancient sacred world-tree dragon with golden spirit lanterns hanging from antler branches. Elemental theme: Nature, Terra, Light. Rarity tier: E. Style: Semi-3D stylized fantasy creature game illustration, vibrant hand-painted textures with crisp cel-shaded rim lighting, heroic collectible card game aesthetic like Hearthstone and modern Dragon City, full body visible, 3/4 view facing right, clean silhouettes, isolated on flat pure solid white #FFFFFF background, no text, no letters, no labels, no frames, no ground shadow."
+    },
+    {
+      "id": "042",
+      "slug": "stormhawk_dragon",
+      "name_vi": "Lôi Ưng Đế Vương",
+      "name_en": "Stormhawk",
+      "rarity": "E",
+      "elements": [
+        "EL",
+        "SE",
+        "LI"
+      ],
+      "raw_sheet_path": "assets/raw_sheets/042_stormhawk_dragon.png",
+      "output_dir": "assets/dragons/042_stormhawk_dragon",
+      "aspect_ratio": "16:9",
+      "prompt": "A wide horizontal 3-stage dragon evolution reference sheet arranged cleanly in 3 equal side-by-side vertical columns with generous white space between them on a flat pure white #FFFFFF background: [Left column] adorable small baby hatchling dragon with big expressive eyes and tiny stubby wings; [Center column] agile adolescent warrior dragon with sharper horns, bigger wings, and glowing elemental accents; [Right column] majestic armored adult lord dragon with grand wingspan, ornate elemental crest, and radiant aura. Strict character consistency: identical color palette, horn motif, and elemental markings across all 3 stages. Subject: Sky-ruling feathered thunderbird dragon with golden stormcrest and electric wings. Elemental theme: Electric, Sea, Light. Rarity tier: E. Style: Semi-3D stylized fantasy creature game illustration, vibrant hand-painted textures with crisp cel-shaded rim lighting, heroic collectible card game aesthetic like Hearthstone and modern Dragon City, full body visible, 3/4 view facing right, clean silhouettes, isolated on flat pure solid white #FFFFFF background, no text, no letters, no labels, no frames, no ground shadow."
+    },
+    {
+      "id": "043",
+      "slug": "frost_queen_dragon",
+      "name_vi": "Hàn Băng Nữ Hoàng",
+      "name_en": "Frost Queen",
+      "rarity": "E",
+      "elements": [
+        "IC",
+        "SE",
+        "NA"
+      ],
+      "raw_sheet_path": "assets/raw_sheets/043_frost_queen_dragon.png",
+      "output_dir": "assets/dragons/043_frost_queen_dragon",
+      "aspect_ratio": "16:9",
+      "prompt": "A wide horizontal 3-stage dragon evolution reference sheet arranged cleanly in 3 equal side-by-side vertical columns with generous white space between them on a flat pure white #FFFFFF background: [Left column] adorable small baby hatchling dragon with big expressive eyes and tiny stubby wings; [Center column] agile adolescent warrior dragon with sharper horns, bigger wings, and glowing elemental accents; [Right column] majestic armored adult lord dragon with grand wingspan, ornate elemental crest, and radiant aura. Strict character consistency: identical color palette, horn motif, and elemental markings across all 3 stages. Subject: Elegant sapphire-ice empress dragon wearing a crystalline snowflake tiara and frosted veil wings. Elemental theme: Ice, Sea, Nature. Rarity tier: E. Style: Semi-3D stylized fantasy creature game illustration, vibrant hand-painted textures with crisp cel-shaded rim lighting, heroic collectible card game aesthetic like Hearthstone and modern Dragon City, full body visible, 3/4 view facing right, clean silhouettes, isolated on flat pure solid white #FFFFFF background, no text, no letters, no labels, no frames, no ground shadow."
+    },
+    {
+      "id": "044",
+      "slug": "dawn_seraph_dragon",
+      "name_vi": "Thiên Sứ Hừng Đông",
+      "name_en": "Dawn Seraph",
+      "rarity": "E",
+      "elements": [
+        "LI",
+        "FL",
+        "IC"
+      ],
+      "raw_sheet_path": "assets/raw_sheets/044_dawn_seraph_dragon.png",
+      "output_dir": "assets/dragons/044_dawn_seraph_dragon",
+      "aspect_ratio": "16:9",
+      "prompt": "A wide horizontal 3-stage dragon evolution reference sheet arranged cleanly in 3 equal side-by-side vertical columns with generous white space between them on a flat pure white #FFFFFF background: [Left column] adorable small baby hatchling dragon with big expressive eyes and tiny stubby wings; [Center column] agile adolescent warrior dragon with sharper horns, bigger wings, and glowing elemental accents; [Right column] majestic armored adult lord dragon with grand wingspan, ornate elemental crest, and radiant aura. Strict character consistency: identical color palette, horn motif, and elemental markings across all 3 stages. Subject: Six-winged sunrise seraph dragon blending golden white feathers with frost-tipped fire plumes. Elemental theme: Light, Flame, Ice. Rarity tier: E. Style: Semi-3D stylized fantasy creature game illustration, vibrant hand-painted textures with crisp cel-shaded rim lighting, heroic collectible card game aesthetic like Hearthstone and modern Dragon City, full body visible, 3/4 view facing right, clean silhouettes, isolated on flat pure solid white #FFFFFF background, no text, no letters, no labels, no frames, no ground shadow."
+    },
+    {
+      "id": "045",
+      "slug": "shadow_reaper_dragon",
+      "name_vi": "Tử Thần Hắc Diện",
+      "name_en": "Shadow Reaper",
+      "rarity": "E",
+      "elements": [
+        "DA",
+        "FL",
+        "EL"
+      ],
+      "raw_sheet_path": "assets/raw_sheets/045_shadow_reaper_dragon.png",
+      "output_dir": "assets/dragons/045_shadow_reaper_dragon",
+      "aspect_ratio": "16:9",
+      "prompt": "A wide horizontal 3-stage dragon evolution reference sheet arranged cleanly in 3 equal side-by-side vertical columns with generous white space between them on a flat pure white #FFFFFF background: [Left column] adorable small baby hatchling dragon with big expressive eyes and tiny stubby wings; [Center column] agile adolescent warrior dragon with sharper horns, bigger wings, and glowing elemental accents; [Right column] majestic armored adult lord dragon with grand wingspan, ornate elemental crest, and radiant aura. Strict character consistency: identical color palette, horn motif, and elemental markings across all 3 stages. Subject: Hooded spectral shadow dragon with scythe-shaped wings and glowing crimson lightning core. Elemental theme: Dark, Flame, Electric. Rarity tier: E. Style: Semi-3D stylized fantasy creature game illustration, vibrant hand-painted textures with crisp cel-shaded rim lighting, heroic collectible card game aesthetic like Hearthstone and modern Dragon City, full body visible, 3/4 view facing right, clean silhouettes, isolated on flat pure solid white #FFFFFF background, no text, no letters, no labels, no frames, no ground shadow."
+    },
+    {
+      "id": "046",
+      "slug": "quake_behemoth_dragon",
+      "name_vi": "Địa Chấn Cự Long",
+      "name_en": "Quake Behemoth",
+      "rarity": "E",
+      "elements": [
+        "TE",
+        "NA",
+        "DA"
+      ],
+      "raw_sheet_path": "assets/raw_sheets/046_quake_behemoth_dragon.png",
+      "output_dir": "assets/dragons/046_quake_behemoth_dragon",
+      "aspect_ratio": "16:9",
+      "prompt": "A wide horizontal 3-stage dragon evolution reference sheet arranged cleanly in 3 equal side-by-side vertical columns with generous white space between them on a flat pure white #FFFFFF background: [Left column] adorable small baby hatchling dragon with big expressive eyes and tiny stubby wings; [Center column] agile adolescent warrior dragon with sharper horns, bigger wings, and glowing elemental accents; [Right column] majestic armored adult lord dragon with grand wingspan, ornate elemental crest, and radiant aura. Strict character consistency: identical color palette, horn motif, and elemental markings across all 3 stages. Subject: Colossal tectonic earth dragon with mossy basalt shoulders and amethyst crystal spines. Elemental theme: Terra, Nature, Dark. Rarity tier: E. Style: Semi-3D stylized fantasy creature game illustration, vibrant hand-painted textures with crisp cel-shaded rim lighting, heroic collectible card game aesthetic like Hearthstone and modern Dragon City, full body visible, 3/4 view facing right, clean silhouettes, isolated on flat pure solid white #FFFFFF background, no text, no letters, no labels, no frames, no ground shadow."
+    },
+    {
+      "id": "047",
+      "slug": "eclipse_dragon",
+      "name_vi": "Nhật Nguyệt Giao Hòa",
+      "name_en": "Eclipse Dragon",
+      "rarity": "E",
+      "elements": [
+        "LI",
+        "DA",
+        "SE"
+      ],
+      "raw_sheet_path": "assets/raw_sheets/047_eclipse_dragon.png",
+      "output_dir": "assets/dragons/047_eclipse_dragon",
+      "aspect_ratio": "16:9",
+      "prompt": "A wide horizontal 3-stage dragon evolution reference sheet arranged cleanly in 3 equal side-by-side vertical columns with generous white space between them on a flat pure white #FFFFFF background: [Left column] adorable small baby hatchling dragon with big expressive eyes and tiny stubby wings; [Center column] agile adolescent warrior dragon with sharper horns, bigger wings, and glowing elemental accents; [Right column] majestic armored adult lord dragon with grand wingspan, ornate elemental crest, and radiant aura. Strict character consistency: identical color palette, horn motif, and elemental markings across all 3 stages. Subject: Split gold-and-indigo celestial eclipse dragon with orbiting sun and crescent moon halos. Elemental theme: Light, Dark, Sea. Rarity tier: E. Style: Semi-3D stylized fantasy creature game illustration, vibrant hand-painted textures with crisp cel-shaded rim lighting, heroic collectible card game aesthetic like Hearthstone and modern Dragon City, full body visible, 3/4 view facing right, clean silhouettes, isolated on flat pure solid white #FFFFFF background, no text, no letters, no labels, no frames, no ground shadow."
+    },
+    {
+      "id": "048",
+      "slug": "prism_wing_dragon",
+      "name_vi": "Cầu Vồng Nguyên Tố",
+      "name_en": "Prism Wing",
+      "rarity": "E",
+      "elements": [
+        "NA",
+        "FL",
+        "SE"
+      ],
+      "raw_sheet_path": "assets/raw_sheets/048_prism_wing_dragon.png",
+      "output_dir": "assets/dragons/048_prism_wing_dragon",
+      "aspect_ratio": "16:9",
+      "prompt": "A wide horizontal 3-stage dragon evolution reference sheet arranged cleanly in 3 equal side-by-side vertical columns with generous white space between them on a flat pure white #FFFFFF background: [Left column] adorable small baby hatchling dragon with big expressive eyes and tiny stubby wings; [Center column] agile adolescent warrior dragon with sharper horns, bigger wings, and glowing elemental accents; [Right column] majestic armored adult lord dragon with grand wingspan, ornate elemental crest, and radiant aura. Strict character consistency: identical color palette, horn motif, and elemental markings across all 3 stages. Subject: Iridescent elemental prism dragon with shimmering emerald, flame, and ocean-blue crystal wings. Elemental theme: Nature, Flame, Sea. Rarity tier: E. Style: Semi-3D stylized fantasy creature game illustration, vibrant hand-painted textures with crisp cel-shaded rim lighting, heroic collectible card game aesthetic like Hearthstone and modern Dragon City, full body visible, 3/4 view facing right, clean silhouettes, isolated on flat pure solid white #FFFFFF background, no text, no letters, no labels, no frames, no ground shadow."
+    },
+    {
+      "id": "049",
+      "slug": "ignis_phoenix_dragon",
+      "name_vi": "Phượng Hoàng Hỏa Đế",
+      "name_en": "Ignis Phoenix",
+      "rarity": "L",
+      "elements": [
+        "FL",
+        "LI",
+        "EL"
+      ],
+      "raw_sheet_path": "assets/raw_sheets/049_ignis_phoenix_dragon.png",
+      "output_dir": "assets/dragons/049_ignis_phoenix_dragon",
+      "aspect_ratio": "16:9",
+      "prompt": "A wide horizontal 3-stage dragon evolution reference sheet arranged cleanly in 3 equal side-by-side vertical columns with generous white space between them on a flat pure white #FFFFFF background: [Left column] adorable small baby hatchling dragon with big expressive eyes and tiny stubby wings; [Center column] agile adolescent warrior dragon with sharper horns, bigger wings, and glowing elemental accents; [Right column] majestic armored adult lord dragon with grand wingspan, ornate elemental crest, and radiant aura. Strict character consistency: identical color palette, horn motif, and elemental markings across all 3 stages. Subject: Mythic imperial phoenix-dragon with blazing golden flame plumage and solar crest. Elemental theme: Flame, Light, Electric. Rarity tier: L. Style: Semi-3D stylized fantasy creature game illustration, vibrant hand-painted textures with crisp cel-shaded rim lighting, heroic collectible card game aesthetic like Hearthstone and modern Dragon City, full body visible, 3/4 view facing right, clean silhouettes, isolated on flat pure solid white #FFFFFF background, no text, no letters, no labels, no frames, no ground shadow."
+    },
+    {
+      "id": "050",
+      "slug": "poseidon_drake_dragon",
+      "name_vi": "Thủy Tổ Hải Thần",
+      "name_en": "Poseidon Drake",
+      "rarity": "L",
+      "elements": [
+        "SE",
+        "IC",
+        "TE"
+      ],
+      "raw_sheet_path": "assets/raw_sheets/050_poseidon_drake_dragon.png",
+      "output_dir": "assets/dragons/050_poseidon_drake_dragon",
+      "aspect_ratio": "16:9",
+      "prompt": "A wide horizontal 3-stage dragon evolution reference sheet arranged cleanly in 3 equal side-by-side vertical columns with generous white space between them on a flat pure white #FFFFFF background: [Left column] adorable small baby hatchling dragon with big expressive eyes and tiny stubby wings; [Center column] agile adolescent warrior dragon with sharper horns, bigger wings, and glowing elemental accents; [Right column] majestic armored adult lord dragon with grand wingspan, ornate elemental crest, and radiant aura. Strict character consistency: identical color palette, horn motif, and elemental markings across all 3 stages. Subject: Sovereign ocean god dragon clad in gilded coral armor with crystalline tidal crown. Elemental theme: Sea, Ice, Terra. Rarity tier: L. Style: Semi-3D stylized fantasy creature game illustration, vibrant hand-painted textures with crisp cel-shaded rim lighting, heroic collectible card game aesthetic like Hearthstone and modern Dragon City, full body visible, 3/4 view facing right, clean silhouettes, isolated on flat pure solid white #FFFFFF background, no text, no letters, no labels, no frames, no ground shadow."
+    },
+    {
+      "id": "051",
+      "slug": "nidhogg_venom_dragon",
+      "name_vi": "Hắc Long Độc Vương",
+      "name_en": "Nidhogg Venom",
+      "rarity": "L",
+      "elements": [
+        "DA",
+        "NA",
+        "TE"
+      ],
+      "raw_sheet_path": "assets/raw_sheets/051_nidhogg_venom_dragon.png",
+      "output_dir": "assets/dragons/051_nidhogg_venom_dragon",
+      "aspect_ratio": "16:9",
+      "prompt": "A wide horizontal 3-stage dragon evolution reference sheet arranged cleanly in 3 equal side-by-side vertical columns with generous white space between them on a flat pure white #FFFFFF background: [Left column] adorable small baby hatchling dragon with big expressive eyes and tiny stubby wings; [Center column] agile adolescent warrior dragon with sharper horns, bigger wings, and glowing elemental accents; [Right column] majestic armored adult lord dragon with grand wingspan, ornate elemental crest, and radiant aura. Strict character consistency: identical color palette, horn motif, and elemental markings across all 3 stages. Subject: Norse dread root-wyrm dragon with obsidian scales, glowing acid-green runes, and twisted horns. Elemental theme: Dark, Nature, Terra. Rarity tier: L. Style: Semi-3D stylized fantasy creature game illustration, vibrant hand-painted textures with crisp cel-shaded rim lighting, heroic collectible card game aesthetic like Hearthstone and modern Dragon City, full body visible, 3/4 view facing right, clean silhouettes, isolated on flat pure solid white #FFFFFF background, no text, no letters, no labels, no frames, no ground shadow."
+    },
+    {
+      "id": "052",
+      "slug": "raijin_sovereign_dragon",
+      "name_vi": "Thiên Lôi Chiến Thần",
+      "name_en": "Raijin Sovereign",
+      "rarity": "L",
+      "elements": [
+        "EL",
+        "IC",
+        "LI"
+      ],
+      "raw_sheet_path": "assets/raw_sheets/052_raijin_sovereign_dragon.png",
+      "output_dir": "assets/dragons/052_raijin_sovereign_dragon",
+      "aspect_ratio": "16:9",
+      "prompt": "A wide horizontal 3-stage dragon evolution reference sheet arranged cleanly in 3 equal side-by-side vertical columns with generous white space between them on a flat pure white #FFFFFF background: [Left column] adorable small baby hatchling dragon with big expressive eyes and tiny stubby wings; [Center column] agile adolescent warrior dragon with sharper horns, bigger wings, and glowing elemental accents; [Right column] majestic armored adult lord dragon with grand wingspan, ornate elemental crest, and radiant aura. Strict character consistency: identical color palette, horn motif, and elemental markings across all 3 stages. Subject: Celestial thunder-warlord dragon ringed by floating electric drums and icy-blue lightning aura. Elemental theme: Electric, Ice, Light. Rarity tier: L. Style: Semi-3D stylized fantasy creature game illustration, vibrant hand-painted textures with crisp cel-shaded rim lighting, heroic collectible card game aesthetic like Hearthstone and modern Dragon City, full body visible, 3/4 view facing right, clean silhouettes, isolated on flat pure solid white #FFFFFF background, no text, no letters, no labels, no frames, no ground shadow."
+    },
+    {
+      "id": "053",
+      "slug": "astral_nova_dragon",
+      "name_vi": "Tinh Vân Thánh Long",
+      "name_en": "Astral Nova",
+      "rarity": "L",
+      "elements": [
+        "LI",
+        "DA",
+        "NA"
+      ],
+      "raw_sheet_path": "assets/raw_sheets/053_astral_nova_dragon.png",
+      "output_dir": "assets/dragons/053_astral_nova_dragon",
+      "aspect_ratio": "16:9",
+      "prompt": "A wide horizontal 3-stage dragon evolution reference sheet arranged cleanly in 3 equal side-by-side vertical columns with generous white space between them on a flat pure white #FFFFFF background: [Left column] adorable small baby hatchling dragon with big expressive eyes and tiny stubby wings; [Center column] agile adolescent warrior dragon with sharper horns, bigger wings, and glowing elemental accents; [Right column] majestic armored adult lord dragon with grand wingspan, ornate elemental crest, and radiant aura. Strict character consistency: identical color palette, horn motif, and elemental markings across all 3 stages. Subject: Cosmic nebula dragon with starry galaxy wings, golden constellation armor, and serene glow. Elemental theme: Light, Dark, Nature. Rarity tier: L. Style: Semi-3D stylized fantasy creature game illustration, vibrant hand-painted textures with crisp cel-shaded rim lighting, heroic collectible card game aesthetic like Hearthstone and modern Dragon City, full body visible, 3/4 view facing right, clean silhouettes, isolated on flat pure solid white #FFFFFF background, no text, no letters, no labels, no frames, no ground shadow."
+    },
+    {
+      "id": "054",
+      "slug": "flame_titan_dragon",
+      "name_vi": "Hỏa Thần Hộ Vệ",
+      "name_en": "Flame Titan",
+      "rarity": "M",
+      "elements": [
+        "FL",
+        "TE",
+        "LI",
+        "EL"
+      ],
+      "raw_sheet_path": "assets/raw_sheets/054_flame_titan_dragon.png",
+      "output_dir": "assets/dragons/054_flame_titan_dragon",
+      "aspect_ratio": "16:9",
+      "prompt": "A wide horizontal 3-stage dragon evolution reference sheet arranged cleanly in 3 equal side-by-side vertical columns with generous white space between them on a flat pure white #FFFFFF background: [Left column] adorable small baby hatchling dragon with big expressive eyes and tiny stubby wings; [Center column] agile adolescent warrior dragon with sharper horns, bigger wings, and glowing elemental accents; [Right column] majestic armored adult lord dragon with grand wingspan, ornate elemental crest, and radiant aura. Strict character consistency: identical color palette, horn motif, and elemental markings across all 3 stages. Subject: Colossal gilded magma-plate titan dragon radiating a hexagonal golden energy shield aura. Elemental theme: Flame, Terra, Light, Electric. Rarity tier: M. Style: Semi-3D stylized fantasy creature game illustration, vibrant hand-painted textures with crisp cel-shaded rim lighting, heroic collectible card game aesthetic like Hearthstone and modern Dragon City, full body visible, 3/4 view facing right, clean silhouettes, isolated on flat pure solid white #FFFFFF background, no text, no letters, no labels, no frames, no ground shadow."
+    },
+    {
+      "id": "055",
+      "slug": "prideful_vampire_dragon",
+      "name_vi": "Bá Tước Huyết Long",
+      "name_en": "Prideful Vampire",
+      "rarity": "M",
+      "elements": [
+        "DA",
+        "IC",
+        "SE",
+        "FL"
+      ],
+      "raw_sheet_path": "assets/raw_sheets/055_prideful_vampire_dragon.png",
+      "output_dir": "assets/dragons/055_prideful_vampire_dragon",
+      "aspect_ratio": "16:9",
+      "prompt": "A wide horizontal 3-stage dragon evolution reference sheet arranged cleanly in 3 equal side-by-side vertical columns with generous white space between them on a flat pure white #FFFFFF background: [Left column] adorable small baby hatchling dragon with big expressive eyes and tiny stubby wings; [Center column] agile adolescent warrior dragon with sharper horns, bigger wings, and glowing elemental accents; [Right column] majestic armored adult lord dragon with grand wingspan, ornate elemental crest, and radiant aura. Strict character consistency: identical color palette, horn motif, and elemental markings across all 3 stages. Subject: Aristocratic gothic crimson-and-black vampire dragon with spiked cape wings and icy blue fangs. Elemental theme: Dark, Ice, Sea, Flame. Rarity tier: M. Style: Semi-3D stylized fantasy creature game illustration, vibrant hand-painted textures with crisp cel-shaded rim lighting, heroic collectible card game aesthetic like Hearthstone and modern Dragon City, full body visible, 3/4 view facing right, clean silhouettes, isolated on flat pure solid white #FFFFFF background, no text, no letters, no labels, no frames, no ground shadow."
+    },
+    {
+      "id": "056",
+      "slug": "high_chronos_dragon",
+      "name_vi": "Thiên Đế Thời Không",
+      "name_en": "High Chronos",
+      "rarity": "H",
+      "elements": [
+        "TI",
+        "FL",
+        "IC",
+        "LI"
+      ],
+      "raw_sheet_path": "assets/raw_sheets/056_high_chronos_dragon.png",
+      "output_dir": "assets/dragons/056_high_chronos_dragon",
+      "aspect_ratio": "16:9",
+      "prompt": "A wide horizontal 3-stage dragon evolution reference sheet arranged cleanly in 3 equal side-by-side vertical columns with generous white space between them on a flat pure white #FFFFFF background: [Left column] adorable small baby hatchling dragon with big expressive eyes and tiny stubby wings; [Center column] agile adolescent warrior dragon with sharper horns, bigger wings, and glowing elemental accents; [Right column] majestic armored adult lord dragon with grand wingspan, ornate elemental crest, and radiant aura. Strict character consistency: identical color palette, horn motif, and elemental markings across all 3 stages. Subject: Supreme celestial time-emperor dragon adorned with floating golden astrolabe rings and emerald chrono flames. Elemental theme: Time, Flame, Ice, Light. Rarity tier: H. Style: Semi-3D stylized fantasy creature game illustration, vibrant hand-painted textures with crisp cel-shaded rim lighting, heroic collectible card game aesthetic like Hearthstone and modern Dragon City, full body visible, 3/4 view facing right, clean silhouettes, isolated on flat pure solid white #FFFFFF background, no text, no letters, no labels, no frames, no ground shadow."
+    }
+  ],
+  "eggs": [
+    {
+      "element": "FL",
+      "output_path": "assets/eggs/fl.webp",
+      "prompt": "Single stylized fantasy dragon egg representing the Flame element, ornate carved shell in colors #FF5722 and #FFB74D, glowing elemental energy fissures, centered full object, Semi-3D stylized fantasy creature game illustration, vibrant hand-painted textures with crisp cel-shaded rim lighting, heroic collectible card game aesthetic like Hearthstone and modern Dragon City, full body visible, 3/4 view facing right, clean silhouettes, isolated on flat pure solid white #FFFFFF background, no text, no letters, no labels, no frames, no ground shadow."
+    },
+    {
+      "element": "SE",
+      "output_path": "assets/eggs/se.webp",
+      "prompt": "Single stylized fantasy dragon egg representing the Sea element, ornate carved shell in colors #0288D1 and #4FC3F7, glowing elemental energy fissures, centered full object, Semi-3D stylized fantasy creature game illustration, vibrant hand-painted textures with crisp cel-shaded rim lighting, heroic collectible card game aesthetic like Hearthstone and modern Dragon City, full body visible, 3/4 view facing right, clean silhouettes, isolated on flat pure solid white #FFFFFF background, no text, no letters, no labels, no frames, no ground shadow."
+    },
+    {
+      "element": "NA",
+      "output_path": "assets/eggs/na.webp",
+      "prompt": "Single stylized fantasy dragon egg representing the Nature element, ornate carved shell in colors #2E7D32 and #81C784, glowing elemental energy fissures, centered full object, Semi-3D stylized fantasy creature game illustration, vibrant hand-painted textures with crisp cel-shaded rim lighting, heroic collectible card game aesthetic like Hearthstone and modern Dragon City, full body visible, 3/4 view facing right, clean silhouettes, isolated on flat pure solid white #FFFFFF background, no text, no letters, no labels, no frames, no ground shadow."
+    },
+    {
+      "element": "TE",
+      "output_path": "assets/eggs/te.webp",
+      "prompt": "Single stylized fantasy dragon egg representing the Terra element, ornate carved shell in colors #8D6E63 and #D7CCC8, glowing elemental energy fissures, centered full object, Semi-3D stylized fantasy creature game illustration, vibrant hand-painted textures with crisp cel-shaded rim lighting, heroic collectible card game aesthetic like Hearthstone and modern Dragon City, full body visible, 3/4 view facing right, clean silhouettes, isolated on flat pure solid white #FFFFFF background, no text, no letters, no labels, no frames, no ground shadow."
+    },
+    {
+      "element": "EL",
+      "output_path": "assets/eggs/el.webp",
+      "prompt": "Single stylized fantasy dragon egg representing the Electric element, ornate carved shell in colors #F9A825 and #FFF176, glowing elemental energy fissures, centered full object, Semi-3D stylized fantasy creature game illustration, vibrant hand-painted textures with crisp cel-shaded rim lighting, heroic collectible card game aesthetic like Hearthstone and modern Dragon City, full body visible, 3/4 view facing right, clean silhouettes, isolated on flat pure solid white #FFFFFF background, no text, no letters, no labels, no frames, no ground shadow."
+    },
+    {
+      "element": "IC",
+      "output_path": "assets/eggs/ic.webp",
+      "prompt": "Single stylized fantasy dragon egg representing the Ice element, ornate carved shell in colors #00ACC1 and #80DEEA, glowing elemental energy fissures, centered full object, Semi-3D stylized fantasy creature game illustration, vibrant hand-painted textures with crisp cel-shaded rim lighting, heroic collectible card game aesthetic like Hearthstone and modern Dragon City, full body visible, 3/4 view facing right, clean silhouettes, isolated on flat pure solid white #FFFFFF background, no text, no letters, no labels, no frames, no ground shadow."
+    },
+    {
+      "element": "LI",
+      "output_path": "assets/eggs/li.webp",
+      "prompt": "Single stylized fantasy dragon egg representing the Light element, ornate carved shell in colors #FBC02D and #FFF9C4, glowing elemental energy fissures, centered full object, Semi-3D stylized fantasy creature game illustration, vibrant hand-painted textures with crisp cel-shaded rim lighting, heroic collectible card game aesthetic like Hearthstone and modern Dragon City, full body visible, 3/4 view facing right, clean silhouettes, isolated on flat pure solid white #FFFFFF background, no text, no letters, no labels, no frames, no ground shadow."
+    },
+    {
+      "element": "DA",
+      "output_path": "assets/eggs/da.webp",
+      "prompt": "Single stylized fantasy dragon egg representing the Dark element, ornate carved shell in colors #5E35B1 and #B39DDB, glowing elemental energy fissures, centered full object, Semi-3D stylized fantasy creature game illustration, vibrant hand-painted textures with crisp cel-shaded rim lighting, heroic collectible card game aesthetic like Hearthstone and modern Dragon City, full body visible, 3/4 view facing right, clean silhouettes, isolated on flat pure solid white #FFFFFF background, no text, no letters, no labels, no frames, no ground shadow."
+    },
+    {
+      "element": "CH",
+      "output_path": "assets/eggs/ch.webp",
+      "prompt": "Single stylized fantasy dragon egg representing the Chaos element, ornate carved shell in colors #D81B60 and #F48FB1, glowing elemental energy fissures, centered full object, Semi-3D stylized fantasy creature game illustration, vibrant hand-painted textures with crisp cel-shaded rim lighting, heroic collectible card game aesthetic like Hearthstone and modern Dragon City, full body visible, 3/4 view facing right, clean silhouettes, isolated on flat pure solid white #FFFFFF background, no text, no letters, no labels, no frames, no ground shadow."
+    },
+    {
+      "element": "TI",
+      "output_path": "assets/eggs/ti.webp",
+      "prompt": "Single stylized fantasy dragon egg representing the Time element, ornate carved shell in colors #00897B and #80CBC4, glowing elemental energy fissures, centered full object, Semi-3D stylized fantasy creature game illustration, vibrant hand-painted textures with crisp cel-shaded rim lighting, heroic collectible card game aesthetic like Hearthstone and modern Dragon City, full body visible, 3/4 view facing right, clean silhouettes, isolated on flat pure solid white #FFFFFF background, no text, no letters, no labels, no frames, no ground shadow."
+    }
+  ]
+}

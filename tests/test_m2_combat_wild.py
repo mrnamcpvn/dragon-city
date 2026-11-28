@@ -1,0 +1,232 @@
+from __future__ import annotations
+
+import asyncio
+import random
+from pathlib import Path
+
+import pytest
+
+from bot.db.schema import open_db
+from bot.engine.arena_rules import RULES_BY_ID, WEEKLY_RULES, calc_elo_change, validate_team_for_rule
+from bot.engine.battle_engine import (
+    create_battle,
+    execute_battle_turn,
+    run_auto_battle,
+    settle_arena_match,
+)
+from bot.engine.catalog import load_catalog
+from bot.engine.economy import ensure_player, get_balances
+from bot.engine.wild_spawn import attempt_catch_wild, spawn_wild_dragon
+from bot.renderer.card_renderer import CardRenderer
+from bot.renderer.pool import RenderPool
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+@pytest.mark.asyncio
+async def test_wild_spawn_10_way_race_condition_atomic_claim(tmp_path: Path):
+    """10 players click the exact same wild dragon concurrently -> EXACTLY 1 catches, 9 get ALREADY_CLAIMED."""
+    catalog = load_catalog(ROOT / "data", active_phase=1)
+    db_path = tmp_path / "wild.db"
+    t0 = 1_700_000_000
+
+    db = await open_db(db_path)
+    try:
+        for uid in range(3001, 3011):
+            await ensure_player(db, uid, f"Player{uid}", now=t0)
+            await db.execute("UPDATE players SET golden_nets = 1 WHERE user_id = ?", (uid,))
+
+        sp = await spawn_wild_dragon(db, catalog, channel_id=999, now=t0, rng=random.Random(7))
+        assert len(sp["choices"]) == 4
+        assert sp["answer_element"] in sp["choices"]
+
+        # Wrong element check first (must NOT consume golden net or claim)
+        wrong_el = next(e for e in sp["choices"] if e != sp["answer_element"])
+        bad = await attempt_catch_wild(db, catalog, 3001, sp["spawn_id"], wrong_el, use_golden_net=True, now=t0 + 1)
+        assert bad["status"] == "WRONG_ELEMENT"
+        cur = await db.execute("SELECT golden_nets FROM players WHERE user_id = 3001")
+        assert (await cur.fetchone())[0] == 1
+    finally:
+        await db.close()
+
+    # Open 10 independent connections to test true SQLite WAL concurrency
+    async def try_catch(uid: int) -> dict:
+        c = await open_db(db_path)
+        try:
+            return await attempt_catch_wild(
+                c, catalog, uid, sp["spawn_id"], sp["answer_element"], use_golden_net=True, now=t0 + 2
+            )
+        finally:
+            await c.close()
+
+    results = await asyncio.gather(*(try_catch(uid) for uid in range(3001, 3011)))
+    caught = [r for r in results if r["status"] == "CAUGHT"]
+    claimed = [r for r in results if r["status"] == "ALREADY_CLAIMED"]
+    assert len(caught) == 1, f"Expected exactly 1 winner, got {len(caught)}: {results}"
+    assert len(claimed) == 9
+
+
+def test_all_8_phase1_passives_execute_in_combat():
+    """Mandatory Passive Execution Audit: every single passive in passives.yaml MUST visibly execute in battle!"""
+    catalog = load_catalog(ROOT / "data", active_phase=1)
+    open_rule = RULES_BY_ID["open_masters"]
+
+    # 1. P_TITAN_FLAME (#054): blocks 100% of first hit + reflects 15% ATK
+    st_titan = create_battle(
+        catalog, open_rule, "P1", [{"species_id": "054", "level": 40}], "P2", [{"species_id": "001", "level": 40}]
+    )
+    assert st_titan.active_unit(1).titan_shield_active is True
+    execute_battle_turn(catalog, st_titan, {"type": "skill", "skill_id": "FL1"}, {"type": "skill", "skill_id": "FL4"}, rng=random.Random(1))
+    assert st_titan.active_unit(1).titan_shield_active is False
+    assert st_titan.active_unit(1).hp == st_titan.active_unit(1).max_hp  # 0 dmg taken!
+    assert any("Khiên Titan" in l for l in st_titan.logs)
+    assert any("phản ngược" in l for l in st_titan.logs)
+
+    # 2. P_VAMP_BASE (#055): passive lifesteal 18% on attack
+    st_vamp = create_battle(
+        catalog, open_rule, "P1", [{"species_id": "055", "level": 40}], "P2", [{"species_id": "004", "level": 40}]
+    )
+    st_vamp.active_unit(1).hp = 5000
+    execute_battle_turn(catalog, st_vamp, {"type": "skill", "skill_id": "DA1"}, {"type": "skill", "skill_id": "TE1"}, rng=random.Random(2))
+    assert any("Huyết Tộc" in l for l in st_vamp.logs)
+
+    # 3. P_HEROIC_CHRONOS (#056): rewinds HP to 50% when dropping <= 20%
+    st_chr = create_battle(
+        catalog, open_rule, "P1", [{"species_id": "056", "level": 40}], "P2", [{"species_id": "008", "level": 40}]
+    )
+    u_chr = st_chr.active_unit(1)
+    u_chr.hp = int(u_chr.max_hp * 0.25)
+    execute_battle_turn(catalog, st_chr, {"type": "skill", "skill_id": "TI1"}, {"type": "skill", "skill_id": "DA4"}, rng=random.Random(3))
+    assert u_chr.passive_triggers == 1
+    assert u_chr.hp >= int(u_chr.max_hp * 0.45)
+    assert any("Nghịch Đảo Thời Gian" in l for l in st_chr.logs)
+
+    # 4. P_049_REBIRTH (#049): heals 25% HP + cleanses when <30%
+    st_phx = create_battle(
+        catalog, open_rule, "P1", [{"species_id": "049", "level": 40}], "P2", [{"species_id": "002", "level": 40}]
+    )
+    u_phx = st_phx.active_unit(1)
+    u_phx.hp = int(u_phx.max_hp * 0.35)
+    execute_battle_turn(catalog, st_phx, {"type": "skill", "skill_id": "FL1"}, {"type": "skill", "skill_id": "SE1"}, rng=random.Random(4))
+    assert u_phx.passive_triggers == 1
+    assert any("Tái Sinh Tro Tàn" in l for l in st_phx.logs)
+
+    # 5. P_050_OCEAN_ARMOR (#050): 15% DR on non-crit hits
+    st_pos = create_battle(
+        catalog, open_rule, "P1", [{"species_id": "050", "level": 40}], "P2", [{"species_id": "001", "level": 40}]
+    )
+    st_plain = create_battle(
+        catalog, open_rule, "P1", [{"species_id": "002", "level": 40}], "P2", [{"species_id": "001", "level": 40}]
+    )
+    execute_battle_turn(catalog, st_pos, {"type": "skill", "skill_id": "SE1"}, {"type": "skill", "skill_id": "FL1"}, rng=random.Random(5))
+    execute_battle_turn(catalog, st_plain, {"type": "skill", "skill_id": "SE1"}, {"type": "skill", "skill_id": "FL1"}, rng=random.Random(5))
+    dmg_pos = st_pos.active_unit(1).max_hp - st_pos.active_unit(1).hp
+    dmg_plain = st_plain.active_unit(1).max_hp - st_plain.active_unit(1).hp
+    assert dmg_pos < dmg_plain
+
+    # 6. P_051_CORRODE (#051): +20% damage vs poisoned/burned target
+    st_cor1 = create_battle(
+        catalog, open_rule, "P1", [{"species_id": "051", "level": 40}], "P2", [{"species_id": "004", "level": 40}]
+    )
+    st_cor2 = create_battle(
+        catalog, open_rule, "P1", [{"species_id": "051", "level": 40}], "P2", [{"species_id": "004", "level": 40}]
+    )
+    st_cor2.active_unit(2).statuses["poison"] = {"pct": 0.08, "turns": 2}
+    execute_battle_turn(catalog, st_cor1, {"type": "skill", "skill_id": "DA1"}, {"type": "skill", "skill_id": "TE1"}, rng=random.Random(6))
+    execute_battle_turn(catalog, st_cor2, {"type": "skill", "skill_id": "DA1"}, {"type": "skill", "skill_id": "TE1"}, rng=random.Random(6))
+    dmg_no_dot = st_cor1.active_unit(2).max_hp - st_cor1.active_unit(2).hp
+    dmg_with_dot = st_cor2.active_unit(2).max_hp - st_cor2.active_unit(2).hp
+    assert dmg_with_dot > dmg_no_dot
+
+    # 7. P_052_LIGHTNING_SPEED (#052): +40 SPD & +15% ATK on turn 1 -> goes BEFORE faster Heroic #056!
+    st_spd = create_battle(
+        catalog, open_rule, "P1", [{"species_id": "052", "level": 40}], "P2", [{"species_id": "056", "level": 40}]
+    )
+    execute_battle_turn(catalog, st_spd, {"type": "skill", "skill_id": "EL1"}, {"type": "skill", "skill_id": "TI1"}, rng=random.Random(7))
+    assert "Thiên Lôi Chiến Thần" in st_spd.logs[1]
+
+    # 8. P_053_ASTRAL_BALANCE (#053): -1 CD on elemental crit (LI hits DA x2.0!)
+    st_ast = create_battle(
+        catalog, open_rule, "P1", [{"species_id": "053", "level": 40}], "P2", [{"species_id": "008", "level": 40}]
+    )
+    st_ast.active_unit(1).cooldowns["SIG_053_S4"] = 3
+    execute_battle_turn(catalog, st_ast, {"type": "skill", "skill_id": "LI1"}, {"type": "skill", "skill_id": "DA1"}, rng=random.Random(8))
+    assert any("Hào Quang Cân Bằng" in l for l in st_ast.logs)
+    assert st_ast.active_unit(1).cooldowns["SIG_053_S4"] == 1  # -1 passive + -1 end-of-turn!
+
+
+def test_weekly_arena_rules_and_3v3_auto_battle():
+    catalog = load_catalog(ROOT / "data", active_phase=1)
+    assert len(WEEKLY_RULES) == 8
+
+    ok, _ = validate_team_for_rule(catalog, RULES_BY_ID["underdog_cup"], ["001", "009", "039"])
+    assert ok is True
+    ok_bad, _ = validate_team_for_rule(catalog, RULES_BY_ID["underdog_cup"], ["001", "009", "056"])
+    assert ok_bad is False
+
+    ok_fi, _ = validate_team_for_rule(catalog, RULES_BY_ID["fire_ice_fury"], ["001", "002", "006"])
+    assert ok_fi is False  # Sea banned
+
+    # Full 3v3 auto-battle finishes cleanly with valid winner
+    st = create_battle(
+        catalog,
+        RULES_BY_ID["open_masters"],
+        "TeamA",
+        [{"species_id": "056", "level": 40, "stars": 5}, {"species_id": "054", "level": 35}, {"species_id": "001", "level": 30}],
+        "TeamB",
+        [{"species_id": "055", "level": 40, "stars": 5}, {"species_id": "051", "level": 35}, {"species_id": "045", "level": 35}],
+    )
+    run_auto_battle(catalog, st, rng=random.Random(123))
+    assert st.winner_side in (1, 2)
+    assert st.turn >= 2
+
+
+@pytest.mark.asyncio
+async def test_arena_settlement_idempotent_and_elo_bounds(tmp_path: Path):
+    w_new, l_new = calc_elo_change(1000, 1000)
+    assert 1008 <= w_new <= 1040 and 960 <= l_new <= 992
+
+    db = await open_db(tmp_path / "arena.db")
+    try:
+        await ensure_player(db, 4001, "Winner", now=1_700_000_000)
+        g_before = (await get_balances(db, 4001))["gold"]
+
+        res1 = await settle_arena_match(
+            db, "m-001", "2026-W48", "open_masters", 4001, None, 1, {"turns": 5}, now=1_700_000_100
+        )
+        assert res1["already_settled"] is False
+        assert (await get_balances(db, 4001))["gold"] == g_before + 600
+
+        # Calling settle a second time MUST NOT double-reward!
+        res2 = await settle_arena_match(
+            db, "m-001", "2026-W48", "open_masters", 4001, None, 1, {"turns": 5}, now=1_700_000_105
+        )
+        assert res2["already_settled"] is True
+        assert (await get_balances(db, 4001))["gold"] == g_before + 600
+    finally:
+        await db.close()
+
+
+@pytest.mark.asyncio
+async def test_render_battle_3v3_and_wild_spawn(tmp_path: Path):
+    catalog = load_catalog(ROOT / "data", active_phase=1)
+    pool = RenderPool(max_pages=1)
+    await pool.start()
+    try:
+        renderer = CardRenderer(pool, catalog, ROOT / "assets", tmp_path / "cache")
+        wild_png = await renderer.render_wild_spawn("056", is_shiny=True, party_buff_active=True)
+        assert wild_png[:8] == b"\x89PNG\r\n\x1a\n" and len(wild_png) > 20_000
+
+        st = create_battle(
+            catalog,
+            RULES_BY_ID["open_masters"],
+            "AnhNam",
+            [{"species_id": "056", "level": 40, "stars": 5}, {"species_id": "001", "level": 30}, {"species_id": "054", "level": 35}],
+            "MinhPro",
+            [{"species_id": "001", "level": 32, "stars": 3}, {"species_id": "055", "level": 38}, {"species_id": "049", "level": 35}],
+        )
+        execute_battle_turn(catalog, st, {"type": "skill", "skill_id": "SIG_056_S4"}, {"type": "skill", "skill_id": "FL4"}, rng=random.Random(10))
+        battle_png = await renderer.render_battle_3v3(st, RULES_BY_ID["open_masters"].name_vi)
+        assert battle_png[:8] == b"\x89PNG\r\n\x1a\n" and len(battle_png) > 35_000
+    finally:
+        await pool.close()

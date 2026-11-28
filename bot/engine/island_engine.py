@@ -1,0 +1,610 @@
+from __future__ import annotations
+
+import time
+from typing import Any
+
+import aiosqlite
+
+from bot.engine.catalog import ElementCode, GameCatalog, calc_gold_per_min
+from bot.engine.economy import mutate_currency_in_tx
+
+ISLAND_UNLOCK_COSTS: dict[int, dict[str, Any]] = {
+    2: {"currency": "gold", "cost": 15_000, "theme": "volcanic", "name_vi": "Đảo Dung Nham"},
+    3: {"currency": "gold", "cost": 65_000, "theme": "frost", "name_vi": "Đảo Băng Tâm"},
+    4: {"currency": "gold", "cost": 220_000, "theme": "eclipse", "name_vi": "Đảo Quang Ám"},
+    5: {"currency": "gems", "cost": 400, "theme": "crystal_vip", "name_vi": "Đảo Pha Lê VIP"},
+}
+
+FARM_SLOT_COSTS_GOLD: dict[int, int] = {
+    2: 1_500,
+    3: 6_000,
+    4: 18_000,
+    5: 50_000,
+    6: 120_000,
+}
+
+FARM_CROPS: dict[str, dict[str, Any]] = {
+    "berry_15m": {
+        "name_vi": "Quả Mọng Hỏa (15p)",
+        "cost_gold": 150,
+        "duration_sec": 900,
+        "yield_food": 120,
+    },
+    "apple_2h": {
+        "name_vi": "Táo Rồng (2 giờ)",
+        "cost_gold": 1_200,
+        "duration_sec": 7_200,
+        "yield_food": 840,
+    },
+    "melon_8h": {
+        "name_vi": "Dưa Nguyên Tố (8 giờ)",
+        "cost_gold": 6_000,
+        "duration_sec": 28_800,
+        "yield_food": 3_600,
+    },
+    "starfruit_24h": {
+        "name_vi": "Khế Tinh Vân (24 giờ)",
+        "cost_gold": 25_000,
+        "duration_sec": 86_400,
+        "yield_food": 13_500,
+    },
+}
+
+
+def habitat_capacity(catalog: GameCatalog, element: ElementCode, level: int) -> int:
+    base = catalog.elements[element].habitat.base_capacity_gold
+    mult = {1: 1.0, 2: 2.2, 3: 4.5}.get(level, 1.0)
+    return int(round(base * mult))
+
+
+def habitat_max_dragons(catalog: GameCatalog, element: ElementCode, level: int) -> int:
+    h = catalog.elements[element].habitat
+    if level >= 3:
+        return h.max_dragons_lv3
+    if level == 2:
+        return h.max_dragons_lv2
+    return h.max_dragons_lv1
+
+
+def habitat_upgrade_cost(catalog: GameCatalog, element: ElementCode, current_level: int) -> int:
+    base = catalog.elements[element].habitat.base_cost_gold
+    if current_level == 1:
+        return int(base * 3)
+    if current_level == 2:
+        return int(base * 8)
+    raise ValueError("Chuồng đã đạt cấp tối đa (Lv.3).")
+
+
+async def get_island_snapshot(
+    db: aiosqlite.Connection,
+    catalog: GameCatalog,
+    user_id: int,
+    island_slot: int = 1,
+    now: int | None = None,
+) -> dict[str, Any]:
+    """Deterministic island snapshot with live accrued gold calculated from timestamps."""
+    ts = int(now if now is not None else time.time())
+    p_cur = await db.execute("SELECT * FROM players WHERE user_id = ?", (user_id,))
+    player = await p_cur.fetchone()
+    if player is None:
+        raise ValueError(f"Player {user_id} not found")
+
+    h_cur = await db.execute(
+        """
+        SELECT * FROM habitats
+        WHERE user_id = ? AND island_slot = ?
+        ORDER BY grid_slot ASC
+        """,
+        (user_id, island_slot),
+    )
+    hab_rows = await h_cur.fetchall()
+
+    habitats_out: list[dict[str, Any]] = []
+    total_collectable = 0
+
+    for h in hab_rows:
+        hab_id = int(h["habitat_id"])
+        el_code: ElementCode = h["element"]
+        hab_lv = int(h["level"])
+        cap = habitat_capacity(catalog, el_code, hab_lv)
+        max_d = habitat_max_dragons(catalog, el_code, hab_lv)
+
+        d_cur = await db.execute(
+            "SELECT * FROM player_dragons WHERE habitat_id = ? ORDER BY level DESC, created_at ASC",
+            (hab_id,),
+        )
+        d_rows = await d_cur.fetchall()
+
+        gpm_sum = 0
+        dragons_list = []
+        for d in d_rows:
+            sp = catalog.dragons[d["species_id"]]
+            gpm = calc_gold_per_min(sp, int(d["level"]), int(d["stars"]))
+            gpm_sum += gpm
+            dragons_list.append(
+                {
+                    "dragon_uid": d["dragon_uid"],
+                    "species_id": d["species_id"],
+                    "name_vi": sp.name_vi,
+                    "level": int(d["level"]),
+                    "stars": int(d["stars"]),
+                    "is_shiny": bool(d["is_shiny"]),
+                    "status": d["status"],
+                    "gold_per_min": gpm,
+                }
+            )
+
+        elapsed_sec = max(0, ts - int(h["last_collected_at"]))
+        stored = min(cap, int(gpm_sum * elapsed_sec / 60))
+        total_collectable += stored
+        habitats_out.append(
+            {
+                "habitat_id": hab_id,
+                "island_slot": int(h["island_slot"]),
+                "grid_slot": int(h["grid_slot"]),
+                "element": el_code,
+                "level": hab_lv,
+                "max_dragons": max_d,
+                "dragons": dragons_list,
+                "gold_per_min": gpm_sum,
+                "stored_gold": stored,
+                "capacity_gold": cap,
+            }
+        )
+
+    return {
+        "user_id": user_id,
+        "username": player["username"] or f"Player {user_id}",
+        "island_slot": island_slot,
+        "max_islands": int(player["max_islands"]),
+        "gold": int(player["gold"]),
+        "food": int(player["food"]),
+        "gems": int(player["gems"]),
+        "arena_elo": int(player["arena_elo"]),
+        "habitats": habitats_out,
+        "total_collectable": total_collectable,
+    }
+
+
+async def collect_all_gold(
+    db: aiosqlite.Connection,
+    catalog: GameCatalog,
+    user_id: int,
+    now: int | None = None,
+) -> dict[str, Any]:
+    """Collect accrued gold across ALL islands atomically and reset habitat timestamps."""
+    ts = int(now if now is not None else time.time())
+    await db.execute("BEGIN IMMEDIATE")
+    try:
+        p_cur = await db.execute("SELECT monthly_pass_until FROM players WHERE user_id = ?", (user_id,))
+        prow = await p_cur.fetchone()
+        if prow is None:
+            raise ValueError(f"Player {user_id} not found")
+        vip_mult = 1.20 if int(prow["monthly_pass_until"]) > ts else 1.0
+
+        h_cur = await db.execute("SELECT * FROM habitats WHERE user_id = ?", (user_id,))
+        hab_rows = await h_cur.fetchall()
+
+        total_gold = 0
+        habitats_collected = 0
+        for h in hab_rows:
+            hab_id = int(h["habitat_id"])
+            el_code: ElementCode = h["element"]
+            hab_lv = int(h["level"])
+            cap = habitat_capacity(catalog, el_code, hab_lv)
+
+            d_cur = await db.execute(
+                "SELECT species_id, level, stars FROM player_dragons WHERE habitat_id = ?",
+                (hab_id,),
+            )
+            d_rows = await d_cur.fetchall()
+            gpm_sum = sum(
+                calc_gold_per_min(catalog.dragons[d["species_id"]], int(d["level"]), int(d["stars"]))
+                for d in d_rows
+            )
+            elapsed_sec = max(0, ts - int(h["last_collected_at"]))
+            earned = min(cap, int(gpm_sum * elapsed_sec / 60))
+            if earned > 0:
+                total_gold += earned
+                habitats_collected += 1
+                await db.execute(
+                    "UPDATE habitats SET last_collected_at = ? WHERE habitat_id = ?",
+                    (ts, hab_id),
+                )
+
+        final_gold = int(round(total_gold * vip_mult))
+        new_balance = None
+        if final_gold > 0:
+            new_balance = await mutate_currency_in_tx(
+                db, user_id, "gold", final_gold, reason="collect_habitats", ts=ts
+            )
+        else:
+            b_cur = await db.execute("SELECT gold FROM players WHERE user_id = ?", (user_id,))
+            new_balance = int((await b_cur.fetchone())[0])
+
+        await db.execute("COMMIT")
+        return {
+            "collected_gold": final_gold,
+            "habitats_collected": habitats_collected,
+            "vip_bonus": vip_mult > 1.0,
+            "new_gold_balance": new_balance,
+        }
+    except Exception:
+        if db.in_transaction:
+            await db.execute("ROLLBACK")
+        raise
+
+
+async def build_habitat(
+    db: aiosqlite.Connection,
+    catalog: GameCatalog,
+    user_id: int,
+    island_slot: int,
+    grid_slot: int,
+    element: ElementCode,
+    now: int | None = None,
+) -> dict[str, Any]:
+    if not (1 <= grid_slot <= 6):
+        raise ValueError("Ô đất phải từ 1 đến 6.")
+    if element not in catalog.elements:
+        raise ValueError(f"Nguyên tố không hợp lệ: {element}")
+    el_spec = catalog.elements[element]
+    cost = el_spec.habitat.base_cost_gold
+    ts = int(now if now is not None else time.time())
+
+    await db.execute("BEGIN IMMEDIATE")
+    try:
+        ic = await db.execute(
+            "SELECT 1 FROM islands WHERE user_id = ? AND slot_index = ?",
+            (user_id, island_slot),
+        )
+        if await ic.fetchone() is None:
+            raise ValueError(f"Bạn chưa mở khóa Đảo #{island_slot}.")
+
+        occ = await db.execute(
+            "SELECT 1 FROM habitats WHERE user_id = ? AND island_slot = ? AND grid_slot = ?",
+            (user_id, island_slot, grid_slot),
+        )
+        if await occ.fetchone() is not None:
+            raise ValueError(f"Ô đất #{grid_slot} trên Đảo #{island_slot} đã có chuồng.")
+
+        new_gold = await mutate_currency_in_tx(
+            db, user_id, "gold", -cost, reason=f"build_habitat:{element}", ts=ts
+        )
+        cur = await db.execute(
+            """
+            INSERT INTO habitats (user_id, island_slot, grid_slot, element, level, last_collected_at, created_at)
+            VALUES (?, ?, ?, ?, 1, ?, ?)
+            """,
+            (user_id, island_slot, grid_slot, element, ts, ts),
+        )
+        hab_id = cur.lastrowid
+        await db.execute("COMMIT")
+        return {
+            "habitat_id": hab_id,
+            "element": element,
+            "island_slot": island_slot,
+            "grid_slot": grid_slot,
+            "cost_gold": cost,
+            "new_gold_balance": new_gold,
+        }
+    except Exception:
+        if db.in_transaction:
+            await db.execute("ROLLBACK")
+        raise
+
+
+async def upgrade_habitat(
+    db: aiosqlite.Connection,
+    catalog: GameCatalog,
+    user_id: int,
+    habitat_id: int,
+    now: int | None = None,
+) -> dict[str, Any]:
+    ts = int(now if now is not None else time.time())
+    await db.execute("BEGIN IMMEDIATE")
+    try:
+        cur = await db.execute(
+            "SELECT * FROM habitats WHERE habitat_id = ? AND user_id = ?",
+            (habitat_id, user_id),
+        )
+        row = await cur.fetchone()
+        if row is None:
+            raise ValueError("Không tìm thấy chuồng này.")
+        cur_lv = int(row["level"])
+        el_code: ElementCode = row["element"]
+        cost = habitat_upgrade_cost(catalog, el_code, cur_lv)
+        new_lv = cur_lv + 1
+
+        new_gold = await mutate_currency_in_tx(
+            db, user_id, "gold", -cost, reason=f"upgrade_habitat:{habitat_id}:lv{new_lv}", ts=ts
+        )
+        await db.execute(
+            "UPDATE habitats SET level = ? WHERE habitat_id = ?",
+            (new_lv, habitat_id),
+        )
+        await db.execute("COMMIT")
+        return {
+            "habitat_id": habitat_id,
+            "element": el_code,
+            "new_level": new_lv,
+            "new_capacity": habitat_capacity(catalog, el_code, new_lv),
+            "new_max_dragons": habitat_max_dragons(catalog, el_code, new_lv),
+            "cost_gold": cost,
+            "new_gold_balance": new_gold,
+        }
+    except Exception:
+        if db.in_transaction:
+            await db.execute("ROLLBACK")
+        raise
+
+
+async def unlock_next_island(
+    db: aiosqlite.Connection,
+    user_id: int,
+    now: int | None = None,
+) -> dict[str, Any]:
+    ts = int(now if now is not None else time.time())
+    await db.execute("BEGIN IMMEDIATE")
+    try:
+        cur = await db.execute("SELECT max_islands FROM players WHERE user_id = ?", (user_id,))
+        row = await cur.fetchone()
+        if row is None:
+            raise ValueError(f"Player {user_id} not found")
+        next_slot = int(row["max_islands"]) + 1
+        if next_slot not in ISLAND_UNLOCK_COSTS:
+            raise ValueError("Bạn đã mở khóa toàn bộ 5 Hòn Đảo!")
+        spec = ISLAND_UNLOCK_COSTS[next_slot]
+
+        new_bal = await mutate_currency_in_tx(
+            db,
+            user_id,
+            spec["currency"],
+            -spec["cost"],
+            reason=f"unlock_island:{next_slot}",
+            ref_id=f"unlock_island:{user_id}:{next_slot}",
+            ts=ts,
+        )
+        await db.execute(
+            "INSERT INTO islands (user_id, slot_index, theme, unlocked_at) VALUES (?, ?, ?, ?)",
+            (user_id, next_slot, spec["theme"], ts),
+        )
+        await db.execute(
+            "UPDATE players SET max_islands = ?, updated_at = ? WHERE user_id = ?",
+            (next_slot, ts, user_id),
+        )
+        await db.execute("COMMIT")
+        return {
+            "island_slot": next_slot,
+            "name_vi": spec["name_vi"],
+            "currency": spec["currency"],
+            "cost": spec["cost"],
+            "new_balance": new_bal,
+        }
+    except Exception:
+        if db.in_transaction:
+            await db.execute("ROLLBACK")
+        raise
+
+
+async def assign_dragon_to_habitat(
+    db: aiosqlite.Connection,
+    catalog: GameCatalog,
+    user_id: int,
+    dragon_uid: str,
+    habitat_id: int,
+) -> dict[str, Any]:
+    await db.execute("BEGIN IMMEDIATE")
+    try:
+        d_cur = await db.execute(
+            "SELECT * FROM player_dragons WHERE dragon_uid = ? AND user_id = ?",
+            (dragon_uid, user_id),
+        )
+        d = await d_cur.fetchone()
+        if d is None:
+            raise ValueError("Không tìm thấy con rồng này.")
+
+        h_cur = await db.execute(
+            "SELECT * FROM habitats WHERE habitat_id = ? AND user_id = ?",
+            (habitat_id, user_id),
+        )
+        h = await h_cur.fetchone()
+        if h is None:
+            raise ValueError("Không tìm thấy chuồng đích.")
+
+        species = catalog.dragons[d["species_id"]]
+        el_code: ElementCode = h["element"]
+        if el_code not in species.elements:
+            raise ValueError(
+                f"{species.name_vi} không mang hệ {catalog.elements[el_code].name_vi} để vào chuồng này."
+            )
+
+        cnt_cur = await db.execute(
+            "SELECT COUNT(*) FROM player_dragons WHERE habitat_id = ? AND dragon_uid != ?",
+            (habitat_id, dragon_uid),
+        )
+        occupied = int((await cnt_cur.fetchone())[0])
+        cap = habitat_max_dragons(catalog, el_code, int(h["level"]))
+        if occupied >= cap:
+            raise ValueError(f"Chuồng đã đầy ({occupied}/{cap}). Hãy nâng cấp chuồng hoặc xây thêm!")
+
+        await db.execute(
+            "UPDATE player_dragons SET habitat_id = ? WHERE dragon_uid = ?",
+            (habitat_id, dragon_uid),
+        )
+        await db.execute("COMMIT")
+        return {"dragon_uid": dragon_uid, "habitat_id": habitat_id, "species_name": species.name_vi}
+    except Exception:
+        if db.in_transaction:
+            await db.execute("ROLLBACK")
+        raise
+
+
+# ==================== FARMS (FOOD PRODUCTION) ====================
+
+
+async def get_farms_status(
+    db: aiosqlite.Connection,
+    user_id: int,
+    now: int | None = None,
+) -> list[dict[str, Any]]:
+    ts = int(now if now is not None else time.time())
+    cur = await db.execute("SELECT * FROM farms WHERE user_id = ? ORDER BY slot_index ASC", (user_id,))
+    rows = await cur.fetchall()
+    out = []
+    for r in rows:
+        crop = r["crop_type"]
+        claimed = bool(r["claimed"])
+        finish_at = int(r["finish_at"])
+        remaining = max(0, finish_at - ts) if (not claimed and crop) else 0
+        state = "EMPTY" if claimed or not crop else ("READY" if remaining == 0 else "GROWING")
+        out.append(
+            {
+                "farm_id": int(r["farm_id"]),
+                "slot_index": int(r["slot_index"]),
+                "crop_type": crop,
+                "crop_name": FARM_CROPS[crop]["name_vi"] if crop in FARM_CROPS else None,
+                "yield_food": FARM_CROPS[crop]["yield_food"] if crop in FARM_CROPS else 0,
+                "state": state,
+                "remaining_sec": remaining,
+                "finish_at": finish_at,
+            }
+        )
+    return out
+
+
+async def unlock_farm_slot(
+    db: aiosqlite.Connection,
+    user_id: int,
+    now: int | None = None,
+) -> dict[str, Any]:
+    ts = int(now if now is not None else time.time())
+    await db.execute("BEGIN IMMEDIATE")
+    try:
+        cur = await db.execute("SELECT COUNT(*) FROM farms WHERE user_id = ?", (user_id,))
+        next_idx = int((await cur.fetchone())[0]) + 1
+        if next_idx not in FARM_SLOT_COSTS_GOLD:
+            raise ValueError("Bạn đã mở tối đa 6 ô Trang Trại!")
+        cost = FARM_SLOT_COSTS_GOLD[next_idx]
+        new_gold = await mutate_currency_in_tx(
+            db, user_id, "gold", -cost, reason=f"unlock_farm:{next_idx}", ref_id=f"farm:{user_id}:{next_idx}", ts=ts
+        )
+        await db.execute("INSERT INTO farms (user_id, slot_index, claimed) VALUES (?, ?, 1)", (user_id, next_idx))
+        await db.execute("COMMIT")
+        return {"slot_index": next_idx, "cost_gold": cost, "new_gold_balance": new_gold}
+    except Exception:
+        if db.in_transaction:
+            await db.execute("ROLLBACK")
+        raise
+
+
+async def plant_crop(
+    db: aiosqlite.Connection,
+    user_id: int,
+    crop_type: str,
+    slot_index: int | None = None,
+    now: int | None = None,
+) -> dict[str, Any]:
+    """Plant a crop in the specified empty farm slot (or ALL empty slots if slot_index is None)."""
+    if crop_type not in FARM_CROPS:
+        raise ValueError(f"Loại hạt giống không hợp lệ: {crop_type}")
+    spec = FARM_CROPS[crop_type]
+    ts = int(now if now is not None else time.time())
+
+    await db.execute("BEGIN IMMEDIATE")
+    try:
+        if slot_index is not None:
+            cur = await db.execute(
+                "SELECT * FROM farms WHERE user_id = ? AND slot_index = ?",
+                (user_id, slot_index),
+            )
+            row = await cur.fetchone()
+            if row is None:
+                raise ValueError(f"Không tìm thấy ô trang trại #{slot_index}.")
+            if not bool(row["claimed"]):
+                raise ValueError(f"Ô trang trại #{slot_index} đang có cây trồng.")
+            targets = [row]
+        else:
+            cur = await db.execute(
+                "SELECT * FROM farms WHERE user_id = ? AND claimed = 1 ORDER BY slot_index ASC",
+                (user_id,),
+            )
+            targets = list(await cur.fetchall())
+            if not targets:
+                raise ValueError("Không còn ô trang trại trống nào.")
+
+        total_cost = spec["cost_gold"] * len(targets)
+        new_gold = await mutate_currency_in_tx(
+            db, user_id, "gold", -total_cost, reason=f"plant_crop:{crop_type}x{len(targets)}", ts=ts
+        )
+        finish_at = ts + spec["duration_sec"]
+        for row in targets:
+            await db.execute(
+                """
+                UPDATE farms SET crop_type = ?, started_at = ?, finish_at = ?, claimed = 0
+                WHERE farm_id = ?
+                """,
+                (crop_type, ts, finish_at, int(row["farm_id"])),
+            )
+        await db.execute("COMMIT")
+        return {
+            "planted_slots": [int(r["slot_index"]) for r in targets],
+            "crop_type": crop_type,
+            "crop_name": spec["name_vi"],
+            "total_cost_gold": total_cost,
+            "finish_at": finish_at,
+            "new_gold_balance": new_gold,
+        }
+    except Exception:
+        if db.in_transaction:
+            await db.execute("ROLLBACK")
+        raise
+
+
+async def harvest_ready_farms(
+    db: aiosqlite.Connection,
+    user_id: int,
+    now: int | None = None,
+) -> dict[str, Any]:
+    ts = int(now if now is not None else time.time())
+    await db.execute("BEGIN IMMEDIATE")
+    try:
+        p_cur = await db.execute("SELECT monthly_pass_until FROM players WHERE user_id = ?", (user_id,))
+        prow = await p_cur.fetchone()
+        if prow is None:
+            raise ValueError(f"Player {user_id} not found")
+        vip_mult = 1.20 if int(prow["monthly_pass_until"]) > ts else 1.0
+
+        cur = await db.execute(
+            "SELECT * FROM farms WHERE user_id = ? AND claimed = 0 AND finish_at <= ?",
+            (user_id, ts),
+        )
+        ready = list(await cur.fetchall())
+        if not ready:
+            await db.execute("COMMIT")
+            return {"harvested_slots": 0, "food_gained": 0, "vip_bonus": False}
+
+        raw_food = 0
+        for row in ready:
+            crop = row["crop_type"]
+            raw_food += FARM_CROPS[crop]["yield_food"]
+            await db.execute(
+                "UPDATE farms SET claimed = 1, crop_type = NULL, started_at = 0, finish_at = 0 WHERE farm_id = ?",
+                (int(row["farm_id"]),),
+            )
+
+        final_food = int(round(raw_food * vip_mult))
+        new_food = await mutate_currency_in_tx(
+            db, user_id, "food", final_food, reason=f"harvest_farms:{len(ready)}", ts=ts
+        )
+        await db.execute("COMMIT")
+        return {
+            "harvested_slots": len(ready),
+            "food_gained": final_food,
+            "vip_bonus": vip_mult > 1.0,
+            "new_food_balance": new_food,
+        }
+    except Exception:
+        if db.in_transaction:
+            await db.execute("ROLLBACK")
+        raise
