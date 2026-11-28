@@ -95,11 +95,19 @@ class CombatWildCog(commands.Cog):
             view=view,
         )
 
-    @app_commands.command(name="ronglac", description="Thả ngay 1 con Rồng Lạc bí ẩn trên kênh hiện tại (dùng cho test/sự kiện).")
+    @app_commands.command(name="ronglac", description="[Admin] Thả ngay 1 con Rồng Lạc sự kiện trên kênh hiện tại.")
+    @app_commands.default_permissions(administrator=True)
     async def cmd_spawn_wild(self, interaction: discord.Interaction) -> None:
+        perms = getattr(interaction.user, "guild_permissions", None)
+        if not interaction.guild or not perms or not perms.administrator:
+            await interaction.response.send_message(
+                "🚫 Chỉ **Admin** mới có quyền dùng `/ronglac`! Rồng Lạc sẽ tự xuất hiện ngẫu nhiên khi mọi người chat trong kênh.",
+                ephemeral=True,
+            )
+            return
         await interaction.response.defer(ephemeral=True)
         await self._trigger_wild_spawn(interaction.channel)
-        await interaction.followup.send("✅ Đã thả Rồng Lạc lên kênh!", ephemeral=True)
+        await interaction.followup.send("✅ Đã thả Rồng Lạc sự kiện lên kênh!", ephemeral=True)
 
     @app_commands.command(name="arena", description="Xem Luật Đấu Trường tuần này và Bảng Xếp Hạng ELO 13 người.")
     async def cmd_arena(self, interaction: discord.Interaction) -> None:

@@ -230,3 +230,29 @@ async def test_render_battle_3v3_and_wild_spawn(tmp_path: Path):
         assert battle_png[:8] == b"\x89PNG\r\n\x1a\n" and len(battle_png) > 35_000
     finally:
         await pool.close()
+
+
+def test_ronglac_command_requires_administrator_permission():
+    from bot.cogs.combat_wild import CombatWildCog
+
+    cmd = CombatWildCog.cmd_spawn_wild
+    assert cmd.default_permissions is not None
+    assert cmd.default_permissions.administrator is True
+
+
+@pytest.mark.asyncio
+async def test_wild_spawn_rarity_tier_distribution(tmp_path: Path):
+    """Rarity tier must be picked BEFORE species so C (~35%) >= R (~32%) > VR (~18%) > E (~11%) > L (~4%)."""
+    catalog = load_catalog(ROOT / "data", active_phase=1)
+    db = await open_db(tmp_path / "dist.db")
+    rng = random.Random(2026)
+    counts = {"C": 0, "R": 0, "VR": 0, "E": 0, "L": 0}
+    try:
+        for i in range(400):
+            sp = await spawn_wild_dragon(db, catalog, channel_id=1, now=1_700_000_000 + i, rng=rng)
+            counts[sp["rarity"]] += 1
+    finally:
+        await db.close()
+    assert counts["C"] > counts["VR"] > counts["E"] > counts["L"]
+    assert 100 <= counts["C"] <= 180
+    assert 90 <= counts["R"] <= 165

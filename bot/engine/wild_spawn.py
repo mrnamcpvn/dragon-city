@@ -38,15 +38,18 @@ async def spawn_wild_dragon(
     ts = int(now if now is not None else time.time())
     rand = rng or random.Random()
 
-    pool = [d for d in catalog.dragons.values() if d.rarity in WILD_RARITY_WEIGHTS]
-    weights = []
-    for d in pool:
-        w = WILD_RARITY_WEIGHTS[d.rarity]
-        if party_buff_active and d.rarity in ("VR", "E", "L"):
-            w *= 2.0
-        weights.append(w)
+    by_rarity: dict[str, list] = {}
+    for d in catalog.dragons.values():
+        if d.rarity in WILD_RARITY_WEIGHTS:
+            by_rarity.setdefault(d.rarity, []).append(d)
 
-    chosen = rand.choices(pool, weights=weights, k=1)[0]
+    available_rarities = [r for r in WILD_RARITY_WEIGHTS if by_rarity.get(r)]
+    tier_weights = [
+        WILD_RARITY_WEIGHTS[r] * (2.0 if party_buff_active and r in ("VR", "E", "L") else 1.0)
+        for r in available_rarities
+    ]
+    picked_rarity = rand.choices(available_rarities, weights=tier_weights, k=1)[0]
+    chosen = rand.choice(by_rarity[picked_rarity])
     base_shiny = float(catalog.breeding_config.get("shiny_base_chance", 1 / 64))
     is_shiny = rand.random() < (base_shiny * (2.0 if party_buff_active else 1.0))
 
