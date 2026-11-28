@@ -362,3 +362,33 @@ def test_speedup_gem_cost_scales_proportionally():
     assert calc_speedup_gem_cost(10800) == 6     # 3h -> 6 Gems (3x of 1h!)
     assert calc_speedup_gem_cost(21600) == 12    # 6h -> 12 Gems
     assert calc_speedup_gem_cost(86400) == 40    # 24h -> capped at 40 Gems
+
+
+@pytest.mark.asyncio
+async def test_farm_speedup_with_gems_and_state_delta(tmp_path: Path):
+    from bot.engine.island_engine import get_farms_status, speedup_growing_farms
+
+    db = await open_db(tmp_path / "farm_speedup.db")
+    t0 = 1_700_000_000
+    try:
+        await ensure_player(db, 2007, "FarmerSpeed", now=t0)
+        # Empty farm cannot be sped up
+        with pytest.raises(ValueError):
+            await speedup_growing_farms(db, 2007, now=t0)
+
+        # Plant 2h Apple (1,200 Gold, 840 Food) -> costs 4 Gems to speed up
+        await plant_crop(db, 2007, "apple_2h", now=t0)
+        status = await get_farms_status(db, 2007, now=t0 + 10)
+        assert status[0]["state"] == "GROWING" and status[0]["speedup_gems"] == 4
+
+        gems_before = (await get_balances(db, 2007))["gems"]
+        res = await speedup_growing_farms(db, 2007, now=t0 + 10)
+        assert res["gems_spent"] == 4
+        assert res["sped_up_slots"] == [1]
+        assert (await get_balances(db, 2007))["gems"] == gems_before - 4
+
+        # Immediately ready & harvestable
+        h = await harvest_ready_farms(db, 2007, now=t0 + 10)
+        assert h["harvested_slots"] == 1 and h["food_gained"] == 840
+    finally:
+        await db.close()

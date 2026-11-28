@@ -29,6 +29,7 @@ from bot.engine.island_engine import (
     harvest_ready_farms,
     list_compatible_habitats_for_dragon,
     plant_crop,
+    speedup_growing_farms,
     unassign_dragon_to_storage,
     unlock_farm_slot,
     unlock_next_island,
@@ -341,6 +342,7 @@ def build_farm_embed(username: str, farms: list[dict], gold: int, food: int) -> 
         description=f"🪙 Vàng: **{gold:,}** | 🍖 Trái Cây: **{food:,}** | Ô Trại: **{len(farms)}/6**",
         color=discord.Color.green(),
     )
+    total_speedup = 0
     for f in farms:
         if f["state"] == "EMPTY":
             val = "⬜ Trống — Sẵn sàng gieo hạt"
@@ -348,8 +350,12 @@ def build_farm_embed(username: str, farms: list[dict], gold: int, food: int) -> 
             val = f"✅ **{f['crop_name']}** (+{f['yield_food']:,} 🍖) — **THU HOẠCH NGAY!**"
         else:
             mins = max(1, f["remaining_sec"] // 60)
-            val = f"⏳ **{f['crop_name']}** (+{f['yield_food']:,} 🍖) — còn ~{mins} phút"
+            sg = int(f.get("speedup_gems", 1))
+            total_speedup += sg
+            val = f"⏳ **{f['crop_name']}** (+{f['yield_food']:,} 🍖) — còn ~{mins} phút (`⚡ {sg} 💎`)"
         embed.add_field(name=f"Ô Trại #{f['slot_index']}", value=val, inline=True)
+    if total_speedup > 0:
+        embed.set_footer(text=f"⚡ Bấm Tăng Tốc (Gems) để làm chín ngay tất cả ô đang trồng ({total_speedup} Gems — 1 Gem/30p mỗi ô).")
     return embed
 
 
@@ -399,6 +405,21 @@ class FarmView(OwnerGuardView):
         try:
             res = await unlock_farm_slot(self.bot.db, self.owner_id)
             await self._refresh(interaction, note=f"🎉 Mở thành công **Ô Trại #{res['slot_index']}** (-{res['cost_gold']:,} 🪙)!")
+        except (ValueError, InsufficientFundsError) as exc:
+            await interaction.followup.send(f"⚠️ {exc}", ephemeral=True)
+
+    @discord.ui.button(label="Tăng Tốc (Gems)", emoji="⚡", style=discord.ButtonStyle.danger, row=0)
+    async def btn_speedup_farms(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        await interaction.response.defer()
+        try:
+            res = await speedup_growing_farms(self.bot.db, self.owner_id)
+            await self._refresh(
+                interaction,
+                note=(
+                    f"⚡ Đã tăng tốc làm chín ngay **{len(res['sped_up_slots'])} ô trại** "
+                    f"(-{res['gems_spent']} 💎 | Còn: {res['new_gems_balance']:,} 💎)! Bấm **🌾 Thu Hoạch** ngay."
+                ),
+            )
         except (ValueError, InsufficientFundsError) as exc:
             await interaction.followup.send(f"⚠️ {exc}", ephemeral=True)
 

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import time
 from typing import Any
 
@@ -607,6 +608,13 @@ async def auto_place_storage_dragons(
 # ==================== FARMS (FOOD PRODUCTION) ====================
 
 
+def calc_farm_speedup_gem_cost(remaining_seconds: int) -> int:
+    """Proportional Gem speed-up cost for a farm slot: 1 Gem per 30 minutes (min 1, cap 40)."""
+    if remaining_seconds <= 0:
+        return 0
+    return max(1, min(40, math.ceil(remaining_seconds / 1800)))
+
+
 async def get_farms_status(
     db: aiosqlite.Connection,
     user_id: int,
@@ -631,10 +639,49 @@ async def get_farms_status(
                 "yield_food": FARM_CROPS[crop]["yield_food"] if crop in FARM_CROPS else 0,
                 "state": state,
                 "remaining_sec": remaining,
+                "speedup_gems": calc_farm_speedup_gem_cost(remaining) if state == "GROWING" else 0,
                 "finish_at": finish_at,
             }
         )
     return out
+
+
+async def speedup_growing_farms(
+    db: aiosqlite.Connection,
+    user_id: int,
+    now: int | None = None,
+) -> dict[str, Any]:
+    """Instantly finish all currently growing farm slots using Gems (1 Gem / 30m per slot)."""
+    ts = int(now if now is not None else time.time())
+    await db.execute("BEGIN IMMEDIATE")
+    try:
+        cur = await db.execute(
+            "SELECT farm_id, slot_index, finish_at FROM farms WHERE user_id = ? AND claimed = 0 AND finish_at > ? ORDER BY slot_index ASC",
+            (user_id, ts),
+        )
+        growing = list(await cur.fetchall())
+        if not growing:
+            raise ValueError("Không có ô trang trại nào đang trồng cần tăng tốc!")
+
+        total_gems = sum(calc_farm_speedup_gem_cost(int(r["finish_at"]) - ts) for r in growing)
+        new_gems = await mutate_currency_in_tx(
+            db, user_id, "gems", -total_gems, reason=f"speedup_farms:{len(growing)}", ts=ts
+        )
+        for r in growing:
+            await db.execute(
+                "UPDATE farms SET finish_at = ? WHERE farm_id = ?",
+                (ts, int(r["farm_id"])),
+            )
+        await db.execute("COMMIT")
+        return {
+            "sped_up_slots": [int(r["slot_index"]) for r in growing],
+            "gems_spent": total_gems,
+            "new_gems_balance": new_gems,
+        }
+    except Exception:
+        if db.in_transaction:
+            await db.execute("ROLLBACK")
+        raise
 
 
 async def unlock_farm_slot(
