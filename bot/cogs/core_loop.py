@@ -44,8 +44,14 @@ class CoreLoopCog(commands.Cog):
             habitats=snap["habitats"],
         )
         view = IslandView(self.bot, interaction.user.id, island_slot=snap["island_slot"])
+        st_cur = await self.bot.db.execute(
+            "SELECT COUNT(*) FROM player_dragons WHERE user_id = ? AND habitat_id IS NULL",
+            (interaction.user.id,),
+        )
+        in_storage = int((await st_cur.fetchone())[0])
+        storage_note = f" • 📦 Kho: **{in_storage} rồng** (bấm *Xếp Rồng Từ Kho*)" if in_storage > 0 else ""
         await interaction.followup.send(
-            content=f"🏝️ Đảo #{snap['island_slot']}/{snap['max_islands']} • Chờ thu: **{snap['total_collectable']:,} 🪙**",
+            content=f"🏝️ Đảo #{snap['island_slot']}/{snap['max_islands']} • Chờ thu: **{snap['total_collectable']:,} 🪙**{storage_note}",
             file=discord.File(io.BytesIO(png), filename="island.png"),
             view=view,
         )
@@ -73,11 +79,13 @@ class CoreLoopCog(commands.Cog):
             d["species_id"], level=d["level"], stars=d["stars"], is_shiny=d["is_shiny"], nickname=d["nickname"]
         )
         roster_line = " • ".join(
-            f"`#{i+1}` {x['name_vi']} (Lv.{x['level']})" for i, x in enumerate(dragons[:6])
+            f"`#{i+1}` {'📦' if x['habitat_id'] is None else '🏝️'}{x['name_vi']} (Lv.{x['level']})"
+            for i, x in enumerate(dragons[:8])
         )
+        loc_tag = "📦 Trong Kho" if d["habitat_id"] is None else "🏝️ Trên Đảo"
         view = DragonDetailView(self.bot, interaction.user.id, interaction.user.display_name, d["dragon_uid"])
         await interaction.followup.send(
-            content=f"🐉 Đang xem **#{idx+1}/{len(dragons)}**: **{d['name_vi']}** (Cần **{d['next_level_food']:,} 🍖** lên cấp tiếp)\n{roster_line}",
+            content=f"🐉 Đang xem **#{idx+1}/{len(dragons)}**: **{d['name_vi']}** ({loc_tag} • Cần **{d['next_level_food']:,} 🍖** lên cấp tiếp)\n{roster_line}",
             file=discord.File(io.BytesIO(png), filename="dragon_card.png"),
             view=view,
         )

@@ -433,7 +433,171 @@ async def assign_dragon_to_habitat(
             (habitat_id, dragon_uid),
         )
         await db.execute("COMMIT")
-        return {"dragon_uid": dragon_uid, "habitat_id": habitat_id, "species_name": species.name_vi}
+        return {
+            "dragon_uid": dragon_uid,
+            "habitat_id": habitat_id,
+            "island_slot": int(h["island_slot"]),
+            "grid_slot": int(h["grid_slot"]),
+            "element": el_code,
+            "species_name": species.name_vi,
+        }
+    except Exception:
+        if db.in_transaction:
+            await db.execute("ROLLBACK")
+        raise
+
+
+async def unassign_dragon_to_storage(
+    db: aiosqlite.Connection,
+    user_id: int,
+    dragon_uid: str,
+) -> dict[str, Any]:
+    """Move a dragon from its habitat back into Storage (habitat_id = NULL)."""
+    await db.execute("BEGIN IMMEDIATE")
+    try:
+        cur = await db.execute(
+            "SELECT species_id, habitat_id FROM player_dragons WHERE dragon_uid = ? AND user_id = ?",
+            (dragon_uid, user_id),
+        )
+        row = await cur.fetchone()
+        if row is None:
+            raise ValueError("Không tìm thấy con rồng này.")
+        await db.execute(
+            "UPDATE player_dragons SET habitat_id = NULL WHERE dragon_uid = ?",
+            (dragon_uid,),
+        )
+        await db.execute("COMMIT")
+        return {"dragon_uid": dragon_uid, "species_id": row["species_id"], "was_in_habitat": row["habitat_id"]}
+    except Exception:
+        if db.in_transaction:
+            await db.execute("ROLLBACK")
+        raise
+
+
+async def list_compatible_habitats_for_dragon(
+    db: aiosqlite.Connection,
+    catalog: GameCatalog,
+    user_id: int,
+    dragon_uid: str,
+) -> list[dict[str, Any]]:
+    """List all habitats owned by user that match the dragon's elements and have open space."""
+    d_cur = await db.execute(
+        "SELECT species_id, habitat_id FROM player_dragons WHERE dragon_uid = ? AND user_id = ?",
+        (dragon_uid, user_id),
+    )
+    d = await d_cur.fetchone()
+    if d is None:
+        return []
+    sp = catalog.dragons[d["species_id"]]
+    current_hab = d["habitat_id"]
+
+    h_cur = await db.execute(
+        "SELECT * FROM habitats WHERE user_id = ? ORDER BY island_slot ASC, grid_slot ASC",
+        (user_id,),
+    )
+    habs = await h_cur.fetchall()
+    out: list[dict[str, Any]] = []
+    for h in habs:
+        el_code: ElementCode = h["element"]
+        if el_code not in sp.elements:
+            continue
+        hid = int(h["habitat_id"])
+        if current_hab is not None and int(current_hab) == hid:
+            continue
+        cnt_cur = await db.execute(
+            "SELECT COUNT(*) FROM player_dragons WHERE habitat_id = ? AND dragon_uid != ?",
+            (hid, dragon_uid),
+        )
+        occupied = int((await cnt_cur.fetchone())[0])
+        cap = habitat_max_dragons(catalog, el_code, int(h["level"]))
+        if occupied >= cap:
+            continue
+        el = catalog.elements[el_code]
+        out.append(
+            {
+                "habitat_id": hid,
+                "island_slot": int(h["island_slot"]),
+                "grid_slot": int(h["grid_slot"]),
+                "element": el_code,
+                "element_name": el.name_vi,
+                "emoji": el.emoji,
+                "level": int(h["level"]),
+                "occupied": occupied,
+                "capacity": cap,
+            }
+        )
+    return out
+
+
+async def auto_place_storage_dragons(
+    db: aiosqlite.Connection,
+    catalog: GameCatalog,
+    user_id: int,
+) -> dict[str, Any]:
+    """Automatically place as many Storage dragons (habitat_id IS NULL) as possible into compatible free habitats."""
+    await db.execute("BEGIN IMMEDIATE")
+    try:
+        d_cur = await db.execute(
+            """
+            SELECT dragon_uid, species_id, level, stars FROM player_dragons
+            WHERE user_id = ? AND habitat_id IS NULL
+            ORDER BY level DESC, stars DESC, created_at ASC
+            """,
+            (user_id,),
+        )
+        storage_dragons = list(await d_cur.fetchall())
+
+        h_cur = await db.execute(
+            "SELECT habitat_id, island_slot, grid_slot, element, level FROM habitats WHERE user_id = ? ORDER BY island_slot ASC, grid_slot ASC",
+            (user_id,),
+        )
+        habs = [dict(r) for r in await h_cur.fetchall()]
+        for h in habs:
+            cnt_cur = await db.execute(
+                "SELECT COUNT(*) FROM player_dragons WHERE habitat_id = ?",
+                (int(h["habitat_id"]),),
+            )
+            h["occupied"] = int((await cnt_cur.fetchone())[0])
+            h["capacity"] = habitat_max_dragons(catalog, h["element"], int(h["level"]))
+
+        placed: list[dict[str, Any]] = []
+        unplaced: list[dict[str, Any]] = []
+        for d in storage_dragons:
+            sp = catalog.dragons[d["species_id"]]
+            target_h = None
+            for h in habs:
+                if h["element"] in sp.elements and h["occupied"] < h["capacity"]:
+                    target_h = h
+                    break
+            if target_h is not None:
+                await db.execute(
+                    "UPDATE player_dragons SET habitat_id = ? WHERE dragon_uid = ?",
+                    (int(target_h["habitat_id"]), d["dragon_uid"]),
+                )
+                target_h["occupied"] += 1
+                el = catalog.elements[target_h["element"]]
+                placed.append(
+                    {
+                        "dragon_uid": d["dragon_uid"],
+                        "species_name": sp.name_vi,
+                        "island_slot": int(target_h["island_slot"]),
+                        "grid_slot": int(target_h["grid_slot"]),
+                        "element_name": el.name_vi,
+                        "emoji": el.emoji,
+                    }
+                )
+            else:
+                req_els = ", ".join(f"{catalog.elements[e].emoji} {catalog.elements[e].name_vi}" for e in sp.elements)
+                unplaced.append(
+                    {
+                        "dragon_uid": d["dragon_uid"],
+                        "species_name": sp.name_vi,
+                        "needed_elements": req_els,
+                    }
+                )
+
+        await db.execute("COMMIT")
+        return {"placed": placed, "unplaced": unplaced}
     except Exception:
         if db.in_transaction:
             await db.execute("ROLLBACK")

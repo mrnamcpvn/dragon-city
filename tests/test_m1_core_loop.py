@@ -307,3 +307,47 @@ async def test_render_breeding_and_evolution_splash(tmp_path: Path):
         assert evo_png[:8] == b"\x89PNG\r\n\x1a\n" and len(evo_png) > 30_000
     finally:
         await pool.close()
+
+
+@pytest.mark.asyncio
+async def test_storage_dragon_placement_and_auto_place(tmp_path: Path):
+    """Verify moving dragons between Storage and Habitats + auto_place_storage_dragons."""
+    from bot.engine.island_engine import (
+        assign_dragon_to_habitat,
+        auto_place_storage_dragons,
+        list_compatible_habitats_for_dragon,
+        unassign_dragon_to_storage,
+    )
+
+    catalog = load_catalog(ROOT / "data", active_phase=1)
+    db = await open_db(tmp_path / "storage.db")
+    t0 = 1_700_000_000
+    try:
+        await ensure_player(db, 2006, "Organizer", now=t0)
+        # Insert 2 storage dragons: #001 (FL - fits starter FL habitat Lv.1 which has capacity 2!) and #006 (IC - no Ice habitat yet)
+        await db.execute(
+            """
+            INSERT INTO player_dragons (dragon_uid, user_id, species_id, level, stars, is_shiny, habitat_id, status, created_at)
+            VALUES ('st_fl', 2006, '001', 10, 0, 0, NULL, 'IDLE', ?),
+                   ('st_ic', 2006, '006', 5, 0, 0, NULL, 'IDLE', ?)
+            """,
+            (t0, t0),
+        )
+        await db.commit()
+
+        habs_fl = await list_compatible_habitats_for_dragon(db, catalog, 2006, "st_fl")
+        assert len(habs_fl) == 1 and habs_fl[0]["element"] == "FL"
+        habs_ic = await list_compatible_habitats_for_dragon(db, catalog, 2006, "st_ic")
+        assert habs_ic == []
+
+        res = await auto_place_storage_dragons(db, catalog, 2006)
+        assert len(res["placed"]) == 1 and res["placed"][0]["dragon_uid"] == "st_fl"
+        assert len(res["unplaced"]) == 1 and res["unplaced"][0]["dragon_uid"] == "st_ic"
+
+        # Move st_fl back to storage, then manually assign back
+        un = await unassign_dragon_to_storage(db, 2006, "st_fl")
+        assert un["was_in_habitat"] is not None
+        asgn = await assign_dragon_to_habitat(db, catalog, 2006, "st_fl", habs_fl[0]["habitat_id"])
+        assert asgn["habitat_id"] == habs_fl[0]["habitat_id"]
+    finally:
+        await db.close()

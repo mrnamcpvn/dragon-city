@@ -20,12 +20,16 @@ from bot.engine.dragon_engine import (
 from bot.engine.economy import InsufficientFundsError
 from bot.engine.island_engine import (
     FARM_CROPS,
+    assign_dragon_to_habitat,
+    auto_place_storage_dragons,
     build_habitat,
     collect_all_gold,
     get_farms_status,
     get_island_snapshot,
     harvest_ready_farms,
+    list_compatible_habitats_for_dragon,
     plant_crop,
+    unassign_dragon_to_storage,
     unlock_farm_slot,
     unlock_next_island,
     upgrade_habitat,
@@ -88,6 +92,133 @@ class BuildHabitatSelect(discord.ui.Select):
             )
         except (ValueError, InsufficientFundsError) as exc:
             await interaction.followup.send(f"⚠️ {exc}", ephemeral=True)
+
+
+class DragonHabitatMoveSelect(discord.ui.Select):
+    """Select target compatible habitat (or Storage) for a single dragon."""
+
+    def __init__(
+        self,
+        bot: "DragonRealmBot",
+        owner_id: int,
+        dragon_uid: str,
+        dragon_name: str,
+        habitats: list[dict],
+        currently_on_island: bool,
+    ) -> None:
+        self.bot = bot
+        self.owner_id = owner_id
+        self.dragon_uid = dragon_uid
+        self.dragon_name = dragon_name
+        options: list[discord.SelectOption] = []
+        for h in habitats[:24]:
+            options.append(
+                discord.SelectOption(
+                    label=f"Đảo #{h['island_slot']} Ô #{h['grid_slot']} • Chuồng {h['element_name']} Lv.{h['level']}",
+                    value=f"hab:{h['habitat_id']}",
+                    emoji=h["emoji"],
+                    description=f"Đang chứa {h['occupied']}/{h['capacity']} rồng",
+                )
+            )
+        if currently_on_island:
+            options.append(
+                discord.SelectOption(
+                    label="Cất vào Kho Rồng (nhường chỗ trên Đảo)",
+                    value="storage",
+                    emoji="📦",
+                    description="Rồng vẫn giữ nguyên cấp/sao và vẫn đi đánh Arena bình thường",
+                )
+            )
+        super().__init__(placeholder=f"Chọn chuồng cho {dragon_name}...", options=options[:25])
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        await interaction.response.defer(ephemeral=True)
+        val = self.values[0]
+        try:
+            if val == "storage":
+                await unassign_dragon_to_storage(self.bot.db, self.owner_id, self.dragon_uid)
+                await interaction.followup.send(
+                    f"📦 Đã cất **{self.dragon_name}** vào **Kho Rồng**. Bấm **Làm Mới** trên `/dao` để cập nhật!",
+                    ephemeral=True,
+                )
+            else:
+                hab_id = int(val.split(":", 1)[1])
+                res = await assign_dragon_to_habitat(self.bot.db, self.bot.catalog, self.owner_id, self.dragon_uid, hab_id)
+                el = self.bot.catalog.elements[res["element"]]
+                await interaction.followup.send(
+                    f"✅ Đã đưa **{res['species_name']}** vào **Đảo #{res['island_slot']} Ô #{res['grid_slot']} "
+                    f"(Chuồng {el.emoji} {el.name_vi})**! Bấm **Làm Mới** trên `/dao` để xem ngay.",
+                    ephemeral=True,
+                )
+        except ValueError as exc:
+            await interaction.followup.send(f"⚠️ {exc}", ephemeral=True)
+
+
+class StorageDragonPickSelect(discord.ui.Select):
+    def __init__(self, bot: "DragonRealmBot", owner_id: int, storage_dragons: list[dict]) -> None:
+        self.bot = bot
+        self.owner_id = owner_id
+        self._by_uid = {d["dragon_uid"]: d for d in storage_dragons}
+        options = []
+        for d in storage_dragons[:25]:
+            els = "/".join(bot.catalog.elements[e].name_vi for e in d["elements"])
+            options.append(
+                discord.SelectOption(
+                    label=f"{d['name_vi']} (Lv.{d['level']} • {d['rarity']})",
+                    value=d["dragon_uid"],
+                    emoji="🐉",
+                    description=f"Hệ: {els}",
+                )
+            )
+        super().__init__(placeholder="Hoặc chọn 1 con rồng trong Kho để xếp thủ công...", options=options)
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        uid = self.values[0]
+        d = self._by_uid[uid]
+        habs = await list_compatible_habitats_for_dragon(self.bot.db, self.bot.catalog, self.owner_id, uid)
+        if not habs:
+            els = ", ".join(
+                f"{self.bot.catalog.elements[e].emoji} **{self.bot.catalog.elements[e].name_vi}**" for e in d["elements"]
+            )
+            await interaction.response.send_message(
+                f"⚠️ Chưa có chuồng trống phù hợp cho **{d['name_vi']}**!\n"
+                f"👉 Hãy bấm **🏗️ Xây Chuồng** ({els}) hoặc **⬆️ Nâng Chuồng** hiện có để thêm sức chứa.",
+                ephemeral=True,
+            )
+            return
+        v = discord.ui.View(timeout=60)
+        v.add_item(DragonHabitatMoveSelect(self.bot, self.owner_id, uid, d["name_vi"], habs, currently_on_island=False))
+        await interaction.response.send_message(
+            f"Chọn chuồng để thả **{d['name_vi']}** vào Đảo:",
+            view=v,
+            ephemeral=True,
+        )
+
+
+class StoragePlaceView(OwnerGuardView):
+    def __init__(self, bot: "DragonRealmBot", owner_id: int, storage_dragons: list[dict]) -> None:
+        super().__init__(bot, owner_id, timeout=90.0)
+        self.add_item(StorageDragonPickSelect(bot, owner_id, storage_dragons))
+
+    @discord.ui.button(label="Tự Động Xếp Tất Cả", emoji="✨", style=discord.ButtonStyle.success, row=1)
+    async def btn_auto_place(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        await interaction.response.defer(ephemeral=True)
+        res = await auto_place_storage_dragons(self.bot.db, self.bot.catalog, self.owner_id)
+        lines: list[str] = []
+        if res["placed"]:
+            lines.append(f"✅ **Đã đưa {len(res['placed'])} con rồng từ Kho lên Đảo:**")
+            for p in res["placed"][:10]:
+                lines.append(f"• **{p['species_name']}** → Đảo #{p['island_slot']} Ô #{p['grid_slot']} ({p['emoji']} {p['element_name']})")
+        else:
+            lines.append("⚠️ Chưa có con nào xếp được vào chuồng hiện có.")
+        if res["unplaced"]:
+            lines.append(f"\n📦 **Còn {len(res['unplaced'])} con trong Kho (thiếu chuồng trống hợp hệ):**")
+            for u in res["unplaced"][:10]:
+                lines.append(f"• **{u['species_name']}** — cần Chuồng {u['needed_elements']}")
+            lines.append("👉 Hãy bấm **🏗️ Xây Chuồng** hoặc **⬆️ Nâng Chuồng** trên `/dao` rồi xếp tiếp!")
+        else:
+            lines.append("\n🎉 Kho Rồng đã gọn sạch! Bấm **🔄 Làm Mới** trên `/dao` để xem Đảo.")
+        await interaction.followup.send("\n".join(lines), ephemeral=True)
 
 
 class IslandView(OwnerGuardView):
@@ -168,10 +299,33 @@ class IslandView(OwnerGuardView):
         except (ValueError, InsufficientFundsError) as exc:
             await interaction.followup.send(f"⚠️ {exc}", ephemeral=True)
 
-    @discord.ui.button(label="Làm Mới", emoji="🔄", style=discord.ButtonStyle.secondary)
+    @discord.ui.button(label="Làm Mới", emoji="🔄", style=discord.ButtonStyle.secondary, row=0)
     async def btn_refresh(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         await interaction.response.defer()
         await self._refresh_island(interaction)
+
+    @discord.ui.button(label="Xếp Rồng Từ Kho", emoji="📥", style=discord.ButtonStyle.success, row=1)
+    async def btn_place_storage(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        all_dragons = await list_player_dragons(self.bot.db, self.bot.catalog, self.owner_id)
+        storage = [d for d in all_dragons if d["habitat_id"] is None]
+        if not storage:
+            await interaction.response.send_message(
+                "📦 **Kho Rồng đang trống!** Tất cả rồng của bạn đã được xếp trên Đảo rồi.",
+                ephemeral=True,
+            )
+            return
+        preview = "\n".join(
+            f"• **{d['name_vi']}** (Lv.{d['level']} • {d['rarity']}) — hệ "
+            + "/".join(f"{self.bot.catalog.elements[e].emoji}{self.bot.catalog.elements[e].name_vi}" for e in d["elements"])
+            for d in storage[:10]
+        )
+        view = StoragePlaceView(self.bot, self.owner_id, storage)
+        await interaction.response.send_message(
+            f"📦 **Kho Rồng hiện có {len(storage)} con đang chờ lên Đảo:**\n{preview}\n\n"
+            "Bấm **✨ Tự Động Xếp Tất Cả** hoặc chọn từng con bên dưới:",
+            view=view,
+            ephemeral=True,
+        )
 
 
 def build_farm_embed(username: str, farms: list[dict], gold: int, food: int) -> discord.Embed:
@@ -294,6 +448,34 @@ class DragonDetailView(OwnerGuardView):
     @discord.ui.button(label="Cho Ăn +5 Cấp", emoji="🍗", style=discord.ButtonStyle.primary)
     async def btn_feed5(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         await self._do_feed(interaction, 5)
+
+    @discord.ui.button(label="Xếp Chuồng / Kho", emoji="🏝️", style=discord.ButtonStyle.secondary)
+    async def btn_move_habitat(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        all_dragons = await list_player_dragons(self.bot.db, self.bot.catalog, self.owner_id)
+        d = next((x for x in all_dragons if x["dragon_uid"] == self.dragon_uid), None)
+        if d is None:
+            await interaction.response.send_message("⚠️ Không tìm thấy con rồng này.", ephemeral=True)
+            return
+        habs = await list_compatible_habitats_for_dragon(self.bot.db, self.bot.catalog, self.owner_id, self.dragon_uid)
+        on_island = d["habitat_id"] is not None
+        if not habs and not on_island:
+            els = ", ".join(
+                f"{self.bot.catalog.elements[e].emoji} **{self.bot.catalog.elements[e].name_vi}**" for e in d["elements"]
+            )
+            await interaction.response.send_message(
+                f"⚠️ **{d['name_vi']}** đang ở trong **📦 Kho**, nhưng bạn chưa có chuồng trống hợp hệ ({els}).\n"
+                "👉 Hãy dùng `/dao` → bấm **🏗️ Xây Chuồng** hoặc **⬆️ Nâng Chuồng** rồi thả vào nhé!",
+                ephemeral=True,
+            )
+            return
+        v = discord.ui.View(timeout=60)
+        v.add_item(DragonHabitatMoveSelect(self.bot, self.owner_id, self.dragon_uid, d["name_vi"], habs, on_island))
+        loc = "🏝️ Đang ở trên Đảo" if on_island else "📦 Đang ở trong Kho"
+        await interaction.response.send_message(
+            f"**{d['name_vi']}** ({loc}) — chọn chuồng đích hoặc cất vào Kho:",
+            view=v,
+            ephemeral=True,
+        )
 
 
 class BreedingView(OwnerGuardView):
