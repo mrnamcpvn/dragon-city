@@ -34,6 +34,7 @@ from bot.engine.island_engine import (
     unlock_next_island,
     upgrade_habitat,
 )
+from bot.engine.race_engine import format_race_credit_note, record_race_action
 
 if TYPE_CHECKING:
     from bot.main import DragonRealmBot
@@ -245,8 +246,14 @@ class IslandView(OwnerGuardView):
     async def btn_collect(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         await interaction.response.defer()
         res = await collect_all_gold(self.bot.db, self.bot.catalog, self.owner_id)
+        race_note = ""
+        if res["collected_gold"] > 0:
+            r_res = await record_race_action(
+                self.bot.db, self.owner_id, "collect_gold", amount=max(1, int(res["habitats_collected"]))
+            )
+            race_note = format_race_credit_note(r_res)
         msg = (
-            f"💰 Đã thu hoạch **{res['collected_gold']:,} 🪙** từ {res['habitats_collected']} chuồng!"
+            f"💰 Đã thu hoạch **{res['collected_gold']:,} 🪙** từ {res['habitats_collected']} chuồng!{race_note}"
             if res["collected_gold"] > 0
             else "⏳ Chưa có vàng mới để thu hoạch, hãy chờ vài phút nhé!"
         )
@@ -373,8 +380,14 @@ class FarmView(OwnerGuardView):
     async def btn_harvest(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         await interaction.response.defer()
         res = await harvest_ready_farms(self.bot.db, self.owner_id)
+        race_note = ""
+        if res["harvested_slots"] > 0:
+            r_res = await record_race_action(
+                self.bot.db, self.owner_id, "harvest_food", amount=int(res["harvested_slots"])
+            )
+            race_note = format_race_credit_note(r_res)
         msg = (
-            f"🍖 Đã thu hoạch **{res['food_gained']:,} Trái Cây** từ {res['harvested_slots']} ô!"
+            f"🍖 Đã thu hoạch **{res['food_gained']:,} Trái Cây** từ {res['harvested_slots']} ô!{race_note}"
             if res["harvested_slots"] > 0
             else "⏳ Chưa có ô nào chín để thu hoạch!"
         )
@@ -416,12 +429,14 @@ class DragonDetailView(OwnerGuardView):
         await interaction.response.defer()
         try:
             res = await feed_dragon(self.bot.db, self.bot.catalog, self.owner_id, self.dragon_uid, levels=levels)
+            r_res = await record_race_action(self.bot.db, self.owner_id, "feed_dragon", amount=max(1, levels))
+            race_note = format_race_credit_note(r_res)
             card_png = await self.bot.renderer.render_dragon_card(
                 res["species_id"], level=res["new_level"], stars=res["stars"], is_shiny=res["is_shiny"]
             )
             msg = (
                 f"🍖 **{res['name_vi']}** đã lên **Lv.{res['new_level']}** "
-                f"(-{res['food_spent']:,} 🍖 | Còn: {res['new_food_balance']:,} 🍖)"
+                f"(-{res['food_spent']:,} 🍖 | Còn: {res['new_food_balance']:,} 🍖){race_note}"
             )
             await interaction.edit_original_response(content=msg, attachments=[_png_file(card_png, "dragon.png")], view=self)
 
@@ -519,10 +534,12 @@ class BreedingView(OwnerGuardView):
             return
         try:
             res = await hatch_egg(self.bot.db, self.bot.catalog, self.owner_id, ready[0]["slot_id"])
+            r_res = await record_race_action(self.bot.db, self.owner_id, "breed_or_hatch", amount=1)
+            race_note = format_race_credit_note(r_res)
             card = await self.bot.renderer.render_dragon_card(res["species_id"], level=1, stars=0, is_shiny=res["is_shiny"])
             shiny_txt = " ✨ **SHINY ĐỘT BIẾN!**" if res["is_shiny"] else ""
             loc_txt = "(đã vào Kho Rồng vì chưa có chuồng trống phù hợp)" if res["placed_in_storage"] else "(đã tự động đưa vào Chuồng)"
-            await self._refresh(interaction, note=f"🐣 Chúc mừng nở ra **{res['name_vi']}** ({res['rarity']}){shiny_txt} {loc_txt}!")
+            await self._refresh(interaction, note=f"🐣 Chúc mừng nở ra **{res['name_vi']}** ({res['rarity']}){shiny_txt} {loc_txt}!{race_note}")
             await interaction.followup.send(
                 content=f"🎉 **{self.username}** vừa ấp nở **{res['name_vi']}** ({res['rarity']}){shiny_txt}!",
                 file=_png_file(card, "hatched.png"),

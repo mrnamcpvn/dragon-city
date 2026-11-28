@@ -22,6 +22,7 @@ from bot.engine.empower_engine import (
     summon_dragon_from_orbs,
 )
 from bot.engine.race_engine import (
+    enroll_all_players_in_race,
     get_active_race,
     get_race_leaderboard,
     skip_race_node_with_gems,
@@ -192,6 +193,7 @@ class SocialEventsCog(commands.Cog):
                 await interaction.followup.send(f"⚠️ {exc}", ephemeral=True)
                 return
 
+        await enroll_all_players_in_race(self.bot.db, int(race["race_id"]))
         lb = await get_race_leaderboard(self.bot.db, int(race["race_id"]))
         rem = max(0, int(race["ends_at"]) - int(time.time()))
         png = await self.bot.renderer.render_heroic_race(
@@ -200,8 +202,18 @@ class SocialEventsCog(commands.Cog):
             remaining_sec=rem,
             leaderboard=lb,
         )
+        me = next((r for r in lb if int(r["user_id"]) == interaction.user.id), None)
+        my_task = ""
+        if me is not None:
+            if me["finished_at"] is not None:
+                my_task = "\n🏁 Bạn đã hoàn thành đường đua **Vòng 5**!"
+            else:
+                my_task = (
+                    f"\n🎯 Nhiệm vụ của bạn (**Vòng {me['lap']} • C{me['node']}**): "
+                    f"**{me['task_label']}** (`{me['progress_count']}/{me['target_count']}`) • Nhảy nhanh: `{me['skip_gems']} 💎`"
+                )
         await interaction.followup.send(
-            content=f"{note}🏆 **Heroic Race Mùa #{race['season_no']}** — Cả team tăng tốc về đích Vòng 5!",
+            content=f"{note}🏆 **Heroic Race Mùa #{race['season_no']}** — Cả team tăng tốc về đích Vòng 5!{my_task}",
             file=discord.File(io.BytesIO(png), filename="heroic_race.png"),
         )
 

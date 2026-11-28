@@ -48,7 +48,7 @@
   .lap-mark {
     position: absolute; top: 0; bottom: 0; width: 2px; background: rgba(255,255,255,0.18);
   }
-  .lap-mark.qual { background: #4ade80; box-shadow: 0 0 10px #4ade80; }
+  .lap-mark.qual { width: 0; border-left: 2px dashed rgba(74, 222, 128, 0.7); }
   .racer-dot {
     position: absolute; top: 50%; transform: translate(-50%, -50%);
     width: 30px; height: 30px; border-radius: 50%;
@@ -101,16 +101,16 @@
   <div class="track-wrap">
     <div class="track-card">
       <div class="laps-hdr">
-        <span>VÒNG 1 (BẮT ĐẦU)</span>
+        <span>VÒNG 1 (XUẤT PHÁT)</span>
         <span>VÒNG 2</span>
-        <span style="color:#4ade80;">✓ VÒNG 3 (ĐẠT CHUẨN THƯỞNG)</span>
+        <span style="color:#86efac;">🎯 MỐC THƯỞNG (VÒNG 3)</span>
         <span>VÒNG 4</span>
         <span style="color:#fde047;">🏁 VÒNG 5 (ĐÍCH)</span>
       </div>
       <div class="track-rail">
         <div class="lap-mark" style="left:20%"></div>
-        <div class="lap-mark" style="left:40%"></div>
-        <div class="lap-mark qual" style="left:60%"></div>
+        <div class="lap-mark qual" style="left:40%"></div>
+        <div class="lap-mark" style="left:60%"></div>
         <div class="lap-mark" style="left:80%"></div>
         {% for r in racers %}
           <div class="racer-dot {% if r.rank == 1 %}top1{% endif %}" style="left:{{ r.track_pct }}%; background:{{ r.badge_color }};">

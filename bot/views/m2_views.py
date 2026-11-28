@@ -13,6 +13,7 @@ from bot.engine.battle_engine import (
     settle_arena_match,
 )
 from bot.engine.economy import ensure_player
+from bot.engine.race_engine import format_race_credit_note, record_race_action
 from bot.engine.wild_spawn import attempt_catch_wild
 
 if TYPE_CHECKING:
@@ -62,16 +63,18 @@ class WildElementButton(discord.ui.Button):
             if res["delivered_as"] == "EGG"
             else f"quy đổi thành **+{res['orbs_granted']} Mảnh Rồng** (do Nhà Ấp đầy)"
         )
+        r_res = await record_race_action(self.bot.db, interaction.user.id, "catch_wild", amount=1)
+        race_note = format_race_credit_note(r_res)
         card = await self.bot.renderer.render_dragon_card(res["species_id"], level=1, stars=0, is_shiny=res["is_shiny"])
         try:
             await interaction.message.edit(
-                content=f"🎉 **{interaction.user.display_name}** đã bắt thành công **{res['name_vi']}** ({res['rarity']}){shiny_txt} ({deliv})!",
+                content=f"🎉 **{interaction.user.display_name}** đã bắt thành công **{res['name_vi']}** ({res['rarity']}){shiny_txt} ({deliv})!{race_note}",
                 attachments=[_png(card, "caught.png")],
                 view=self.view,
             )
         except Exception:
             pass
-        await interaction.followup.send(f"🕸️ Bắt thành công **{res['name_vi']}** {deliv}!", ephemeral=True)
+        await interaction.followup.send(f"🕸️ Bắt thành công **{res['name_vi']}** {deliv}!{race_note}", ephemeral=True)
 
 
 class WildSpawnView(discord.ui.View):
@@ -165,9 +168,13 @@ class Battle3v3View(discord.ui.View):
                 state_summary={"turns": self.state.turn, "winner_side": self.state.winner_side},
             )
             if not settled.get("already_settled"):
+                race_note = ""
+                if self.state.winner_side == 1:
+                    r_res = await record_race_action(self.bot.db, self.owner_id, "win_arena", amount=1)
+                    race_note = format_race_credit_note(r_res)
                 note += (
                     f"\n🎖️ ELO: **{settled['p1_elo_before']} → {settled['p1_elo_after']}** | "
-                    f"Thưởng: **+{settled['gold_reward']:,} 🪙**, **+{settled['food_reward']:,} 🍖**"
+                    f"Thưởng: **+{settled['gold_reward']:,} 🪙**, **+{settled['food_reward']:,} 🍖**{race_note}"
                 )
         await interaction.edit_original_response(content=note, attachments=[_png(png, "battle.png")], view=self)
 

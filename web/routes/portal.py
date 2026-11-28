@@ -14,7 +14,7 @@ from bot.db.schema import open_db
 from bot.engine.arena_rules import get_current_week_info
 from bot.engine.catalog import RARITY_META, calc_stats, load_catalog
 from bot.engine.empower_engine import list_open_trades
-from bot.engine.race_engine import get_active_race, get_race_leaderboard
+from bot.engine.race_engine import enroll_all_players_in_race, get_active_race, get_race_leaderboard
 
 router = APIRouter()
 WEB_DIR = Path(__file__).resolve().parent.parent
@@ -132,6 +132,7 @@ async def api_live_state(request: Request) -> dict[str, Any]:
         race = await get_active_race(db)
         race_data = None
         if race is not None:
+            await enroll_all_players_in_race(db, int(race["race_id"]))
             lb = await get_race_leaderboard(db, int(race["race_id"]))
             sp = catalog.dragons[str(race["heroic_species_id"])]
             race_data = {

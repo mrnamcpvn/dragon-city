@@ -257,3 +257,38 @@ async def test_render_heroic_race_track_13_players(tmp_path: Path):
         assert png[:8] == b"\x89PNG\r\n\x1a\n" and len(png) > 35_000
     finally:
         await pool.close()
+
+
+@pytest.mark.asyncio
+async def test_heroic_race_auto_enrolls_players_and_formats_notes(tmp_path: Path):
+    from bot.engine.race_engine import (
+        enroll_all_players_in_race,
+        format_race_credit_note,
+        get_race_leaderboard,
+        record_race_action,
+        start_heroic_race,
+    )
+
+    db = await open_db(tmp_path / "race_enroll.db")
+    t0 = 1_700_000_000
+    try:
+        await ensure_player(db, 9101, "Alpha", now=t0)
+        await ensure_player(db, 9102, "Beta", now=t0)
+        race = await start_heroic_race(db, season_no=1, heroic_species_id="056", duration_days=7, now=t0)
+        lb = await get_race_leaderboard(db, race["race_id"])
+        assert len(lb) == 2
+        assert all(r["lap"] == 1 and r["node"] == 1 for r in lb)
+
+        # Late joiner enrolled via enroll_all_players_in_race
+        await ensure_player(db, 9103, "Gamma", now=t0 + 5)
+        added = await enroll_all_players_in_race(db, race["race_id"], now=t0 + 5)
+        assert added == 1
+        assert len(await get_race_leaderboard(db, race["race_id"])) == 3
+
+        # Collect gold credits Lap 1 Node 1
+        res = await record_race_action(db, 9101, "collect_gold", amount=2, now=t0 + 10)
+        assert res["credited"] == 2
+        note = format_race_credit_note(res)
+        assert "Đua Rồng" in note and "2/4" in note
+    finally:
+        await db.close()

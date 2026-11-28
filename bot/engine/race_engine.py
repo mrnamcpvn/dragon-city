@@ -70,6 +70,17 @@ async def start_heroic_race(
             (season_no, heroic_species_id, ts, ends_at),
         )
         race_id = cur.lastrowid
+        # Auto-enroll all existing players at Lap 1 Node 1 so the starting grid is populated immediately
+        spec1 = get_node_spec(1, 1)
+        init_prog = json.dumps({"count": 0})
+        init_pool = json.dumps({"available": spec1["pool_max"], "last_regen_at": ts})
+        await db.execute(
+            """
+            INSERT OR IGNORE INTO race_progress (race_id, user_id, lap, node, task_progress_json, pool_json, finished_at, rewarded)
+            SELECT ?, user_id, 1, 1, ?, ?, NULL, 0 FROM players
+            """,
+            (race_id, init_prog, init_pool),
+        )
         await db.execute("COMMIT")
         return {
             "race_id": race_id,
@@ -82,6 +93,46 @@ async def start_heroic_race(
         if db.in_transaction:
             await db.execute("ROLLBACK")
         raise
+
+
+async def enroll_all_players_in_race(
+    db: aiosqlite.Connection,
+    race_id: int,
+    now: int | None = None,
+) -> int:
+    """Idempotently enroll any players missing from race_progress at Lap 1 Node 1."""
+    ts = int(now if now is not None else time.time())
+    spec1 = get_node_spec(1, 1)
+    init_prog = json.dumps({"count": 0})
+    init_pool = json.dumps({"available": spec1["pool_max"], "last_regen_at": ts})
+    await db.execute("BEGIN IMMEDIATE")
+    try:
+        cur = await db.execute(
+            """
+            INSERT OR IGNORE INTO race_progress (race_id, user_id, lap, node, task_progress_json, pool_json, finished_at, rewarded)
+            SELECT ?, user_id, 1, 1, ?, ?, NULL, 0 FROM players
+            """,
+            (race_id, init_prog, init_pool),
+        )
+        added = cur.rowcount
+        await db.execute("COMMIT")
+        return max(0, added)
+    except Exception:
+        if db.in_transaction:
+            await db.execute("ROLLBACK")
+        raise
+
+
+def format_race_credit_note(res: dict[str, Any]) -> str:
+    """Format a compact 1-line progress notification when a gameplay action advances Heroic Race."""
+    if not res or not res.get("active") or int(res.get("credited", 0)) <= 0:
+        return ""
+    if res.get("finished"):
+        return "\n🏁 **HEROIC RACE:** CHÚC MỪNG BẠN ĐÃ VỀ ĐÍCH VÒNG 5!!"
+    if res.get("advanced"):
+        nspec = get_node_spec(int(res["lap"]), int(res["node"]))
+        return f"\n🏁 **Đua Rồng:** Vượt chặng! Sang **Vòng {res['lap']} • C{res['node']}** ({nspec['label_vi']})"
+    return f"\n🏁 **Đua Rồng:** +{res['credited']} tiến độ (**Vòng {res['lap']} • C{res['node']}**: {res['progress']}/{res['target']})"
 
 
 async def get_active_race(db: aiosqlite.Connection) -> dict[str, Any] | None:

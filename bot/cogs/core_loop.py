@@ -11,6 +11,7 @@ from bot.engine.breeding_engine import get_breeding_and_hatchery_state, start_br
 from bot.engine.dragon_engine import GOLD_SHOP_DRAGONS, buy_gold_shop_dragon, list_player_dragons
 from bot.engine.economy import InsufficientFundsError, ensure_player
 from bot.engine.island_engine import get_farms_status, get_island_snapshot
+from bot.engine.race_engine import format_race_credit_note, record_race_action
 from bot.views.m1_views import (
     BreedingView,
     DragonDetailView,
@@ -125,6 +126,8 @@ class CoreLoopCog(commands.Cog):
                 dragons[rong_2 - 1]["dragon_uid"],
                 use_breed_stone=dung_da_bao_toan,
             )
+            r_res = await record_race_action(self.bot.db, interaction.user.id, "breed_or_hatch", amount=1)
+            race_note = format_race_credit_note(r_res)
             state = await get_breeding_and_hatchery_state(self.bot.db, self.bot.catalog, interaction.user.id)
             png = await self.bot.renderer.render_breeding_hatchery(interaction.user.display_name, state)
             hrs = res["duration_sec"] // 3600
@@ -133,7 +136,7 @@ class CoreLoopCog(commands.Cog):
                 f"🔥🚨 **BÁO ĐỘNG HUYỀN THOẠI!** **{interaction.user.display_name}** vừa lai ra quả trứng bí ẩn thời gian **{hrs} giờ {mins:02d} phút**!! Cả server vào hóng nào!"
                 if res["is_legendary_hype"]
                 else f"❤️ Đã đưa 2 rồng vào Hang Lai! Thời gian bí ẩn: **{hrs}h {mins:02d}p** (Pity: {res['pity_after']}/10)."
-            )
+            ) + race_note
             await interaction.followup.send(
                 content=hype,
                 file=discord.File(io.BytesIO(png), filename="breeding.png"),

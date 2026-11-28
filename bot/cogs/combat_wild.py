@@ -14,6 +14,7 @@ from bot.engine.arena_rules import get_current_week_info, validate_team_for_rule
 from bot.engine.battle_engine import create_battle, run_auto_battle, settle_arena_match
 from bot.engine.dragon_engine import list_player_dragons
 from bot.engine.economy import ensure_player
+from bot.engine.race_engine import format_race_credit_note, record_race_action
 from bot.engine.wild_spawn import spawn_wild_dragon
 from bot.views.m2_views import Battle3v3View, WildSpawnView
 
@@ -179,10 +180,14 @@ class CombatWildCog(commands.Cog):
                 winner_side=state.winner_side,
                 state_summary={"turns": state.turn, "winner_side": state.winner_side},
             )
+            race_note = ""
+            if state.winner_side == 1 and not settled.get("already_settled"):
+                r_res = await record_race_action(self.bot.db, interaction.user.id, "win_arena", amount=1)
+                race_note = format_race_credit_note(r_res)
             png = await self.bot.renderer.render_battle_3v3(state, rule.name_vi)
             note = (
                 f"{state.logs[-1]}\n🎖️ ELO: **{settled['p1_elo_before']} → {settled['p1_elo_after']}** | "
-                f"Thưởng: **+{settled['gold_reward']:,} 🪙**, **+{settled['food_reward']:,} 🍖**"
+                f"Thưởng: **+{settled['gold_reward']:,} 🪙**, **+{settled['food_reward']:,} 🍖**{race_note}"
             )
             await interaction.followup.send(content=note, file=discord.File(io.BytesIO(png), filename="battle.png"))
             return
