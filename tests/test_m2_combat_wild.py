@@ -256,3 +256,54 @@ async def test_wild_spawn_rarity_tier_distribution(tmp_path: Path):
     assert counts["C"] > counts["VR"] > counts["E"] > counts["L"]
     assert 100 <= counts["C"] <= 180
     assert 90 <= counts["R"] <= 165
+
+
+@pytest.mark.asyncio
+async def test_arena_energy_cooldown_regen_pvp_guard_and_gem_refill(tmp_path: Path):
+    """Anti-spam Arena Energy: 6 max, 20s cooldown, 30m regen, 30m same-target PvP lock, 15 Gems refill."""
+    from bot.engine.battle_engine import (
+        ARENA_MAX_ENERGY,
+        ARENA_REFILL_GEMS,
+        ARENA_REGEN_SEC,
+        consume_arena_energy,
+        get_arena_energy,
+        refill_arena_energy_with_gems,
+    )
+
+    db = await open_db(tmp_path / "arena_energy.db")
+    t0 = 1_700_000_000
+    try:
+        await ensure_player(db, 4101, "FighterA", now=t0)
+        await ensure_player(db, 4102, "FighterB", now=t0)
+
+        # Match 1 succeeds (6 -> 5)
+        r1 = await consume_arena_energy(db, 4101, target_user_id=4102, now=t0)
+        assert r1["ok"] is True and r1["energy_left"] == ARENA_MAX_ENERGY - 1
+
+        # Immediate spam (5s later) blocked by 20s cooldown
+        r_spam = await consume_arena_energy(db, 4101, now=t0 + 5)
+        assert r_spam["ok"] is False and r_spam["reason"] == "COOLDOWN"
+
+        # Settle PvP match against 4102, then verify same-target guard blocks rematch within 30m
+        await settle_arena_match(db, "pvp-1", "2026-W48", "open_masters", 4101, 4102, 1, {}, now=t0 + 10)
+        r_bully = await consume_arena_energy(db, 4101, target_user_id=4102, now=t0 + 30)
+        assert r_bully["ok"] is False and r_bully["reason"] == "SAME_TARGET_COOLDOWN"
+
+        # Burn remaining 5 energy (spaced 25s apart) -> 7th match blocked with NO_ENERGY
+        for i in range(5):
+            ri = await consume_arena_energy(db, 4101, now=t0 + 30 + i * 25)
+            assert ri["ok"] is True
+        r_empty = await consume_arena_energy(db, 4101, now=t0 + 200)
+        assert r_empty["ok"] is False and r_empty["reason"] == "NO_ENERGY"
+
+        # After 30 minutes, 1 energy regenerates automatically
+        en_after = await get_arena_energy(db, 4101, now=t0 + ARENA_REGEN_SEC)
+        assert en_after["energy"] == 1
+
+        # Refill with 15 Gems restores 6/6 and deducts exact 15 Gems (State Delta Assertion)
+        gems_before = (await get_balances(db, 4101))["gems"]
+        ref = await refill_arena_energy_with_gems(db, 4101, now=t0 + 210)
+        assert ref["energy"] == ARENA_MAX_ENERGY and ref["gems_spent"] == ARENA_REFILL_GEMS
+        assert (await get_balances(db, 4101))["gems"] == gems_before - ARENA_REFILL_GEMS
+    finally:
+        await db.close()

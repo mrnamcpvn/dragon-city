@@ -647,6 +647,197 @@ def run_auto_battle(catalog: GameCatalog, state: BattleState, rng: random.Random
     return state
 
 
+ARENA_MAX_ENERGY = 6
+ARENA_REGEN_SEC = 1800               # 1 lượt mỗi 30 phút
+ARENA_COOLDOWN_SEC = 20              # tối thiểu 20 giây giữa 2 trận
+ARENA_SAME_TARGET_COOLDOWN_SEC = 1800  # 30 phút mới được tái đấu cùng 1 đồng đội PvP
+ARENA_REFILL_GEMS = 15               # 15 Gems nạp đầy 6/6 lượt
+
+
+def _compute_regenerated_energy(energy: int, last_regen_at: int, ts: int) -> tuple[int, int, int]:
+    """Return (new_energy, new_last_regen_at, next_regen_in_sec)."""
+    if energy >= ARENA_MAX_ENERGY:
+        return ARENA_MAX_ENERGY, ts, 0
+    elapsed = max(0, ts - last_regen_at)
+    gained = elapsed // ARENA_REGEN_SEC
+    new_energy = min(ARENA_MAX_ENERGY, energy + gained)
+    if new_energy >= ARENA_MAX_ENERGY:
+        return ARENA_MAX_ENERGY, ts, 0
+    new_last = last_regen_at + gained * ARENA_REGEN_SEC
+    next_in = max(1, ARENA_REGEN_SEC - (ts - new_last))
+    return new_energy, new_last, next_in
+
+
+async def get_arena_energy(
+    db: aiosqlite.Connection,
+    user_id: int,
+    now: int | None = None,
+) -> dict[str, Any]:
+    """Read current Arena Energy (with live auto-regen applied) without mutating DB."""
+    ts = int(now if now is not None else time.time())
+    cur = await db.execute("SELECT energy, last_regen_at, last_battle_at FROM arena_energy WHERE user_id = ?", (user_id,))
+    row = await cur.fetchone()
+    if row is None:
+        return {
+            "energy": ARENA_MAX_ENERGY,
+            "max_energy": ARENA_MAX_ENERGY,
+            "next_regen_in_sec": 0,
+            "cooldown_left_sec": 0,
+        }
+    energy, _, next_in = _compute_regenerated_energy(int(row["energy"]), int(row["last_regen_at"]), ts)
+    cd_left = max(0, ARENA_COOLDOWN_SEC - (ts - int(row["last_battle_at"])))
+    return {
+        "energy": energy,
+        "max_energy": ARENA_MAX_ENERGY,
+        "next_regen_in_sec": next_in,
+        "cooldown_left_sec": cd_left,
+    }
+
+
+async def consume_arena_energy(
+    db: aiosqlite.Connection,
+    user_id: int,
+    target_user_id: int | None = None,
+    now: int | None = None,
+) -> dict[str, Any]:
+    """
+    Atomically check anti-spam cooldowns + PvP same-target guard and deduct 1 Arena Energy.
+    Returns structured dict {'ok': True/False, ...} for clean Discord UX.
+    """
+    ts = int(now if now is not None else time.time())
+    await db.execute("BEGIN IMMEDIATE")
+    try:
+        cur = await db.execute("SELECT energy, last_regen_at, last_battle_at FROM arena_energy WHERE user_id = ?", (user_id,))
+        row = await cur.fetchone()
+        if row is None:
+            energy, last_regen, last_battle = ARENA_MAX_ENERGY, ts, 0
+            await db.execute(
+                "INSERT INTO arena_energy (user_id, energy, last_regen_at, last_battle_at) VALUES (?, ?, ?, 0)",
+                (user_id, ARENA_MAX_ENERGY, ts),
+            )
+        else:
+            energy, last_regen, last_battle = int(row["energy"]), int(row["last_regen_at"]), int(row["last_battle_at"])
+
+        # 1. Per-match anti-spam cooldown (20s)
+        cd_left = ARENA_COOLDOWN_SEC - (ts - last_battle)
+        if last_battle > 0 and cd_left > 0:
+            await db.execute("COMMIT")
+            return {
+                "ok": False,
+                "reason": "COOLDOWN",
+                "cooldown_left_sec": cd_left,
+                "message": f"⏳ Đánh chậm lại chút! Chờ **{cd_left} giây** nữa mới có thể vào trận tiếp theo.",
+            }
+
+        # 2. PvP same-opponent anti-bullying guard (30m)
+        if target_user_id is not None:
+            pvp_cur = await db.execute(
+                """
+                SELECT created_at FROM arena_matches
+                WHERE p1_id = ? AND p2_id = ? AND created_at > ?
+                ORDER BY created_at DESC LIMIT 1
+                """,
+                (user_id, target_user_id, ts - ARENA_SAME_TARGET_COOLDOWN_SEC),
+            )
+            prev = await pvp_cur.fetchone()
+            if prev is not None:
+                wait_sec = ARENA_SAME_TARGET_COOLDOWN_SEC - (ts - int(prev["created_at"]))
+                wait_min = max(1, (wait_sec + 59) // 60)
+                await db.execute("COMMIT")
+                return {
+                    "ok": False,
+                    "reason": "SAME_TARGET_COOLDOWN",
+                    "wait_sec": wait_sec,
+                    "message": (
+                        f"🛡️ Chống farm 1 người: Bạn vừa thách đấu đồng đội này rồi! "
+                        f"Hãy chờ **{wait_min} phút** nữa hoặc thách đấu người khác / đánh Bot Arena."
+                    ),
+                }
+
+        # 3. Regenerate & deduct 1 Arena Energy
+        new_energy, new_last_regen, next_in = _compute_regenerated_energy(energy, last_regen, ts)
+        if new_energy < 1:
+            mins, secs = divmod(next_in, 60)
+            await db.execute(
+                "UPDATE arena_energy SET energy = ?, last_regen_at = ? WHERE user_id = ?",
+                (new_energy, new_last_regen, user_id),
+            )
+            await db.execute("COMMIT")
+            return {
+                "ok": False,
+                "reason": "NO_ENERGY",
+                "energy": 0,
+                "max_energy": ARENA_MAX_ENERGY,
+                "next_regen_in_sec": next_in,
+                "message": (
+                    f"⚡ Bạn đã hết lượt Đấu Trường (**0/{ARENA_MAX_ENERGY}**)! "
+                    f"Tự hồi 1 lượt sau **{mins} phút {secs:02d} giây**, hoặc bấm nút bên dưới để nạp đầy **6/6 lượt ({ARENA_REFILL_GEMS} 💎)**."
+                ),
+            }
+
+        after_energy = new_energy - 1
+        save_regen_at = ts if new_energy >= ARENA_MAX_ENERGY else new_last_regen
+        await db.execute(
+            "UPDATE arena_energy SET energy = ?, last_regen_at = ?, last_battle_at = ? WHERE user_id = ?",
+            (after_energy, save_regen_at, ts, user_id),
+        )
+        await db.execute("COMMIT")
+        next_after = max(1, ARENA_REGEN_SEC - (ts - save_regen_at)) if after_energy < ARENA_MAX_ENERGY else 0
+        return {
+            "ok": True,
+            "energy_left": after_energy,
+            "max_energy": ARENA_MAX_ENERGY,
+            "next_regen_in_sec": next_after,
+        }
+    except Exception:
+        if db.in_transaction:
+            await db.execute("ROLLBACK")
+        raise
+
+
+async def refill_arena_energy_with_gems(
+    db: aiosqlite.Connection,
+    user_id: int,
+    now: int | None = None,
+) -> dict[str, Any]:
+    """Refill Arena Energy back to full 6/6 for 15 Gems."""
+    ts = int(now if now is not None else time.time())
+    await db.execute("BEGIN IMMEDIATE")
+    try:
+        cur = await db.execute("SELECT energy, last_regen_at, last_battle_at FROM arena_energy WHERE user_id = ?", (user_id,))
+        row = await cur.fetchone()
+        if row is None:
+            cur_energy, last_battle = ARENA_MAX_ENERGY, 0
+        else:
+            cur_energy, _, _ = _compute_regenerated_energy(int(row["energy"]), int(row["last_regen_at"]), ts)
+            last_battle = int(row["last_battle_at"])
+        if cur_energy >= ARENA_MAX_ENERGY:
+            raise ValueError(f"Thể Lực Đấu Trường đã đầy ({ARENA_MAX_ENERGY}/{ARENA_MAX_ENERGY}), không cần nạp thêm!")
+
+        new_gems = await mutate_currency_in_tx(
+            db, user_id, "gems", -ARENA_REFILL_GEMS, reason="arena_energy_refill", ts=ts
+        )
+        await db.execute(
+            """
+            INSERT INTO arena_energy (user_id, energy, last_regen_at, last_battle_at)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(user_id) DO UPDATE SET energy = excluded.energy, last_regen_at = excluded.last_regen_at
+            """,
+            (user_id, ARENA_MAX_ENERGY, ts, last_battle),
+        )
+        await db.execute("COMMIT")
+        return {
+            "energy": ARENA_MAX_ENERGY,
+            "max_energy": ARENA_MAX_ENERGY,
+            "gems_spent": ARENA_REFILL_GEMS,
+            "new_gems_balance": new_gems,
+        }
+    except Exception:
+        if db.in_transaction:
+            await db.execute("ROLLBACK")
+        raise
+
+
 async def settle_arena_match(
     db: aiosqlite.Connection,
     match_id: str,

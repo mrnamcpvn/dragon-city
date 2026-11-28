@@ -7,12 +7,14 @@ import discord
 
 from bot.engine.arena_rules import RULES_BY_ID
 from bot.engine.battle_engine import (
+    ARENA_REFILL_GEMS,
     BattleState,
     execute_battle_turn,
+    refill_arena_energy_with_gems,
     run_auto_battle,
     settle_arena_match,
 )
-from bot.engine.economy import ensure_player
+from bot.engine.economy import InsufficientFundsError, ensure_player
 from bot.engine.race_engine import format_race_credit_note, record_race_action
 from bot.engine.wild_spawn import attempt_catch_wild
 
@@ -196,3 +198,30 @@ class Battle3v3View(discord.ui.View):
         await interaction.response.defer()
         run_auto_battle(self.bot.catalog, self.state)
         await self._render_and_update(interaction)
+
+
+class ArenaRefillView(discord.ui.View):
+    def __init__(self, bot: "DragonRealmBot", owner_id: int) -> None:
+        super().__init__(timeout=180.0)
+        self.bot = bot
+        self.owner_id = owner_id
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if interaction.user.id != self.owner_id:
+            await interaction.response.send_message("Nút này thuộc về người chơi khác — hãy dùng `/arena` riêng của bạn!", ephemeral=True)
+            return False
+        return True
+
+    @discord.ui.button(label=f"Nạp Đầy 6 Lượt ({ARENA_REFILL_GEMS} Gems)", emoji="💎", style=discord.ButtonStyle.success)
+    async def btn_refill(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        await interaction.response.defer(ephemeral=True)
+        try:
+            res = await refill_arena_energy_with_gems(self.bot.db, self.owner_id)
+            button.disabled = True
+            await interaction.followup.send(
+                f"⚡ Đã nạp đầy **{res['energy']}/{res['max_energy']} lượt Đấu Trường** "
+                f"(-{res['gems_spent']} 💎 | Còn: {res['new_gems_balance']:,} 💎)! Dùng `/dau` ngay thôi!",
+                ephemeral=True,
+            )
+        except (ValueError, InsufficientFundsError) as exc:
+            await interaction.followup.send(f"⚠️ {exc}", ephemeral=True)

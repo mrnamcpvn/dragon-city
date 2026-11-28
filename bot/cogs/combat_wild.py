@@ -11,12 +11,22 @@ from discord.ext import commands
 
 from bot.config import settings
 from bot.engine.arena_rules import get_current_week_info, validate_team_for_rule
-from bot.engine.battle_engine import create_battle, run_auto_battle, settle_arena_match
+from bot.engine.battle_engine import (
+    ARENA_COOLDOWN_SEC,
+    ARENA_MAX_ENERGY,
+    ARENA_REFILL_GEMS,
+    ARENA_REGEN_SEC,
+    consume_arena_energy,
+    create_battle,
+    get_arena_energy,
+    run_auto_battle,
+    settle_arena_match,
+)
 from bot.engine.dragon_engine import list_player_dragons
 from bot.engine.economy import ensure_player
 from bot.engine.race_engine import format_race_credit_note, record_race_action
 from bot.engine.wild_spawn import spawn_wild_dragon
-from bot.views.m2_views import Battle3v3View, WildSpawnView
+from bot.views.m2_views import ArenaRefillView, Battle3v3View, WildSpawnView
 
 if TYPE_CHECKING:
     from bot.main import DragonRealmBot
@@ -128,15 +138,29 @@ class CombatWildCog(commands.Cog):
             f"`#{i+1:02d}` **{r['username'] or 'Player'}** — 🏆 `{r['arena_elo']} ELO`"
             for i, r in enumerate(rows)
         ) or "Chưa có dữ liệu xếp hạng."
+        en = await get_arena_energy(self.bot.db, interaction.user.id)
+        if en["energy"] < en["max_energy"]:
+            mins, secs = divmod(en["next_regen_in_sec"], 60)
+            energy_line = f"⚡ Thể Lực Đấu Trường của bạn: **{en['energy']}/{en['max_energy']}** *(hồi +1 sau {mins}p {secs:02d}s)*"
+        else:
+            energy_line = f"⚡ Thể Lực Đấu Trường của bạn: **{en['energy']}/{en['max_energy']}** *(đầy)*"
         emb = discord.Embed(
             title=f"⚔️ Đấu Trường Tuần {week_id} — {rule.name_vi}",
-            description=f"**Luật tuần này:** {rule.description_vi}\n\n**🏆 Bảng Xếp Hạng ELO Server:**\n{lb}",
+            description=(
+                f"**Luật tuần này:** {rule.description_vi}\n"
+                f"{energy_line}\n"
+                f"*(Tối đa {ARENA_MAX_ENERGY} lượt • Hồi 1 lượt/{ARENA_REGEN_SEC // 60}p • Chờ {ARENA_COOLDOWN_SEC}s/trận • Tái đấu cùng 1 người cách 30p)*\n\n"
+                f"**🏆 Bảng Xếp Hạng ELO Server:**\n{lb}"
+            ),
             color=discord.Color.gold(),
         )
-        emb.set_footer(text="Dùng /dau để giao chiến 3v3 (chọn chiêu theo lượt hoặc đánh nhanh Auto)!")
-        await interaction.followup.send(embed=emb)
+        emb.set_footer(text=f"Dùng /dau để giao chiến 3v3 • Hết lượt có thể nạp đầy {ARENA_MAX_ENERGY} lượt bằng {ARENA_REFILL_GEMS} Gems!")
+        if en["energy"] < en["max_energy"]:
+            await interaction.followup.send(embed=emb, view=ArenaRefillView(self.bot, interaction.user.id))
+        else:
+            await interaction.followup.send(embed=emb)
 
-    @app_commands.command(name="dau", description="Đấu Trường 3v3 theo Luật Tuần (Theo lượt hoặc Đánh Nhanh Auto).")
+    @app_commands.command(name="dau", description="Đấu Trường 3v3 theo Luật Tuần (tốn 1 Thể Lực Đấu Trường, tối đa 6/6, hồi 1 lượt/30p).")
     @app_commands.describe(doi_thu="Thách đấu đồng đội trong team (bỏ trống để đánh Bot Arena)", danh_nhanh="Bật True để Auto đánh xong ngay trong 1 giây")
     async def cmd_battle(
         self,
@@ -153,6 +177,18 @@ class CombatWildCog(commands.Cog):
         if not ok:
             await interaction.followup.send(f"⚠️ Đội hình của bạn chưa hợp lệ cho luật tuần này: {err}", ephemeral=True)
             return
+
+        target_pvp_id = doi_thu.id if (doi_thu and not doi_thu.bot and doi_thu.id != interaction.user.id) else None
+        energy_res = await consume_arena_energy(self.bot.db, interaction.user.id, target_user_id=target_pvp_id)
+        if not energy_res["ok"]:
+            if energy_res.get("reason") == "NO_ENERGY":
+                await interaction.followup.send(
+                    energy_res["message"], view=ArenaRefillView(self.bot, interaction.user.id), ephemeral=True
+                )
+            else:
+                await interaction.followup.send(energy_res["message"], ephemeral=True)
+            return
+        energy_tag = f"⚡ Thể Lực còn: **{energy_res['energy_left']}/{energy_res['max_energy']}**"
 
         p2_id: int | None = None
         if doi_thu and not doi_thu.bot and doi_thu.id != interaction.user.id:
@@ -192,7 +228,7 @@ class CombatWildCog(commands.Cog):
             png = await self.bot.renderer.render_battle_3v3(state, rule.name_vi)
             note = (
                 f"{state.logs[-1]}\n🎖️ ELO: **{settled['p1_elo_before']} → {settled['p1_elo_after']}** | "
-                f"Thưởng: **+{settled['gold_reward']:,} 🪙**, **+{settled['food_reward']:,} 🍖**{race_note}"
+                f"Thưởng: **+{settled['gold_reward']:,} 🪙**, **+{settled['food_reward']:,} 🍖** | {energy_tag}{race_note}"
             )
             await interaction.followup.send(content=note, file=discord.File(io.BytesIO(png), filename="battle.png"))
             return
@@ -200,7 +236,7 @@ class CombatWildCog(commands.Cog):
         png = await self.bot.renderer.render_battle_3v3(state, rule.name_vi)
         view = Battle3v3View(self.bot, interaction.user.id, p2_id, week_id, state)
         await interaction.followup.send(
-            content=f"⚔️ **Trận 3v3 ({rule.name_vi})** — Chọn chiêu thức bên dưới hoặc bấm **⚡ Tự Đánh Nốt**!",
+            content=f"⚔️ **Trận 3v3 ({rule.name_vi})** • {energy_tag} — Chọn chiêu thức bên dưới hoặc bấm **⚡ Tự Đánh Nốt**!",
             file=discord.File(io.BytesIO(png), filename="battle.png"),
             view=view,
         )

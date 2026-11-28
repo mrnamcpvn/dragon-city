@@ -168,6 +168,13 @@ CREATE TABLE IF NOT EXISTS arena_matches (
     created_at INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS arena_energy (
+    user_id        INTEGER PRIMARY KEY REFERENCES players(user_id) ON DELETE CASCADE,
+    energy         INTEGER NOT NULL DEFAULT 6 CHECK (energy >= 0),
+    last_regen_at  INTEGER NOT NULL,
+    last_battle_at INTEGER NOT NULL DEFAULT 0
+);
+
 CREATE TABLE IF NOT EXISTS currency_ledger (
     tx_id         INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id       INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
