@@ -25,6 +25,7 @@ class DragonRealmBot(commands.Bot):
         self.render_pool = RenderPool(max_pages=2)
         self.renderer: CardRenderer | None = None
         self.db = None
+        self._guilds_synced = False
 
     async def setup_hook(self) -> None:
         self.db = await open_db(settings.database_path)
@@ -43,9 +44,7 @@ class DragonRealmBot(commands.Bot):
             self.tree.copy_global_to(guild=guild)
             synced = await self.tree.sync(guild=guild)
             log.info("Synced %d slash commands to guild %s", len(synced), settings.discord_guild_id)
-        else:
-            synced = await self.tree.sync()
-            log.info("Synced %d global slash commands", len(synced))
+            self._guilds_synced = True
         log.info(
             "Dragon Realm initialized: %d dragons (Phase %d), DB=%s",
             len(self.catalog.dragons),
@@ -53,9 +52,41 @@ class DragonRealmBot(commands.Bot):
             settings.database_path,
         )
 
+    async def _sync_guild_commands(self, guild: discord.Guild) -> None:
+        self.tree.copy_global_to(guild=guild)
+        synced = await self.tree.sync(guild=guild)
+        names = ", ".join(f"/{c.name}" for c in synced)
+        log.info("[SLASH] %s (%s): synced %d commands (%s)", guild.name, guild.id, len(synced), names)
+
     async def on_ready(self) -> None:
         guilds_info = ", ".join(f"{g.name}({g.id})" for g in self.guilds)
-        log.info("Logged in as %s (id=%s) | Guilds (%d): %s", self.user, getattr(self.user, "id", 0), len(self.guilds), guilds_info)
+        log.info(
+            "Logged in as %s (id=%s) | Guilds (%d): %s",
+            self.user,
+            getattr(self.user, "id", 0),
+            len(self.guilds),
+            guilds_info,
+        )
+        if not self._guilds_synced:
+            self._guilds_synced = True
+            # Clear global commands to prevent duplicates, then overwrite each guild's slash commands immediately
+            if self.application_id:
+                try:
+                    await self.http.bulk_upsert_global_commands(self.application_id, [])
+                    log.info("[SLASH] Cleared global commands to avoid duplicates")
+                except Exception as exc:
+                    log.warning("[SLASH] Failed to clear global commands: %s", exc)
+            for guild in self.guilds:
+                try:
+                    await self._sync_guild_commands(guild)
+                except Exception as exc:
+                    log.error("[SLASH] Failed to sync guild %s (%s): %s", guild.name, guild.id, exc)
+
+    async def on_guild_join(self, guild: discord.Guild) -> None:
+        try:
+            await self._sync_guild_commands(guild)
+        except Exception as exc:
+            log.error("[SLASH] Failed to sync joined guild %s (%s): %s", guild.name, guild.id, exc)
 
     async def close(self) -> None:
         await self.render_pool.close()
