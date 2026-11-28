@@ -22,11 +22,11 @@ RARITY_FREE_WEIGHTS: dict[str, float] = {
 
 
 def calc_speedup_gem_cost(remaining_seconds: int) -> int:
-    """Calculate Gem speed-up cost (5 to 40 Gems matching Master Plan)."""
+    """Proportional Gem speed-up cost: 1 Gem per 30 minutes (2 Gems/hour), min 1 Gem, cap 40 Gems."""
     if remaining_seconds <= 0:
         return 0
-    hours = math.ceil(remaining_seconds / 3600)
-    return max(5, min(40, hours * 2))
+    half_hours = math.ceil(remaining_seconds / 1800)
+    return max(1, min(40, half_hours))
 
 
 def _resolve_breeding_outcome(

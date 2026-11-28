@@ -204,7 +204,8 @@ class CardRenderer:
             el = self.catalog.elements[h["element"]]
             hab_uri = self._to_data_uri(self.assets_dir / "habitats" / f"{el.code.lower()}.webp")
             dragons_rendered = []
-            for d in h.get("dragons", [])[:3]:
+            all_hab_dragons = h.get("dragons", [])
+            for d in all_hab_dragons[:4]:
                 sp = self.catalog.dragons[d["species_id"]]
                 stage = get_evolution_stage(d["level"])
                 sp_path = self.assets_dir / "dragons" / f"{sp.id}_{sp.slug}" / f"{stage}.webp"
@@ -217,6 +218,15 @@ class CardRenderer:
                         "sprite_uri": self._to_data_uri(sp_path),
                     }
                 )
+            hab_lv = int(h.get("level", 1))
+            max_d = int(
+                h.get(
+                    "max_dragons",
+                    el.habitat.max_dragons_lv3
+                    if hab_lv >= 3
+                    else (el.habitat.max_dragons_lv2 if hab_lv == 2 else el.habitat.max_dragons_lv1),
+                )
+            )
             cap = max(1, int(h.get("capacity_gold", el.habitat.base_capacity_gold)))
             stored = min(cap, int(h.get("stored_gold", 0)))
             pct = int(stored / cap * 100)
@@ -225,9 +235,11 @@ class CardRenderer:
                     "grid_slot": idx,
                     "occupied": True,
                     "element": el.model_dump(),
-                    "level": h.get("level", 1),
+                    "level": hab_lv,
                     "habitat_uri": hab_uri,
                     "dragons": dragons_rendered,
+                    "dragon_count": len(all_hab_dragons),
+                    "max_dragons": max_d,
                     "stored_gold": stored,
                     "capacity_gold": cap,
                     "gold_pct": pct,

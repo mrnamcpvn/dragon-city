@@ -94,8 +94,11 @@
   }
   .d-slot { display: flex; flex-direction: column; align-items: center; }
   .d-slot img {
-    width: 108px; height: 108px; object-fit: contain;
+    width: 104px; height: 104px; object-fit: contain;
     filter: drop-shadow(0 6px 8px rgba(0,0,0,0.6));
+  }
+  .dragons-row.dense .d-slot img {
+    width: 78px; height: 78px;
   }
   .d-lv {
     background: rgba(15,23,42,0.88); border: 1px solid rgba(255,255,255,0.2);
@@ -130,12 +133,12 @@
         {% if p.occupied %}
         <div class="plot {% if p.is_full %}full{% endif %}">
           <div class="plot-hdr">
-            <span class="hab-tag" style="background:{{ p.element.color }}">{{ p.element.emoji }} Chuồng {{ p.element.name_vi }} • Lv.{{ p.level }}</span>
+            <span class="hab-tag" style="background:{{ p.element.color }}">{{ p.element.emoji }} Chuồng {{ p.element.name_vi }} • Lv.{{ p.level }} ({{ p.dragon_count }}/{{ p.max_dragons }} 🐉)</span>
             {% if p.is_full %}<span class="full-badge">⚡ THU NGAY!</span>{% else %}<span style="color:#cbd5e1;">Ô #{{ p.grid_slot }}</span>{% endif %}
           </div>
           <div class="hab-scene">
             {% if p.habitat_uri %}<img class="hab-base" src="{{ p.habitat_uri }}" alt="">{% endif %}
-            <div class="dragons-row">
+            <div class="dragons-row {% if p.dragons|length >= 3 %}dense{% endif %}">
               {% for d in p.dragons %}
               <div class="d-slot">
                 {% if d.sprite_uri %}<img src="{{ d.sprite_uri }}" alt="{{ d.name_vi }}">{% endif %}

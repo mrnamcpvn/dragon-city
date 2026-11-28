@@ -351,3 +351,14 @@ async def test_storage_dragon_placement_and_auto_place(tmp_path: Path):
         assert asgn["habitat_id"] == habs_fl[0]["habitat_id"]
     finally:
         await db.close()
+
+
+def test_speedup_gem_cost_scales_proportionally():
+    assert calc_speedup_gem_cost(0) == 0
+    assert calc_speedup_gem_cost(600) == 1       # 10m -> 1 Gem
+    assert calc_speedup_gem_cost(1800) == 1      # 30m -> 1 Gem
+    assert calc_speedup_gem_cost(3600) == 2      # 1h -> 2 Gems
+    assert calc_speedup_gem_cost(7200) == 4      # 2h -> 4 Gems
+    assert calc_speedup_gem_cost(10800) == 6     # 3h -> 6 Gems (3x of 1h!)
+    assert calc_speedup_gem_cost(21600) == 12    # 6h -> 12 Gems
+    assert calc_speedup_gem_cost(86400) == 40    # 24h -> capped at 40 Gems
