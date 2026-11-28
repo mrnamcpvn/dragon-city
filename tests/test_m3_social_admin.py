@@ -222,10 +222,12 @@ def test_web_admin_dashboard_auth_grants_and_css_resilience(tmp_path: Path):
         )
         assert r_race.status_code == 303 and "msg=" in r_race.headers["location"]
 
-        # Verify Admin HTML renders cleanly and enforces CSS Resilience Protocol
+        # Verify Admin HTML renders cleanly, includes player dropdown selects, and enforces CSS Resilience Protocol
         page = client.get("/admin")
         assert page.status_code == 200
         assert "8001" in page.text and "VCB-999" in page.text
+        assert '<select name="user_id">' in page.text
+        assert 'name="custom_user_id"' in page.text
         assert "text-overflow: ellipsis" in page.text
         assert "max-width: 100%" in page.text
 

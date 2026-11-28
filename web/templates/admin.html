@@ -64,8 +64,15 @@
     <div class="card">
       <h2>💎 Duyệt Donate &amp; Cộng/Trừ Tài Nguyên</h2>
       <form method="post" action="/admin/grant_currency">
-        <label>Discord User ID</label>
-        <input type="number" name="user_id" required placeholder="vd: 123456789012345678">
+        <label>Chọn Người Chơi</label>
+        <select name="user_id">
+          {% for p in players %}
+          <option value="{{ p.user_id }}">{{ p.username or 'Player' }} — ID: {{ p.user_id }} (💎{{ "{:,}".format(p.gems) }} • 🐉{{ p.dragon_count }})</option>
+          {% endfor %}
+          {% if not players %}<option value="">(Chưa có người chơi — nhập ID bên dưới)</option>{% endif %}
+        </select>
+        <label>Hoặc Nhập ID Thủ Công (Tùy chọn)</label>
+        <input type="number" name="custom_user_id" placeholder="Bỏ trống nếu đã chọn ở danh sách trên">
         <label>Loại Tiền Tệ</label>
         <select name="currency">
           <option value="gems">💎 Gems (Tiền Donate)</option>
@@ -86,8 +93,15 @@
     <div class="card">
       <h2>🐉 Cấp Tặng Rồng (56 Loài GĐ 1)</h2>
       <form method="post" action="/admin/grant_dragon">
-        <label>Discord User ID</label>
-        <input type="number" name="user_id" required placeholder="Discord User ID">
+        <label>Chọn Người Chơi</label>
+        <select name="user_id">
+          {% for p in players %}
+          <option value="{{ p.user_id }}">{{ p.username or 'Player' }} — ID: {{ p.user_id }} (🐉{{ p.dragon_count }})</option>
+          {% endfor %}
+          {% if not players %}<option value="">(Chưa có người chơi — nhập ID bên dưới)</option>{% endif %}
+        </select>
+        <label>Hoặc Nhập ID Thủ Công (Tùy chọn)</label>
+        <input type="number" name="custom_user_id" placeholder="Bỏ trống nếu đã chọn ở danh sách trên">
         <label>Chọn Loài Rồng</label>
         <select name="species_id">
           {% for d in dragons %}
@@ -111,8 +125,15 @@
     <div class="card">
       <h2>🔮 Cấp Mảnh Rồng (Orbs)</h2>
       <form method="post" action="/admin/grant_orbs">
-        <label>Discord User ID</label>
-        <input type="number" name="user_id" required>
+        <label>Chọn Người Chơi</label>
+        <select name="user_id">
+          {% for p in players %}
+          <option value="{{ p.user_id }}">{{ p.username or 'Player' }} — ID: {{ p.user_id }}</option>
+          {% endfor %}
+          {% if not players %}<option value="">(Chưa có người chơi — nhập ID bên dưới)</option>{% endif %}
+        </select>
+        <label>Hoặc Nhập ID Thủ Công (Tùy chọn)</label>
+        <input type="number" name="custom_user_id" placeholder="Bỏ trống nếu đã chọn ở danh sách trên">
         <label>Loài Rồng</label>
         <select name="species_id">
           {% for d in dragons %}

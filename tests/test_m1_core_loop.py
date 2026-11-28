@@ -399,3 +399,41 @@ async def test_farm_speedup_with_gems_and_state_delta(tmp_path: Path):
         assert len(await get_farms_status(db, 2007, now=t0 + 20)) == 2
     finally:
         await db.close()
+
+
+@pytest.mark.asyncio
+async def test_dragon_list_order_is_stable_by_species_id_even_after_feeding(tmp_path: Path):
+    """Feeding/leveling a dragon MUST NOT scramble the order of list_player_dragons."""
+    from bot.engine.dragon_engine import resolve_player_dragon
+
+    catalog = load_catalog(ROOT / "data", active_phase=1)
+    db = await open_db(tmp_path / "stable_order.db")
+    t0 = 1_700_000_000
+    try:
+        await ensure_player(db, 2008, "StableUser", now=t0)
+        await apply_currency_delta(db, 2008, "food", 200_000, "test_food", now=t0)
+        # Insert #023 and #002
+        await db.execute(
+            """
+            INSERT INTO player_dragons (dragon_uid, user_id, species_id, level, stars, is_shiny, status, created_at)
+            VALUES ('d023', 2008, '023', 1, 0, 0, 'IDLE', ?), ('d002', 2008, '002', 1, 0, 0, 'IDLE', ?)
+            """,
+            (t0 + 1, t0 + 2),
+        )
+        await db.commit()
+
+        before = await list_player_dragons(db, catalog, 2008)
+        assert [d["species_id"] for d in before] == ["001", "002", "004", "023"]
+
+        # Feed #023 up +15 levels -> order MUST remain identical (#001, #002, #004, #023)!
+        await feed_dragon(db, catalog, 2008, "d023", levels=15, now=t0 + 5)
+        after = await list_player_dragons(db, catalog, 2008)
+        assert [d["species_id"] for d in after] == ["001", "002", "004", "023"]
+
+        # Resolver finds #023 cleanly by species_id ('23' or '023'), uid, or name
+        assert resolve_player_dragon(after, "23")["dragon_uid"] == "d023"
+        assert resolve_player_dragon(after, "023")["dragon_uid"] == "d023"
+        assert resolve_player_dragon(after, "d023")["species_id"] == "023"
+        assert resolve_player_dragon(after, "băng lôi")["dragon_uid"] == "d023"
+    finally:
+        await db.close()

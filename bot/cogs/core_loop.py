@@ -8,7 +8,12 @@ from discord import app_commands
 from discord.ext import commands
 
 from bot.engine.breeding_engine import get_breeding_and_hatchery_state, start_breeding
-from bot.engine.dragon_engine import GOLD_SHOP_DRAGONS, buy_gold_shop_dragon, list_player_dragons
+from bot.engine.dragon_engine import (
+    GOLD_SHOP_DRAGONS,
+    buy_gold_shop_dragon,
+    list_player_dragons,
+    resolve_player_dragon,
+)
 from bot.engine.economy import InsufficientFundsError, ensure_player
 from bot.engine.island_engine import get_farms_status, get_island_snapshot
 from bot.engine.race_engine import format_race_credit_note, record_race_action
@@ -65,28 +70,53 @@ class CoreLoopCog(commands.Cog):
         emb = build_farm_embed(interaction.user.display_name, farms, int(p["gold"]), int(p["food"]), int(p["gems"]))
         await interaction.followup.send(embed=emb, view=FarmView(self.bot, interaction.user.id, interaction.user.display_name))
 
-    @app_commands.command(name="rong", description="Xem thẻ Rồng HD, cho rồng ăn lên cấp và tiến hóa lột xác.")
-    @app_commands.describe(so_thu_tu="Thứ tự con rồng trong danh sách của bạn (mặc định: 1)")
-    async def cmd_dragon(self, interaction: discord.Interaction, so_thu_tu: int = 1) -> None:
+    async def _dragon_autocomplete(
+        self, interaction: discord.Interaction, current: str
+    ) -> list[app_commands.Choice[str]]:
+        dragons = await list_player_dragons(self.bot.db, self.bot.catalog, interaction.user.id)
+        q = (current or "").strip().lower().lstrip("#")
+        choices: list[app_commands.Choice[str]] = []
+        for d in dragons:
+            loc = "Kho" if d["habitat_id"] is None else "Đảo"
+            star_txt = f" {d['stars']}★" if d["stars"] else ""
+            label = f"#{d['species_id']} {d['name_vi']} (Lv.{d['level']}{star_txt} • {loc})"
+            if not q or q in label.lower() or q in d["species_id"]:
+                choices.append(app_commands.Choice(name=label[:100], value=d["dragon_uid"]))
+            if len(choices) >= 25:
+                break
+        return choices
+
+    @app_commands.command(name="rong", description="Xem thẻ Rồng HD, chọn nhanh từ danh sách cố định theo ID, cho ăn & xếp chuồng.")
+    @app_commands.describe(rong="Chọn rồng từ danh sách (hoặc nhập Mã ID rồng vd: 001, 004, 023)")
+    @app_commands.autocomplete(rong=_dragon_autocomplete)
+    async def cmd_dragon(self, interaction: discord.Interaction, rong: str | None = None) -> None:
         await interaction.response.defer()
         await ensure_player(self.bot.db, interaction.user.id, interaction.user.display_name)
         dragons = await list_player_dragons(self.bot.db, self.bot.catalog, interaction.user.id)
         if not dragons:
             await interaction.followup.send("Bạn chưa sở hữu con rồng nào!")
             return
-        idx = max(1, min(len(dragons), so_thu_tu)) - 1
-        d = dragons[idx]
+        d = resolve_player_dragon(dragons, rong)
+        if d is None:
+            await interaction.followup.send(
+                f"⚠️ Không tìm thấy rồng khớp `{rong}`. Hãy chọn trực tiếp từ danh sách gợi ý hoặc dùng `/rong` để chọn bằng menu!",
+                ephemeral=True,
+            )
+            return
         png = await self.bot.renderer.render_dragon_card(
             d["species_id"], level=d["level"], stars=d["stars"], is_shiny=d["is_shiny"], nickname=d["nickname"]
         )
         roster_line = " • ".join(
-            f"`#{i+1}` {'📦' if x['habitat_id'] is None else '🏝️'}{x['name_vi']} (Lv.{x['level']})"
-            for i, x in enumerate(dragons[:8])
+            f"`#{x['species_id']}` {'📦' if x['habitat_id'] is None else '🏝️'}{x['name_vi']} (Lv.{x['level']})"
+            for x in dragons[:8]
         )
         loc_tag = "📦 Trong Kho" if d["habitat_id"] is None else "🏝️ Trên Đảo"
-        view = DragonDetailView(self.bot, interaction.user.id, interaction.user.display_name, d["dragon_uid"])
+        view = DragonDetailView(self.bot, interaction.user.id, interaction.user.display_name, d["dragon_uid"], dragons=dragons)
         await interaction.followup.send(
-            content=f"🐉 Đang xem **#{idx+1}/{len(dragons)}**: **{d['name_vi']}** ({loc_tag} • Cần **{d['next_level_food']:,} 🍖** lên cấp tiếp)\n{roster_line}",
+            content=(
+                f"🐉 Đang xem **`#{d['species_id']}` {d['name_vi']}** ({loc_tag} • "
+                f"Cần **{d['next_level_food']:,} 🍖** lên cấp tiếp • Tổng: {len(dragons)} rồng)\n{roster_line}"
+            ),
             file=discord.File(io.BytesIO(png), filename="dragon_card.png"),
             view=view,
         )
@@ -109,21 +139,24 @@ class CoreLoopCog(commands.Cog):
             await interaction.followup.send(f"⚠️ {exc}\nDanh sách Shop Vàng: {shop_hint}", ephemeral=True)
 
     @app_commands.command(name="lai", description="Ghép đôi 2 con rồng (≥ Lv.4) vào Hang Lai Tạo.")
-    @app_commands.describe(rong_1="Số thứ tự rồng 1 trong danh sách /rong", rong_2="Số thứ tự rồng 2 trong danh sách /rong", dung_da_bao_toan="Dùng 1 Đá Bảo Toàn (+20% tỉ lệ ra bậc cao)")
-    async def cmd_breed(self, interaction: discord.Interaction, rong_1: int, rong_2: int, dung_da_bao_toan: bool = False) -> None:
+    @app_commands.describe(rong_1="Chọn rồng bố/mẹ 1 từ danh sách (hoặc nhập ID vd: 001)", rong_2="Chọn rồng bố/mẹ 2 từ danh sách (hoặc nhập ID vd: 004)", dung_da_bao_toan="Dùng 1 Đá Bảo Toàn (+20% tỉ lệ ra bậc cao)")
+    @app_commands.autocomplete(rong_1=_dragon_autocomplete, rong_2=_dragon_autocomplete)
+    async def cmd_breed(self, interaction: discord.Interaction, rong_1: str, rong_2: str, dung_da_bao_toan: bool = False) -> None:
         await interaction.response.defer()
         await ensure_player(self.bot.db, interaction.user.id, interaction.user.display_name)
         dragons = await list_player_dragons(self.bot.db, self.bot.catalog, interaction.user.id)
-        if not (1 <= rong_1 <= len(dragons)) or not (1 <= rong_2 <= len(dragons)):
-            await interaction.followup.send(f"⚠️ Bạn hiện có {len(dragons)} con rồng. Hãy chọn số từ 1 đến {len(dragons)}!", ephemeral=True)
+        d1 = resolve_player_dragon(dragons, rong_1)
+        d2 = resolve_player_dragon(dragons, rong_2)
+        if d1 is None or d2 is None:
+            await interaction.followup.send("⚠️ Không tìm thấy con rồng bạn chọn — hãy chọn trực tiếp từ danh sách gợi ý của `/lai`!", ephemeral=True)
             return
         try:
             res = await start_breeding(
                 self.bot.db,
                 self.bot.catalog,
                 interaction.user.id,
-                dragons[rong_1 - 1]["dragon_uid"],
-                dragons[rong_2 - 1]["dragon_uid"],
+                d1["dragon_uid"],
+                d2["dragon_uid"],
                 use_breed_stone=dung_da_bao_toan,
             )
             r_res = await record_race_action(self.bot.db, interaction.user.id, "breed_or_hatch", amount=1)

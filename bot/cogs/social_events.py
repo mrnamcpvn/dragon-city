@@ -8,7 +8,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from bot.engine.dragon_engine import list_player_dragons
+from bot.engine.dragon_engine import list_player_dragons, resolve_player_dragon
 from bot.engine.economy import InsufficientFundsError, ensure_player
 from bot.engine.empower_engine import (
     SUMMON_ORB_COSTS,
@@ -57,41 +57,60 @@ class SocialEventsCog(commands.Cog):
         emb = discord.Embed(title=f"🔮 Kho Mảnh Rồng của {interaction.user.display_name}", description="\n".join(lines), color=discord.Color.purple())
         await interaction.followup.send(embed=emb, ephemeral=True)
 
+    async def _dragon_autocomplete(
+        self, interaction: discord.Interaction, current: str
+    ) -> list[app_commands.Choice[str]]:
+        dragons = await list_player_dragons(self.bot.db, self.bot.catalog, interaction.user.id)
+        q = (current or "").strip().lower().lstrip("#")
+        choices: list[app_commands.Choice[str]] = []
+        for d in dragons:
+            loc = "Kho" if d["habitat_id"] is None else "Đảo"
+            star_txt = f" {d['stars']}★" if d["stars"] else ""
+            label = f"#{d['species_id']} {d['name_vi']} (Lv.{d['level']}{star_txt} • {loc})"
+            if not q or q in label.lower() or q in d["species_id"]:
+                choices.append(app_commands.Choice(name=label[:100], value=d["dragon_uid"]))
+            if len(choices) >= 25:
+                break
+        return choices
+
     @app_commands.command(name="phanra", description="Phân rã (Recall) 1 con rồng trùng lặp để lấy 40–100 Mảnh Rồng (Orbs).")
-    @app_commands.describe(so_thu_tu="Số thứ tự con rồng trong /rong muốn phân rã")
-    async def cmd_recall(self, interaction: discord.Interaction, so_thu_tu: int) -> None:
+    @app_commands.describe(rong="Chọn con rồng muốn phân rã từ danh sách (hoặc nhập ID vd: 001)")
+    @app_commands.autocomplete(rong=_dragon_autocomplete)
+    async def cmd_recall(self, interaction: discord.Interaction, rong: str) -> None:
         await interaction.response.defer(ephemeral=True)
         await ensure_player(self.bot.db, interaction.user.id, interaction.user.display_name)
         dragons = await list_player_dragons(self.bot.db, self.bot.catalog, interaction.user.id)
-        if not (1 <= so_thu_tu <= len(dragons)):
-            await interaction.followup.send("⚠️ Số thứ tự rồng không hợp lệ.", ephemeral=True)
+        d = resolve_player_dragon(dragons, rong)
+        if d is None:
+            await interaction.followup.send("⚠️ Không tìm thấy rồng này — hãy chọn trực tiếp từ danh sách gợi ý!", ephemeral=True)
             return
         try:
-            res = await recall_dragon(self.bot.db, self.bot.catalog, interaction.user.id, dragons[so_thu_tu - 1]["dragon_uid"])
+            res = await recall_dragon(self.bot.db, self.bot.catalog, interaction.user.id, d["dragon_uid"])
             await interaction.followup.send(
-                f"🔮 Đã phân rã **{res['name_vi']}** → thu về **+{res['orbs_gained']} Mảnh** (Tổng hiện có: **{res['total_orbs']}** mảnh)!",
+                f"🔮 Đã phân rã **`#{d['species_id']}` {res['name_vi']}** → thu về **+{res['orbs_gained']} Mảnh** (Tổng hiện có: **{res['total_orbs']}** mảnh)!",
                 ephemeral=True,
             )
         except ValueError as exc:
             await interaction.followup.send(f"⚠️ {exc}", ephemeral=True)
 
     @app_commands.command(name="nangsao", description="Nâng Sao (Empower 0★ → 5★) cho rồng bằng Mảnh Rồng cùng loài.")
-    @app_commands.describe(so_thu_tu="Số thứ tự con rồng trong /rong muốn nâng sao")
-    async def cmd_empower(self, interaction: discord.Interaction, so_thu_tu: int) -> None:
+    @app_commands.describe(rong="Chọn con rồng muốn nâng sao từ danh sách (hoặc nhập ID vd: 001)")
+    @app_commands.autocomplete(rong=_dragon_autocomplete)
+    async def cmd_empower(self, interaction: discord.Interaction, rong: str) -> None:
         await interaction.response.defer()
         await ensure_player(self.bot.db, interaction.user.id, interaction.user.display_name)
         dragons = await list_player_dragons(self.bot.db, self.bot.catalog, interaction.user.id)
-        if not (1 <= so_thu_tu <= len(dragons)):
-            await interaction.followup.send("⚠️ Số thứ tự rồng không hợp lệ.", ephemeral=True)
+        d = resolve_player_dragon(dragons, rong)
+        if d is None:
+            await interaction.followup.send("⚠️ Không tìm thấy rồng này — hãy chọn trực tiếp từ danh sách gợi ý!", ephemeral=True)
             return
-        d = dragons[so_thu_tu - 1]
         try:
             res = await empower_dragon(self.bot.db, self.bot.catalog, interaction.user.id, d["dragon_uid"])
             png = await self.bot.renderer.render_dragon_card(
                 res["species_id"], level=d["level"], stars=res["new_stars"], is_shiny=d["is_shiny"]
             )
             await interaction.followup.send(
-                content=f"⭐ **{interaction.user.display_name}** vừa nâng sao **{res['name_vi']}** lên **{res['new_stars']}★** (-{res['orbs_spent']} mảnh)!",
+                content=f"⭐ **{interaction.user.display_name}** vừa nâng sao **`#{d['species_id']}` {res['name_vi']}** lên **{res['new_stars']}★** (-{res['orbs_spent']} mảnh)!",
                 file=discord.File(io.BytesIO(png), filename="empowered.png"),
             )
         except ValueError as exc:

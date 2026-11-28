@@ -41,6 +41,11 @@ class CombatWildCog(commands.Cog):
             eligible.append(d)
         if not eligible:
             return []
+        # Always pick the player's strongest eligible dragons for Arena regardless of stable ID roster order
+        eligible.sort(
+            key=lambda d: (d["level"], d["stars"], d["stats"]["atk"] + d["stats"]["hp"]),
+            reverse=True,
+        )
         team: list[dict] = []
         mythics = 0
         for d in eligible:

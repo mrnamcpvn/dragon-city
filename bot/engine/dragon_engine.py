@@ -50,11 +50,12 @@ async def list_player_dragons(
     catalog: GameCatalog,
     user_id: int,
 ) -> list[dict[str, Any]]:
+    """Return all dragons of a player in a STABLE, fixed order by Dragon Species ID (#001..#120) then rowid."""
     cur = await db.execute(
         """
-        SELECT * FROM player_dragons
+        SELECT rowid AS stable_id, * FROM player_dragons
         WHERE user_id = ?
-        ORDER BY level DESC, stars DESC, created_at ASC
+        ORDER BY CAST(species_id AS INTEGER) ASC, created_at ASC, rowid ASC
         """,
         (user_id,),
     )
@@ -66,6 +67,7 @@ async def list_player_dragons(
         st = int(r["stars"])
         out.append(
             {
+                "stable_id": int(r["stable_id"]),
                 "dragon_uid": r["dragon_uid"],
                 "species_id": r["species_id"],
                 "name_vi": sp.name_vi,
@@ -83,6 +85,53 @@ async def list_player_dragons(
             }
         )
     return out
+
+
+def resolve_player_dragon(dragons: list[dict[str, Any]], query: str | int | None) -> dict[str, Any] | None:
+    """
+    Resolve a player's dragon stably by:
+    1) exact dragon_uid (from Discord autocomplete / dropdown),
+    2) exact species_id (#001..#120, e.g. '009' or '9' or '#009'),
+    3) exact stable_id (e.g. 'id:15'),
+    4) 1-based position in the stable ID-ordered list (backward-compatible),
+    5) case-insensitive Vietnamese name substring.
+    """
+    if not dragons:
+        return None
+    if query is None or str(query).strip() == "":
+        return dragons[0]
+
+    q = str(query).strip()
+    # 1. Exact UID match
+    for d in dragons:
+        if d["dragon_uid"] == q:
+            return d
+
+    # 2. Explicit stable_id prefix
+    if q.lower().startswith("id:") and q[3:].isdigit():
+        sid_num = int(q[3:])
+        for d in dragons:
+            if d["stable_id"] == sid_num:
+                return d
+
+    # 3. Numeric query -> prioritize Dragon Species ID (#001..#120), fallback to stable 1-based list index
+    clean_num = q.lstrip("#")
+    if clean_num.isdigit():
+        sp_code = clean_num.zfill(3)
+        for d in dragons:
+            if d["species_id"] == sp_code:
+                return d
+        idx = int(clean_num)
+        if 1 <= idx <= len(dragons):
+            return dragons[idx - 1]
+        return None
+
+    # 4. Name substring match
+    q_low = q.lower()
+    for d in dragons:
+        if q_low in d["name_vi"].lower() or (d.get("nickname") and q_low in d["nickname"].lower()):
+            return d
+    return None
 
 
 async def feed_dragon(

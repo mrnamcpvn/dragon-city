@@ -23,6 +23,7 @@ from bot.engine.economy import (
 )
 from bot.engine.empower_engine import grant_orbs_in_tx
 from bot.engine.race_engine import (
+    enroll_all_players_in_race,
     get_active_race,
     get_race_leaderboard,
     settle_heroic_race,
@@ -121,7 +122,11 @@ async def admin_dashboard(request: Request, msg: str = "", err: str = ""):
         ledger = [dict(r) for r in await l_cur.fetchall()]
 
         active_race = await get_active_race(db)
-        race_lb = await get_race_leaderboard(db, int(active_race["race_id"])) if active_race else []
+        if active_race:
+            await enroll_all_players_in_race(db, int(active_race["race_id"]))
+            race_lb = await get_race_leaderboard(db, int(active_race["race_id"]))
+        else:
+            race_lb = []
     finally:
         await db.close()
 
@@ -144,10 +149,18 @@ async def admin_dashboard(request: Request, msg: str = "", err: str = ""):
     )
 
 
+def _resolve_target_user_id(user_id: str, custom_user_id: str) -> int:
+    raw = (custom_user_id or "").strip() or (user_id or "").strip()
+    if not raw or not raw.isdigit():
+        raise ValueError("Vui lòng chọn người chơi từ danh sách hoặc nhập Discord User ID hợp lệ.")
+    return int(raw)
+
+
 @app.post("/admin/grant_currency")
 async def admin_grant_currency(
     request: Request,
-    user_id: int = Form(...),
+    user_id: str = Form(""),
+    custom_user_id: str = Form(""),
     currency: str = Form(...),
     delta: int = Form(...),
     reason: str = Form("admin_donate"),
@@ -155,13 +168,17 @@ async def admin_grant_currency(
 ):
     if not _is_authed(request):
         return JSONResponse({"ok": False, "error": "Unauthorized"}, status_code=401)
+    try:
+        target_uid = _resolve_target_user_id(user_id, custom_user_id)
+    except ValueError as exc:
+        return RedirectResponse(url=f"/admin?err={exc}", status_code=303)
     db = await open_db(_get_db_path(request))
     try:
-        await ensure_player(db, user_id)
+        await ensure_player(db, target_uid)
         ref = bill_ref.strip() or None
-        new_bal = await apply_currency_delta(db, user_id, currency, delta, reason.strip() or "admin_grant", ref_id=ref)
+        new_bal = await apply_currency_delta(db, target_uid, currency, delta, reason.strip() or "admin_grant", ref_id=ref)
         return RedirectResponse(
-            url=f"/admin?msg=Đã+cập+nhật+{delta:+d}+{currency}+cho+{user_id}+(Số+dư:+{new_bal:,})",
+            url=f"/admin?msg=Đã+cập+nhật+{delta:+d}+{currency}+cho+{target_uid}+(Số+dư:+{new_bal:,})",
             status_code=303,
         )
     except (ValueError, InsufficientFundsError, DuplicateTransactionError) as exc:
@@ -173,7 +190,8 @@ async def admin_grant_currency(
 @app.post("/admin/grant_dragon")
 async def admin_grant_dragon(
     request: Request,
-    user_id: int = Form(...),
+    user_id: str = Form(""),
+    custom_user_id: str = Form(""),
     species_id: str = Form(...),
     level: int = Form(1),
     stars: int = Form(0),
@@ -181,6 +199,10 @@ async def admin_grant_dragon(
 ):
     if not _is_authed(request):
         return JSONResponse({"ok": False, "error": "Unauthorized"}, status_code=401)
+    try:
+        target_uid = _resolve_target_user_id(user_id, custom_user_id)
+    except ValueError as exc:
+        return RedirectResponse(url=f"/admin?err={exc}", status_code=303)
     catalog = load_catalog(settings.data_dir, active_phase=settings.active_phase)
     sid = species_id.zfill(3)
     if sid not in catalog.dragons:
@@ -191,19 +213,19 @@ async def admin_grant_dragon(
 
     db = await open_db(_get_db_path(request))
     try:
-        await ensure_player(db, user_id)
+        await ensure_player(db, target_uid)
         await db.execute("BEGIN IMMEDIATE")
         await db.execute(
             """
             INSERT INTO player_dragons (dragon_uid, user_id, species_id, level, stars, is_shiny, habitat_id, status, created_at)
             VALUES (?, ?, ?, ?, ?, ?, NULL, 'IDLE', ?)
             """,
-            (uuid.uuid4().hex, user_id, sid, lv, st, 1 if is_shiny else 0, ts),
+            (uuid.uuid4().hex, target_uid, sid, lv, st, 1 if is_shiny else 0, ts),
         )
         await db.execute("COMMIT")
         sp = catalog.dragons[sid]
         return RedirectResponse(
-            url=f"/admin?msg=Đã+tặng+{sp.name_vi}+Lv.{lv}+{st}★+cho+{user_id}",
+            url=f"/admin?msg=Đã+tặng+{sp.name_vi}+Lv.{lv}+{st}★+cho+{target_uid}",
             status_code=303,
         )
     finally:
@@ -213,24 +235,29 @@ async def admin_grant_dragon(
 @app.post("/admin/grant_orbs")
 async def admin_grant_orbs(
     request: Request,
-    user_id: int = Form(...),
+    user_id: str = Form(""),
+    custom_user_id: str = Form(""),
     species_id: str = Form(...),
     amount: int = Form(...),
 ):
     if not _is_authed(request):
         return JSONResponse({"ok": False, "error": "Unauthorized"}, status_code=401)
+    try:
+        target_uid = _resolve_target_user_id(user_id, custom_user_id)
+    except ValueError as exc:
+        return RedirectResponse(url=f"/admin?err={exc}", status_code=303)
     catalog = load_catalog(settings.data_dir, active_phase=settings.active_phase)
     sid = species_id.zfill(3)
     if sid not in catalog.dragons or amount <= 0:
         return RedirectResponse(url="/admin?err=Tham+số+Mảnh+không+hợp+lệ", status_code=303)
     db = await open_db(_get_db_path(request))
     try:
-        await ensure_player(db, user_id)
+        await ensure_player(db, target_uid)
         await db.execute("BEGIN IMMEDIATE")
-        total = await grant_orbs_in_tx(db, user_id, sid, amount)
+        total = await grant_orbs_in_tx(db, target_uid, sid, amount)
         await db.execute("COMMIT")
         return RedirectResponse(
-            url=f"/admin?msg=Đã+cấp+{amount}+Mảnh+#{sid}+cho+{user_id}+(Tổng:+{total})",
+            url=f"/admin?msg=Đã+cấp+{amount}+Mảnh+#{sid}+cho+{target_uid}+(Tổng:+{total})",
             status_code=303,
         )
     finally:

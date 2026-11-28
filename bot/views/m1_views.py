@@ -461,11 +461,78 @@ class FarmView(OwnerGuardView):
         await self._do_plant(interaction, "starfruit_24h")
 
 
+class DragonSwitchSelect(discord.ui.Select):
+    """Dropdown directly inside /rong to switch between any owned dragon sorted stably by Dragon ID."""
+
+    def __init__(self, dragons: list[dict], current_uid: str) -> None:
+        options: list[discord.SelectOption] = []
+        for d in dragons[:25]:
+            loc = "📦 Kho" if d["habitat_id"] is None else "🏝️ Đảo"
+            star_txt = f" {d['stars']}★" if d["stars"] else ""
+            shiny_txt = " ✨" if d["is_shiny"] else ""
+            options.append(
+                discord.SelectOption(
+                    label=f"#{d['species_id']} {d['name_vi']}{shiny_txt} (Lv.{d['level']}{star_txt})"[:100],
+                    value=d["dragon_uid"],
+                    emoji="📦" if d["habitat_id"] is None else "🐉",
+                    description=f"{loc} • Bậc {d['rarity']} • ID cố định #{d['species_id']}",
+                    default=(d["dragon_uid"] == current_uid),
+                )
+            )
+        super().__init__(placeholder="Chọn nhanh rồng khác trong bộ sưu tập...", options=options, row=0)
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        view: DragonDetailView = self.view
+        await interaction.response.defer()
+        chosen_uid = self.values[0]
+        dragons = await list_player_dragons(view.bot.db, view.bot.catalog, view.owner_id)
+        d = next((x for x in dragons if x["dragon_uid"] == chosen_uid), None)
+        if d is None:
+            await interaction.followup.send("⚠️ Không tìm thấy con rồng này.", ephemeral=True)
+            return
+        view.dragon_uid = d["dragon_uid"]
+        view.rebuild_selector(dragons)
+        png = await view.bot.renderer.render_dragon_card(
+            d["species_id"], level=d["level"], stars=d["stars"], is_shiny=d["is_shiny"], nickname=d["nickname"]
+        )
+        loc_tag = "📦 Trong Kho" if d["habitat_id"] is None else "🏝️ Trên Đảo"
+        roster_line = " • ".join(
+            f"`#{x['species_id']}` {'📦' if x['habitat_id'] is None else '🏝️'}{x['name_vi']} (Lv.{x['level']})"
+            for x in dragons[:8]
+        )
+        await interaction.edit_original_response(
+            content=(
+                f"🐉 Đang xem **`#{d['species_id']}` {d['name_vi']}** ({loc_tag} • "
+                f"Cần **{d['next_level_food']:,} 🍖** lên cấp tiếp • Tổng: {len(dragons)} rồng)\n{roster_line}"
+            ),
+            attachments=[_png_file(png, "dragon_card.png")],
+            view=view,
+        )
+
+
 class DragonDetailView(OwnerGuardView):
-    def __init__(self, bot: "DragonRealmBot", owner_id: int, username: str, dragon_uid: str) -> None:
+    def __init__(
+        self,
+        bot: "DragonRealmBot",
+        owner_id: int,
+        username: str,
+        dragon_uid: str,
+        dragons: list[dict] | None = None,
+    ) -> None:
         super().__init__(bot, owner_id)
         self.username = username
         self.dragon_uid = dragon_uid
+        self._selector: DragonSwitchSelect | None = None
+        if dragons:
+            self.rebuild_selector(dragons)
+
+    def rebuild_selector(self, dragons: list[dict]) -> None:
+        if self._selector is not None:
+            self.remove_item(self._selector)
+            self._selector = None
+        if dragons:
+            self._selector = DragonSwitchSelect(dragons, self.dragon_uid)
+            self.add_item(self._selector)
 
     async def _do_feed(self, interaction: discord.Interaction, levels: int) -> None:
         await interaction.response.defer()
@@ -473,11 +540,13 @@ class DragonDetailView(OwnerGuardView):
             res = await feed_dragon(self.bot.db, self.bot.catalog, self.owner_id, self.dragon_uid, levels=levels)
             r_res = await record_race_action(self.bot.db, self.owner_id, "feed_dragon", amount=max(1, levels))
             race_note = format_race_credit_note(r_res)
+            dragons = await list_player_dragons(self.bot.db, self.bot.catalog, self.owner_id)
+            self.rebuild_selector(dragons)
             card_png = await self.bot.renderer.render_dragon_card(
                 res["species_id"], level=res["new_level"], stars=res["stars"], is_shiny=res["is_shiny"]
             )
             msg = (
-                f"🍖 **{res['name_vi']}** đã lên **Lv.{res['new_level']}** "
+                f"🍖 **`#{res['species_id']}` {res['name_vi']}** đã lên **Lv.{res['new_level']}** "
                 f"(-{res['food_spent']:,} 🍖 | Còn: {res['new_food_balance']:,} 🍖){race_note}"
             )
             await interaction.edit_original_response(content=msg, attachments=[_png_file(card_png, "dragon.png")], view=self)
@@ -498,15 +567,15 @@ class DragonDetailView(OwnerGuardView):
         except (ValueError, InsufficientFundsError) as exc:
             await interaction.followup.send(f"⚠️ {exc}", ephemeral=True)
 
-    @discord.ui.button(label="Cho Ăn +1 Cấp", emoji="🍖", style=discord.ButtonStyle.success)
+    @discord.ui.button(label="Cho Ăn +1 Cấp", emoji="🍖", style=discord.ButtonStyle.success, row=1)
     async def btn_feed1(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         await self._do_feed(interaction, 1)
 
-    @discord.ui.button(label="Cho Ăn +5 Cấp", emoji="🍗", style=discord.ButtonStyle.primary)
+    @discord.ui.button(label="Cho Ăn +5 Cấp", emoji="🍗", style=discord.ButtonStyle.primary, row=1)
     async def btn_feed5(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         await self._do_feed(interaction, 5)
 
-    @discord.ui.button(label="Xếp Chuồng / Kho", emoji="🏝️", style=discord.ButtonStyle.secondary)
+    @discord.ui.button(label="Xếp Chuồng / Kho", emoji="🏝️", style=discord.ButtonStyle.secondary, row=1)
     async def btn_move_habitat(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         all_dragons = await list_player_dragons(self.bot.db, self.bot.catalog, self.owner_id)
         d = next((x for x in all_dragons if x["dragon_uid"] == self.dragon_uid), None)
