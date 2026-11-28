@@ -13,6 +13,7 @@ from bot.config import settings
 from bot.db.schema import open_db
 from bot.engine.arena_rules import get_current_week_info
 from bot.engine.catalog import RARITY_META, calc_stats, load_catalog
+from bot.engine.dragon_engine import get_dragon_leaderboards
 from bot.engine.empower_engine import list_open_trades
 from bot.engine.race_engine import enroll_all_players_in_race, get_active_race, get_race_leaderboard
 
@@ -143,10 +144,18 @@ async def api_live_state(request: Request) -> dict[str, Any]:
                 "remaining_sec": max(0, int(race["ends_at"]) - int(time.time())),
                 "leaderboard": lb,
             }
+        dragon_bxh = await get_dragon_leaderboards(db, catalog, limit=15)
     finally:
         await db.close()
 
-    return {"players": players, "trades": trades, "race": race_data}
+    return {
+        "players": players,
+        "trades": trades,
+        "race": race_data,
+        "top_dragons": dragon_bxh["top_dragons"],
+        "top_teams": dragon_bxh["top_teams"],
+        "top_collectors": dragon_bxh["top_collectors"],
+    }
 
 
 @router.post("/api/portal/demo_gacha")

@@ -8,7 +8,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from bot.engine.dragon_engine import list_player_dragons, resolve_player_dragon
+from bot.engine.dragon_engine import get_dragon_leaderboards, list_player_dragons, resolve_player_dragon
 from bot.engine.economy import InsufficientFundsError, ensure_player
 from bot.engine.empower_engine import (
     SUMMON_ORB_COSTS,
@@ -116,6 +116,80 @@ class HeroicRaceView(discord.ui.View):
     async def _on_refresh(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer()
         await self._render_update(interaction)
+
+
+def _build_bxh_embed(data: dict, tab: str) -> discord.Embed:
+    if tab == "teams":
+        rows = data["top_teams"]
+        lines = [
+            f"`#{r['rank']:02d}` **{r['username']}** — ⚔️ **{r['top3_power']:,} LC** "
+            f"*(Chủ lực: `#{r['best_dragon_species_id']}` {r['best_dragon_name']} Lv.{r['best_dragon_level']})*"
+            for r in rows[:13]
+        ] or ["Chưa có dữ liệu đội hình."]
+        emb = discord.Embed(
+            title="⚔️ BXH Đội Hình 3v3 Mạnh Nhất Server",
+            description="\n".join(lines),
+            color=discord.Color.orange(),
+        )
+        emb.set_footer(text="Tính theo tổng Lực Chiến (LC) của 3 con rồng mạnh nhất mỗi người chơi.")
+        return emb
+
+    if tab == "collectors":
+        rows = data["top_collectors"]
+        cap = data["catalog_size"]
+        lines = [
+            f"`#{r['rank']:02d}` **{r['username']}** — 📚 **{r['unique_species']}/{cap} loài** "
+            f"*(Tổng: {r['total_dragons']} 🐉" + (f" • ✨ {r['shiny_count']} Shiny" if r["shiny_count"] else "") + ")*"
+            for r in rows[:13]
+        ] or ["Chưa có dữ liệu sưu tập."]
+        emb = discord.Embed(
+            title="📚 BXH Vua Sưu Tập Rồng (Dragon Master)",
+            description="\n".join(lines),
+            color=discord.Color.teal(),
+        )
+        emb.set_footer(text=f"Đếm số loài rồng khác nhau đã sở hữu trên tổng {cap} loài Giai đoạn hiện tại.")
+        return emb
+
+    rows = data["top_dragons"]
+    lines = []
+    for r in rows[:12]:
+        star_txt = f" {r['stars']}★" if r["stars"] else ""
+        shiny_txt = " ✨" if r["is_shiny"] else ""
+        lines.append(
+            f"`#{r['rank']:02d}` **`#{r['species_id']}` {r['name_vi']}** ({r['rarity']}{shiny_txt} • Lv.{r['level']}{star_txt}) "
+            f"— 💥 **{r['power']:,} LC** • 👤 *{r['owner_name']}*"
+        )
+    emb = discord.Embed(
+        title="🐉 BXH Top Rồng Mạnh Nhất Server",
+        description="\n".join(lines) if lines else "Chưa có con rồng nào trên server.",
+        color=discord.Color.gold(),
+    )
+    emb.set_footer(text="Bấm các nút bên dưới để chuyển giữa Top Rồng, Top Đội Hình 3v3 và Top Sưu Tập!")
+    return emb
+
+
+class LeaderboardView(discord.ui.View):
+    def __init__(self, bot: "DragonRealmBot") -> None:
+        super().__init__(timeout=240.0)
+        self.bot = bot
+
+    async def _switch(self, interaction: discord.Interaction, tab: str) -> None:
+        await interaction.response.defer()
+        data = await get_dragon_leaderboards(self.bot.db, self.bot.catalog, limit=15)
+        emb = _build_bxh_embed(data, tab)
+        await interaction.edit_original_response(embed=emb, view=self)
+
+    @discord.ui.button(label="Top Rồng Mạnh Nhất", emoji="🐉", style=discord.ButtonStyle.primary)
+    async def btn_dragons(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        await self._switch(interaction, "dragons")
+
+    @discord.ui.button(label="Top Đội Hình 3v3", emoji="⚔️", style=discord.ButtonStyle.danger)
+    async def btn_teams(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        await self._switch(interaction, "teams")
+
+    @discord.ui.button(label="Vua Sưu Tập", emoji="📚", style=discord.ButtonStyle.success)
+    async def btn_collectors(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        await self._switch(interaction, "collectors")
 
 
 class SocialEventsCog(commands.Cog):
@@ -319,6 +393,17 @@ class SocialEventsCog(commands.Cog):
             file=discord.File(io.BytesIO(png), filename="heroic_race.png"),
             view=view,
         )
+
+    @app_commands.command(name="bxh", description="Xem Bảng Xếp Hạng Rồng Mạnh Nhất, Đội Hình 3v3 và Vua Sưu Tập toàn server.")
+    @app_commands.describe(loai="Chọn tab mở đầu: rong (Top Rồng), doihinh (Top 3v3), suutap (Vua Sưu Tập)")
+    async def cmd_leaderboard(self, interaction: discord.Interaction, loai: str = "rong") -> None:
+        await interaction.response.defer()
+        await ensure_player(self.bot.db, interaction.user.id, interaction.user.display_name)
+        data = await get_dragon_leaderboards(self.bot.db, self.bot.catalog, limit=15)
+        tab_map = {"rong": "dragons", "doihinh": "teams", "suutap": "collectors"}
+        tab = tab_map.get(loai.strip().lower(), "dragons")
+        emb = _build_bxh_embed(data, tab)
+        await interaction.followup.send(embed=emb, view=LeaderboardView(self.bot))
 
     @app_commands.command(name="shop", description="Cửa hàng Gems (Hạ tầng VIP, Lưới Hoàng Kim, Rương Mythic Pity 10, Pháo Hoa Đảo).")
     @app_commands.describe(mua_ma="Mã vật phẩm muốn mua (bỏ trống để xem danh sách)")

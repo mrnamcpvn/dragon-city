@@ -203,6 +203,14 @@
         <h2>⚔️ BXH Đấu Trường ELO (Top 13)</h2>
         <div id="elo-box">Đang tải bảng xếp hạng...</div>
       </div>
+      <div class="live-card">
+        <h2>🐉 BXH Top Rồng Mạnh Nhất Server</h2>
+        <div id="top-dragons-box">Đang tải bảng xếp hạng rồng...</div>
+      </div>
+      <div class="live-card">
+        <h2>📚 Vua Sưu Tập &amp; Lực Chiến Đội Hình</h2>
+        <div id="collectors-box">Đang tải bảng sưu tập...</div>
+      </div>
       <div class="live-card" style="grid-column: 1 / -1;">
         <h2>🏪 Chợ Trao Đổi Mảnh Rồng (Open Trades)</h2>
         <div id="trade-box">Đang tải chợ giao dịch...</div>
@@ -366,6 +374,37 @@ async function loadLive() {
     <table><thead><tr><th>#</th><th>Tay Đua</th><th>Tiến Độ</th><th>Nhiệm Vụ</th></tr></thead><tbody>
       ${race.leaderboard.map(r => `<tr><td>#${r.rank}</td><td>${r.username}</td><td>Vòng ${r.lap} • C${r.node}</td><td>${r.task_label} (${r.progress_count}/${r.target_count})</td></tr>`).join('')}
     </tbody></table>` : '<p style="color:#94a3b8;">Hiện chưa có mùa Heroic Race nào đang diễn ra.</p>';
+
+  const topDragons = data.top_dragons || [];
+  document.getElementById('top-dragons-box').innerHTML = topDragons.length ? `
+    <table><thead><tr><th>#</th><th>Rồng</th><th>Cấp</th><th>💥 Lực Chiến</th><th>Chủ Nhân</th></tr></thead><tbody>
+      ${topDragons.slice(0, 12).map(d => `
+        <tr>
+          <td>#${d.rank}</td>
+          <td style="display:flex;align-items:center;gap:8px;">
+            <img src="${d.sprite}" style="width:32px;height:32px;object-fit:contain;">
+            <span><strong>#${d.species_id} ${d.name_vi}</strong> <span style="color:${d.rarity_color};font-weight:800;">(${d.rarity})</span>${d.is_shiny ? ' ✨' : ''}</span>
+          </td>
+          <td>Lv.${d.level}${d.stars ? ` • ${d.stars}★` : ''}</td>
+          <td style="color:#fde047;font-weight:800;">${d.power.toLocaleString()}</td>
+          <td>${d.owner_name}</td>
+        </tr>
+      `).join('')}
+    </tbody></table>` : '<p style="color:#94a3b8;">Chưa có dữ liệu rồng.</p>';
+
+  const collectors = data.top_collectors || [];
+  document.getElementById('collectors-box').innerHTML = collectors.length ? `
+    <table><thead><tr><th>#</th><th>Người Chơi</th><th>📚 Loài</th><th>🐉 Tổng</th><th>⚔️ Top 3 LC</th></tr></thead><tbody>
+      ${collectors.slice(0, 13).map(c => `
+        <tr>
+          <td>#${c.rank}</td>
+          <td><strong>${c.username}</strong>${c.shiny_count ? ` <span style="color:#fde047;">(✨${c.shiny_count})</span>` : ''}</td>
+          <td style="color:#7dd3fc;font-weight:800;">${c.unique_species}</td>
+          <td>${c.total_dragons}</td>
+          <td style="color:#fbbf24;font-weight:800;">${c.top3_power.toLocaleString()}</td>
+        </tr>
+      `).join('')}
+    </tbody></table>` : '<p style="color:#94a3b8;">Chưa có dữ liệu sưu tập.</p>';
 
   document.getElementById('trade-box').innerHTML = data.trades.length ? `
     <table><thead><tr><th>ID</th><th>Người Đăng</th><th>Đưa Ra</th><th>Muốn Nhận</th></tr></thead><tbody>

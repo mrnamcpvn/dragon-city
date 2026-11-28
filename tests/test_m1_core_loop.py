@@ -437,3 +437,35 @@ async def test_dragon_list_order_is_stable_by_species_id_even_after_feeding(tmp_
         assert resolve_player_dragon(after, "băng lôi")["dragon_uid"] == "d023"
     finally:
         await db.close()
+
+
+@pytest.mark.asyncio
+async def test_dragon_leaderboards_ranking(tmp_path: Path):
+    from bot.engine.dragon_engine import get_dragon_leaderboards
+
+    catalog = load_catalog(ROOT / "data", active_phase=1)
+    db = await open_db(tmp_path / "bxh.db")
+    t0 = 1_700_000_000
+    try:
+        await ensure_player(db, 2101, "CollectorPro", now=t0)
+        await ensure_player(db, 2102, "WhaleHeroic", now=t0)
+        # CollectorPro has 4 unique species (001, 004 starter + 002, 003)
+        await db.execute(
+            """
+            INSERT INTO player_dragons (dragon_uid, user_id, species_id, level, stars, is_shiny, status, created_at)
+            VALUES ('c1', 2101, '002', 10, 0, 1, 'IDLE', ?),
+                   ('c2', 2101, '003', 10, 0, 0, 'IDLE', ?),
+                   ('w1', 2102, '056', 40, 5, 1, 'IDLE', ?)
+            """,
+            (t0 + 1, t0 + 2, t0 + 3),
+        )
+        await db.commit()
+
+        bxh = await get_dragon_leaderboards(db, catalog, limit=10)
+        assert bxh["top_dragons"][0]["species_id"] == "056"
+        assert bxh["top_dragons"][0]["owner_name"] == "WhaleHeroic"
+        assert bxh["top_teams"][0]["username"] == "WhaleHeroic"
+        assert bxh["top_collectors"][0]["username"] == "CollectorPro"
+        assert bxh["top_collectors"][0]["unique_species"] == 4
+    finally:
+        await db.close()

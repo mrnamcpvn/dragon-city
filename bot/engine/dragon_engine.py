@@ -9,6 +9,7 @@ import aiosqlite
 from bot.engine.catalog import (
     GameCatalog,
     MAX_LEVEL,
+    RARITY_META,
     calc_stats,
     get_evolution_stage,
 )
@@ -38,6 +39,138 @@ def food_cost_for_next_level(current_level: int) -> int:
         return 0
     lv = max(1, current_level)
     return int(round(35 * (lv ** 2.38)))
+
+
+def calc_dragon_power(stats: dict[str, int]) -> int:
+    """Combat Power (Lực Chiến) index for a dragon based on effective HP/ATK/SPD."""
+    return int(round(stats["hp"] * 0.25 + stats["atk"] * 1.8 + stats["spd"] * 15))
+
+
+async def get_dragon_leaderboards(
+    db: aiosqlite.Connection,
+    catalog: GameCatalog,
+    limit: int = 15,
+) -> dict[str, Any]:
+    """
+    Compute server-wide dragon leaderboards:
+    - top_dragons: strongest individual dragons by Combat Power (CP)
+    - top_teams: players ranked by sum of their top 3 dragons' CP
+    - top_collectors: players ranked by unique dragon species collected
+    """
+    cur = await db.execute(
+        """
+        SELECT d.dragon_uid, d.user_id, p.username, d.species_id, d.nickname,
+               d.level, d.stars, d.is_shiny, d.created_at
+        FROM player_dragons d
+        JOIN players p ON p.user_id = d.user_id
+        """
+    )
+    rows = await cur.fetchall()
+
+    all_dragons: list[dict[str, Any]] = []
+    by_user: dict[int, dict[str, Any]] = {}
+
+    for r in rows:
+        sid = str(r["species_id"])
+        if sid not in catalog.dragons:
+            continue
+        sp = catalog.dragons[sid]
+        lv = int(r["level"])
+        st = int(r["stars"])
+        shiny = bool(r["is_shiny"])
+        stats = calc_stats(sp, lv, st)
+        power = calc_dragon_power(stats)
+        stage = get_evolution_stage(lv)
+        uid = int(r["user_id"])
+        uname = r["username"] or f"Player {uid}"
+        rmeta = RARITY_META[sp.rarity]
+
+        entry = {
+            "dragon_uid": r["dragon_uid"],
+            "owner_id": uid,
+            "owner_name": uname,
+            "species_id": sid,
+            "name_vi": r["nickname"] or sp.name_vi,
+            "species_name": sp.name_vi,
+            "rarity": sp.rarity,
+            "rarity_color": rmeta["color"],
+            "level": lv,
+            "stars": st,
+            "is_shiny": shiny,
+            "power": power,
+            "hp": stats["hp"],
+            "atk": stats["atk"],
+            "spd": stats["spd"],
+            "sprite": f"/assets/dragons/{sp.id}_{sp.slug}/{stage}.webp",
+        }
+        all_dragons.append(entry)
+
+        u = by_user.setdefault(
+            uid,
+            {
+                "user_id": uid,
+                "username": uname,
+                "species_set": set(),
+                "total_dragons": 0,
+                "shiny_count": 0,
+                "powers": [],
+                "best_dragon": None,
+            },
+        )
+        u["species_set"].add(sid)
+        u["total_dragons"] += 1
+        if shiny:
+            u["shiny_count"] += 1
+        u["powers"].append(power)
+        if u["best_dragon"] is None or power > u["best_dragon"]["power"]:
+            u["best_dragon"] = entry
+
+    all_dragons.sort(
+        key=lambda x: (x["power"], x["level"], x["stars"], RARITY_META[x["rarity"]]["order"]),
+        reverse=True,
+    )
+    top_dragons = [{**d, "rank": i + 1} for i, d in enumerate(all_dragons[:limit])]
+
+    player_summaries: list[dict[str, Any]] = []
+    for u in by_user.values():
+        sorted_p = sorted(u["powers"], reverse=True)
+        top3_power = sum(sorted_p[:3])
+        best = u["best_dragon"]
+        player_summaries.append(
+            {
+                "user_id": u["user_id"],
+                "username": u["username"],
+                "unique_species": len(u["species_set"]),
+                "total_dragons": u["total_dragons"],
+                "shiny_count": u["shiny_count"],
+                "top3_power": top3_power,
+                "best_dragon_name": best["name_vi"] if best else "",
+                "best_dragon_species_id": best["species_id"] if best else "",
+                "best_dragon_level": best["level"] if best else 0,
+                "best_dragon_power": best["power"] if best else 0,
+            }
+        )
+
+    top_teams = sorted(
+        player_summaries,
+        key=lambda x: (x["top3_power"], x["best_dragon_power"], x["unique_species"]),
+        reverse=True,
+    )[:limit]
+    top_teams = [{**p, "rank": i + 1} for i, p in enumerate(top_teams)]
+
+    top_collectors = sorted(
+        player_summaries,
+        key=lambda x: (x["unique_species"], x["shiny_count"], x["total_dragons"], x["top3_power"]),
+        reverse=True,
+    )[:limit]
+    top_collectors = [{**p, "rank": i + 1} for i, p in enumerate(top_collectors)]
+
+    return {
+        "catalog_size": len(catalog.dragons),
+        "top_dragons": top_dragons,
+        "top_teams": top_teams,
+        "top_collectors": top_collectors,
+    }
 
 
 def total_food_cost(from_level: int, levels_to_add: int) -> int:
