@@ -1,0 +1,282 @@
+<style>
+  .cg-card {
+    background: #151c36; border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 14px; padding: 18px; margin-bottom: 20px; min-width: 0; overflow: hidden;
+  }
+  .cg-card h2 { margin: 0 0 10px; font-size: 16.5px; color: #fde047; }
+  .cg-sub { font-size: 12.5px; color: #94a3b8; margin: 0 0 14px; line-height: 1.5; }
+  .cg-pill {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 800; color: #fff;
+    white-space: nowrap; margin: 2px 3px 2px 0;
+  }
+  .cg-pill-outline {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 3px 8px; border-radius: 8px; font-size: 12px; font-weight: 700;
+    background: rgba(15,23,42,0.85); border: 1px solid rgba(255,255,255,0.14); color: #e2e8f0;
+    white-space: nowrap; margin: 2px 3px 2px 0;
+  }
+  .cg-boss-banner {
+    display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+    background: linear-gradient(135deg, rgba(220,38,38,0.16), rgba(15,23,42,0.85));
+    border: 1px solid rgba(248,113,113,0.4); border-radius: 12px; padding: 14px; margin-bottom: 16px;
+  }
+  .cg-boss-banner.defeated {
+    background: linear-gradient(135deg, rgba(34,197,94,0.16), rgba(15,23,42,0.85));
+    border-color: rgba(74,222,128,0.45);
+  }
+  .cg-boss-sprite {
+    width: 84px; height: 84px; object-fit: contain; flex-shrink: 0;
+    filter: drop-shadow(0 6px 10px rgba(0,0,0,0.65));
+  }
+  .cg-hp-bar {
+    height: 10px; border-radius: 999px; background: rgba(15,23,42,0.9);
+    border: 1px solid rgba(255,255,255,0.14); overflow: hidden; margin: 6px 0; max-width: 340px;
+  }
+  .cg-hp-fill { height: 100%; background: linear-gradient(90deg, #f59e0b, #ef4444); }
+
+  .cg-finder {
+    display: grid; grid-template-columns: minmax(240px, 340px) 1fr; gap: 16px;
+    background: rgba(12,17,36,0.75); border: 1px solid rgba(255,255,255,0.10);
+    border-radius: 12px; padding: 14px; margin-bottom: 16px; align-items: start;
+  }
+  .cg-finder label { display: block; font-size: 12px; color: #94a3b8; margin: 0 0 6px; font-weight: 700; }
+  .cg-finder select {
+    width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box;
+    padding: 9px 11px; border-radius: 9px; font-size: 13.5px;
+    background: #0c1124; border: 1px solid #334155; color: #f8fafc;
+    text-overflow: ellipsis; white-space: nowrap; overflow: hidden;
+  }
+  @media (max-width: 760px) { .cg-finder { grid-template-columns: 1fr; } }
+  .cg-finder-res {
+    display: flex; gap: 14px; align-items: flex-start; flex-wrap: wrap; min-width: 0;
+  }
+  .cg-finder-res img {
+    width: 96px; height: 96px; object-fit: contain; flex-shrink: 0;
+    filter: drop-shadow(0 6px 10px rgba(0,0,0,0.65));
+  }
+
+  .cg-matrix-wrap { overflow-x: auto; max-width: 100%; }
+  .cg-matrix {
+    width: 100%; border-collapse: collapse; font-size: 12.5px; text-align: center;
+  }
+  .cg-matrix th, .cg-matrix td {
+    padding: 7px 6px; border: 1px solid rgba(255,255,255,0.08); text-align: center; white-space: nowrap;
+  }
+  .cg-matrix th.row-hdr { text-align: left; padding-left: 10px; background: rgba(12,17,36,0.85); font-weight: 800; }
+  .cg-matrix thead th { background: rgba(12,17,36,0.95); font-size: 11.5px; color: #e2e8f0; }
+  .cg-cell-2x {
+    background: rgba(34,197,94,0.24); color: #86efac; font-weight: 900;
+  }
+  .cg-cell-half {
+    background: rgba(239,68,68,0.22); color: #fca5a5; font-weight: 800;
+  }
+  .cg-cell-1x { color: #475569; }
+</style>
+
+<div id="counter-guide" class="cg-card">
+  <h2>⚔️ Bảng Khắc Chế 10 Nguyên Tố &amp; Công Cụ Soi Boss / Rồng</h2>
+  <p class="cg-sub">
+    <strong>Quy tắc chiến đấu chuẩn (3v3 &amp; Boss Thế Giới):</strong> Khắc chế luôn tính theo <strong>Hệ của Chiêu Thức Tấn Công</strong> đánh vào <strong>Nguyên Tố Chính (biểu tượng hệ đầu tiên)</strong> của Boss / Rồng địch.
+    Trúng hệ khắc gây <strong style="color:#86efac;">CRIT x2.0</strong>, đánh cùng hệ chính bị giảm <strong style="color:#fca5a5;">x0.5</strong>!
+  </p>
+
+  {% if counter.today_boss_guide %}
+  {% set tb = counter.today_boss_guide %}
+  <div class="cg-boss-banner {{ 'defeated' if tb.status == 'DEFEATED' else '' }}">
+    <img class="cg-boss-sprite" src="{{ tb.sprite_url }}" alt="{{ tb.name_vi }}">
+    <div style="flex:1; min-width:220px;">
+      <div style="font-size:14.5px; font-weight:900; color:#fde047;">
+        🔥 BOSS THẾ GIỚI HÔM NAY ({{ tb.day_key }}): {{ tb.boss_title }}
+        {% if tb.status == 'DEFEATED' %}<span style="color:#86efac;"> — 🏆 ĐÃ HẠ GỤC</span>{% endif %}
+      </div>
+      <div class="cg-hp-bar"><div class="cg-hp-fill" style="width:{{ tb.hp_pct }}%;"></div></div>
+      <div style="font-size:12px; color:#cbd5e1; margin-bottom:8px;">
+        ❤️ HP: <strong>{{ "{:,}".format(tb.current_hp) }} / {{ "{:,}".format(tb.max_hp) }}</strong> ({{ tb.hp_pct }}%) •
+        Hệ chính: <span class="cg-pill" style="background:{{ tb.primary_element.color }};">{{ tb.primary_element.emoji }} {{ tb.primary_element.name_vi }}</span>
+      </div>
+      <div style="font-size:12.5px; margin-bottom:4px;">
+        <strong style="color:#86efac;">✅ Nên dùng hệ gây CRIT x2.0:</strong>
+        {% for c in tb.counter_elements %}
+          <span class="cg-pill" style="background:{{ c.color }};">{{ c.emoji }} {{ c.name_vi }}</span>
+        {% endfor %}
+        &nbsp;•&nbsp;
+        <strong style="color:#fca5a5;">❌ Tránh hệ (x0.5):</strong>
+        <span class="cg-pill" style="background:{{ tb.avoid_element.color }}; opacity:0.85;">{{ tb.avoid_element.emoji }} {{ tb.avoid_element.name_vi }}</span>
+      </div>
+      <div style="font-size:12px; color:#cbd5e1; margin-top:4px;">
+        <strong>🐉 Rồng đề cử nên mang đánh:</strong>
+        {% for d in tb.recommended_dragons %}
+          <span class="cg-pill-outline">#{{ d.id }} {{ d.name_vi }} ({{ d.rarity }})</span>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+  {% endif %}
+
+  <!-- Interactive Counter Finder -->
+  <div class="cg-finder">
+    <div style="min-width:0;">
+      <label style="margin-top:0;">🎯 Chọn Boss hoặc Loài Rồng muốn soi khắc chế</label>
+      <select id="cg-target-select" onchange="cgRenderTarget()">
+        <optgroup label="🐉 8 Boss Thế Giới Xoay Vòng">
+          {% for b in counter.boss_guides %}
+          <option value="{{ b.species_id }}" {% if (counter.today_boss_guide and counter.today_boss_guide.species_id == b.species_id) or (not counter.today_boss_guide and b.species_id == '052') %}selected{% endif %}>
+            🐉 #{{ b.species_id }} {{ b.name_vi }} — Hệ chính {{ b.primary_element.emoji }} {{ b.primary_element.name_vi }}
+          </option>
+          {% endfor %}
+        </optgroup>
+        <optgroup label="📚 Toàn Bộ Loài Rồng">
+          {% for d in counter.dragons_counter_js %}
+          {% set pel = counter.elements_counter_js[d.primary_code] %}
+          <option value="{{ d.id }}">#{{ d.id }} {{ d.name_vi }} ({{ d.rarity }}) — {{ pel.emoji }} {{ pel.name_vi }}</option>
+          {% endfor %}
+        </optgroup>
+      </select>
+      <div style="font-size:11.5px; color:#94a3b8; margin-top:8px;">
+        💡 Chọn bất kỳ con Boss hay rồng địch nào để xem ngay nên mang hệ nào gây sát thương x2.0!
+      </div>
+    </div>
+    <div id="cg-finder-output" class="cg-finder-res"></div>
+  </div>
+
+  <!-- 8 Rotating World Bosses Quick Cheat-Sheet -->
+  <h2 style="margin-top:16px;">🐉 Bảng Tra Nhanh 8 Boss Thế Giới Xoay Vòng</h2>
+  <div class="cg-matrix-wrap" style="margin-bottom:18px;">
+    <table>
+      <thead>
+        <tr>
+          <th>Boss Thế Giới</th>
+          <th>Hệ Chính (Tính Khắc Chế)</th>
+          <th>💥 Nên Dùng Hệ Đánh (x2.0)</th>
+          <th>❌ Tránh Hệ (x0.5)</th>
+          <th>🐉 Rồng Khắc Chế Tiêu Biểu</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for b in counter.boss_guides %}
+        <tr>
+          <td><strong>#{{ b.species_id }} {{ b.name_vi }}</strong> <span style="color:#94a3b8; font-size:11.5px;">({{ b.rarity }})</span></td>
+          <td><span class="cg-pill" style="background:{{ b.primary_element.color }};">{{ b.primary_element.emoji }} {{ b.primary_element.name_vi }}</span></td>
+          <td>
+            {% for c in b.counter_elements %}
+              <span class="cg-pill" style="background:{{ c.color }};">{{ c.emoji }} {{ c.name_vi }}</span>
+            {% endfor %}
+          </td>
+          <td><span class="cg-pill" style="background:{{ b.avoid_element.color }}; opacity:0.8;">{{ b.avoid_element.emoji }} {{ b.avoid_element.name_vi }}</span></td>
+          <td>
+            {% for d in b.recommended_dragons[:3] %}
+              <span class="cg-pill-outline">#{{ d.id }} {{ d.name_vi }}</span>
+            {% endfor %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Full 10x10 Element Matrix -->
+  <h2>📊 Ma Trận Khắc Chế Đầy Đủ 10×10 Nguyên Tố</h2>
+  <p class="cg-sub">
+    <strong>Hàng ngang</strong> = Hệ Chiêu Thức bạn tung ra &nbsp;|&nbsp; <strong>Cột dọc</strong> = Nguyên Tố Chính (hệ đầu tiên) của mục tiêu.
+    Mỗi hệ đều khắc đúng 2 hệ (<strong style="color:#86efac;">2x</strong>) và yếu trước đúng 2 hệ.
+  </p>
+  <div class="cg-matrix-wrap">
+    <table class="cg-matrix">
+      <thead>
+        <tr>
+          <th class="row-hdr">Công \ Thủ (Hệ Chính)</th>
+          {% for el in counter.elements_list %}
+          <th title="Thủ: {{ el.name_vi }}">{{ el.emoji }}<br>{{ el.name_vi }}</th>
+          {% endfor %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in counter.matrix_rows %}
+        <tr>
+          <th class="row-hdr">
+            <span class="cg-pill" style="background:{{ row.color }}; margin:0;">{{ row.emoji }} {{ row.name_vi }}</span>
+          </th>
+          {% for cell in row.cells %}
+            {% if cell.mult >= 2.0 %}
+              <td class="cg-cell-2x">2x</td>
+            {% elif cell.mult <= 0.5 %}
+              <td class="cg-cell-half">0.5x</td>
+            {% else %}
+              <td class="cg-cell-1x">·</td>
+            {% endif %}
+          {% endfor %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+(function() {
+  const CG_DRAGONS = {{ counter.dragons_counter_js | tojson }};
+  const CG_ELEMENTS = {{ counter.elements_counter_js | tojson }};
+  const RAR_ORD = { C: 1, R: 2, VR: 3, E: 4, L: 5, M: 6, H: 7 };
+
+  function pillHtml(el, extraStyle = '') {
+    return `<span class="cg-pill" style="background:${el.color};${extraStyle}">${el.emoji} ${el.name_vi}</span>`;
+  }
+
+  window.cgRenderTarget = function() {
+    const sel = document.getElementById('cg-target-select');
+    const out = document.getElementById('cg-finder-output');
+    if (!sel || !out) return;
+    const d = CG_DRAGONS.find(x => x.id === sel.value) || CG_DRAGONS[0];
+    if (!d) return;
+
+    const pel = CG_ELEMENTS[d.primary_code];
+    const allEls = d.element_codes.map(c => pillHtml(CG_ELEMENTS[c])).join('');
+    const weakEls = d.weak_codes.map(c => pillHtml(CG_ELEMENTS[c])).join('');
+    const avoidEl = pillHtml(pel, 'opacity:0.8;');
+
+    const weakSet = new Set(d.weak_codes);
+    const recs = CG_DRAGONS
+      .map(cand => {
+        const skMatch = cand.skill_elements.filter(e => weakSet.has(e)).length;
+        const elMatch = cand.element_codes.filter(e => weakSet.has(e)).length;
+        return { cand, score: skMatch * 100 + elMatch * 20 + (RAR_ORD[cand.rarity] || 0), skMatch };
+      })
+      .filter(x => x.skMatch > 0)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 6);
+
+    const recHtml = recs.map(r =>
+      `<span class="cg-pill-outline">#${r.cand.id} ${r.cand.name_vi} (${r.cand.rarity} • ${r.skMatch} chiêu x2)</span>`
+    ).join('');
+
+    out.innerHTML = `
+      <img src="${d.sprite}" alt="${d.name_vi}">
+      <div style="flex:1; min-width:220px;">
+        <div style="font-size:15px; font-weight:900; color:#f8fafc; margin-bottom:4px;">
+          #${d.id} ${d.name_vi} <span style="color:#fde047; font-size:12.5px;">(${d.rarity})</span>
+        </div>
+        <div style="font-size:12px; color:#cbd5e1; margin-bottom:6px;">
+          Tất cả hệ: ${allEls} &nbsp;•&nbsp; <strong>Hệ chính quyết định khắc chế:</strong> ${pillHtml(pel)}
+        </div>
+        <div style="font-size:13px; margin-bottom:6px;">
+          <strong style="color:#86efac;">💥 Dùng hệ này đánh CRIT x2.0:</strong> ${weakEls}
+        </div>
+        <div style="font-size:12.5px; margin-bottom:8px;">
+          <strong style="color:#fca5a5;">❌ Tránh dùng chiêu hệ (x0.5):</strong> ${avoidEl}
+        </div>
+        <div style="font-size:12px; color:#cbd5e1;">
+          <strong>🐉 Gợi ý rồng nên mang đi khắc chế:</strong><br>
+          <div style="margin-top:4px;">${recHtml || '<em>Chưa có gợi ý</em>'}</div>
+        </div>
+      </div>
+    `;
+  };
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', window.cgRenderTarget);
+  } else {
+    window.cgRenderTarget();
+  }
+})();
+</script>

@@ -140,6 +140,7 @@
   </div>
   <div class="tabs">
     <button class="tab-btn active" onclick="switchTab('book', this)">📖 Dragon Book (120)</button>
+    <button class="tab-btn" onclick="switchTab('counter', this)">⚔️ Bảng Khắc Chế &amp; Boss</button>
     <button class="tab-btn" onclick="switchTab('gacha', this)">🎁 Sân Khấu Gacha</button>
     <button class="tab-btn" onclick="switchTab('live', this)">🏆 Heroic Race &amp; Chợ Trade</button>
     <a class="admin-link" href="/admin">⚙️ Web Admin</a>
@@ -216,6 +217,10 @@
         <div id="trade-box">Đang tải chợ giao dịch...</div>
       </div>
     </div>
+  </section>
+  <!-- TAB 4: BẢNG KHẮC CHẾ & BOSS -->
+  <section id="tab-counter" class="panel">
+    {% include "_counter_section.html" %}
   </section>
 </main>
 

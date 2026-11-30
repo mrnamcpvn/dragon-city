@@ -251,3 +251,29 @@ def test_dragon_lookup_and_breeding_guide():
     assert info56["free_breed_pairs"] == []
     emb56 = build_lookup_embed(catalog, "056", preview_level=1, preview_shiny=False)
     assert "Không thể lai trực tiếp" in emb56.fields[1].value or "Không thể lai trực tiếp" in emb56.fields[0].value
+
+
+def test_web_counter_guide_matrix_and_boss_counters():
+    from web.counter_guide import build_counter_guide_context
+
+    catalog = load_catalog(DATA_DIR, active_phase=1)
+    fake_boss = {
+        "day_key": "2026-11-30",
+        "species_id": "052",
+        "boss_name": "Thiên Lôi Chiến Thần (Boss Thế Giới)",
+        "max_hp": 220_000,
+        "current_hp": 102_694,
+        "status": "ACTIVE",
+    }
+    ctx = build_counter_guide_context(catalog, today_boss=fake_boss)
+    assert len(ctx["elements_list"]) == 10
+    assert len(ctx["matrix_rows"]) == 10
+    assert len(ctx["boss_guides"]) == 8
+    tb = ctx["today_boss_guide"]
+    assert tb is not None
+    assert tb["primary_element"]["code"] == "EL"
+    counter_codes = {c["code"] for c in tb["counter_elements"]}
+    assert counter_codes == set(catalog.elements["EL"].weak_against)
+    assert tb["avoid_element"]["code"] == "EL"
+    assert len(tb["recommended_dragons"]) >= 3
+

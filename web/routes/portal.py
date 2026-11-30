@@ -16,6 +16,8 @@ from bot.engine.catalog import RARITY_META, calc_stats, load_catalog
 from bot.engine.dragon_engine import get_dragon_leaderboards
 from bot.engine.empower_engine import list_open_trades
 from bot.engine.race_engine import enroll_all_players_in_race, get_active_race, get_race_leaderboard
+from bot.engine.world_boss_engine import _vn_day_key
+from web.counter_guide import build_counter_guide_context
 
 router = APIRouter()
 WEB_DIR = Path(__file__).resolve().parent.parent
@@ -32,6 +34,18 @@ async def portal_home(request: Request) -> HTMLResponse:
     # Load full 4-phase Dragon Book (120 dragons) so players can preview upcoming Seasons too!
     catalog = load_catalog(settings.data_dir, active_phase=4)
     week_id, rule = get_current_week_info()
+    today_boss = None
+    db = await open_db(_db_path(request))
+    try:
+        wb_cur = await db.execute(
+            "SELECT * FROM world_bosses WHERE day_key = ? LIMIT 1",
+            (_vn_day_key(int(time.time())),),
+        )
+        wb_row = await wb_cur.fetchone()
+        today_boss = dict(wb_row) if wb_row is not None else None
+    finally:
+        await db.close()
+    counter_ctx = build_counter_guide_context(catalog, today_boss=today_boss)
     return templates.TemplateResponse(
         request,
         "portal.html",
@@ -41,6 +55,7 @@ async def portal_home(request: Request) -> HTMLResponse:
             "week_id": week_id,
             "rule_name": rule.name_vi,
             "rule_desc": rule.description_vi,
+            "counter": counter_ctx,
         },
     )
 

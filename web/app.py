@@ -29,6 +29,8 @@ from bot.engine.race_engine import (
     settle_heroic_race,
     start_heroic_race,
 )
+from bot.engine.world_boss_engine import _vn_day_key
+from web.counter_guide import build_counter_guide_context
 from web.routes.portal import router as portal_router
 
 WEB_DIR = Path(__file__).resolve().parent
@@ -127,11 +129,19 @@ async def admin_dashboard(request: Request, msg: str = "", err: str = "", select
             race_lb = await get_race_leaderboard(db, int(active_race["race_id"]))
         else:
             race_lb = []
+
+        wb_cur = await db.execute(
+            "SELECT * FROM world_bosses WHERE day_key = ? LIMIT 1",
+            (_vn_day_key(int(time.time())),),
+        )
+        wb_row = await wb_cur.fetchone()
+        today_boss = dict(wb_row) if wb_row is not None else None
     finally:
         await db.close()
 
     dragons_sorted = [catalog.dragons[k] for k in sorted(catalog.dragons.keys())]
     heroics = [d for d in dragons_sorted if d.rarity == "H"]
+    counter_ctx = build_counter_guide_context(catalog, today_boss=today_boss)
     return templates.TemplateResponse(
         request,
         "admin.html",
@@ -146,6 +156,7 @@ async def admin_dashboard(request: Request, msg: str = "", err: str = "", select
             "selected_uid": selected_uid.strip(),
             "msg": msg,
             "err": err,
+            "counter": counter_ctx,
         },
     )
 

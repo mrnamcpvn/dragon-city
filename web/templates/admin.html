@@ -53,7 +53,11 @@
 <div class="wrap">
   <div class="topbar">
     <h1>🐉 Dragon Realm — Web Admin Dashboard</h1>
-    <form method="post" action="/logout"><button type="submit" class="sec">Đăng Xuất</button></form>
+    <div style="display:flex; gap:8px; align-items:center;">
+      <a href="#counter-guide" style="padding:8px 14px; border-radius:9px; background:#1e293b; color:#fde047; text-decoration:none; font-size:13px; font-weight:800; border:1px solid rgba(250,204,21,0.35);">⚔️ Bảng Khắc Chế &amp; Boss</a>
+      <a href="/" style="padding:8px 14px; border-radius:9px; background:#1e293b; color:#cbd5e1; text-decoration:none; font-size:13px; font-weight:700;">📖 Portal</a>
+      <form method="post" action="/logout"><button type="submit" class="sec">Đăng Xuất</button></form>
+    </div>
   </div>
 
   {% if msg %}<div class="alert ok">✅ {{ msg }}</div>{% endif %}
@@ -172,6 +176,8 @@
       {% endif %}
     </div>
   </div>
+
+  {% include "_counter_section.html" %}
 
   <div class="card" style="margin-bottom:20px;">
     <h2>👥 Danh Sách Người Chơi ({{ players|length }})</h2>
