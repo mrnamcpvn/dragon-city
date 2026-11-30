@@ -281,3 +281,73 @@ async def test_dragon_card_renders_trained_custom_skills_and_portal_team(tmp_pat
             delattr(web_app.state, "db_path")
         else:
             web_app.state.db_path = prev_db_path
+
+
+@pytest.mark.asyncio
+async def test_dragon_collection_card_and_paginated_roster_ui(tmp_path: Path):
+    """Verify redesigned /rong embeds stay compact, paginate cleanly for 35+ dragons, and filter/sort accurately."""
+    from bot.views.dragon_views import (
+        LIST_PAGE_SIZE,
+        build_dragon_card_embed,
+        build_dragon_roster_embed,
+        sort_and_filter_dragons,
+    )
+
+    catalog = load_catalog(DATA_DIR, active_phase=4)
+    db = await open_db(tmp_path / "roster_ui.db")
+    try:
+        await ensure_player(db, 4001, "Collector", now=1000)
+        # Starter gives #001 and #004 on island (2). Grant 33 more in storage (total 35, with duplicates of #005 & #009)
+        for sid, lv in [("005", 10), ("005", 1), ("009", 15), ("009", 2), ("056", 40)] + [
+            (f"{i:03d}", (i % 30) + 1) for i in range(10, 38)
+        ]:
+            await _grant_dragon(db, 4001, sid, level=lv)
+
+        dragons = await list_player_dragons(db, catalog, 4001)
+        assert len(dragons) == 35
+        hero = next(d for d in dragons if d["species_id"] == "056")
+        team_slots = {hero["dragon_uid"]: 1}
+
+        # 1. Card mode Embed: clean 3-field HUD, attachment image, Rarity color, zero wall-of-text description
+        card_emb = build_dragon_card_embed(
+            catalog,
+            "Collector",
+            hero,
+            dragons,
+            food_balance=12_500,
+            team_slot=1,
+            sort_mode="id",
+            cur_position=35,
+            total_shown=35,
+            dropdown_page=2,
+            dropdown_pages=2,
+        )
+        assert card_emb.image.url == "attachment://dragon_card.png"
+        assert len(card_emb.fields) == 3
+        assert "Slot 1" in card_emb.fields[0].value
+        assert "35/35" in card_emb.fields[2].value
+        assert card_emb.description is None
+
+        # 2. Roster list mode: paginates 35 dragons cleanly into 4 pages (10/10/10/5)
+        by_power = sort_and_filter_dragons(dragons, sort_mode="power", filter_mode="all")
+        assert by_power[0]["species_id"] == "056"
+        emb_p1, items_p1, p1, total_p = build_dragon_roster_embed(
+            catalog, "Collector", by_power, dragons, team_slots, sort_mode="power", filter_mode="all", page=1
+        )
+        assert total_p == 4 and p1 == 1 and len(items_p1) == LIST_PAGE_SIZE
+        assert len(emb_p1.description) < 2000  # well within Discord's 4096 embed description cap
+        assert "🛡️S1" in emb_p1.description
+
+        emb_p4, items_p4, p4, _ = build_dragon_roster_embed(
+            catalog, "Collector", by_power, dragons, team_slots, sort_mode="power", filter_mode="all", page=4
+        )
+        assert p4 == 4 and len(items_p4) == 5
+
+        # 3. Filters: island vs storage vs dupes
+        assert len(sort_and_filter_dragons(dragons, filter_mode="island")) == 2
+        assert len(sort_and_filter_dragons(dragons, filter_mode="storage")) == 33
+        dupes = sort_and_filter_dragons(dragons, filter_mode="dupes")
+        assert {d["species_id"] for d in dupes} == {"005", "009"}
+        assert len(dupes) == 4
+    finally:
+        await db.close()

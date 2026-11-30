@@ -18,9 +18,13 @@ from bot.engine.economy import InsufficientFundsError, ensure_player
 from bot.engine.island_engine import get_farms_status, get_island_snapshot
 from bot.engine.race_engine import format_race_credit_note, record_race_action
 from bot.engine.skill_engine import get_active_training, get_dragon_effective_skills
+from bot.views.dragon_views import (
+    CARD_DROPDOWN_PAGE_SIZE,
+    DragonDetailView,
+    build_dragon_card_embed,
+)
 from bot.views.m1_views import (
     BreedingView,
-    DragonDetailView,
     FarmView,
     IslandView,
     build_farm_embed,
@@ -88,12 +92,12 @@ class CoreLoopCog(commands.Cog):
                 break
         return choices
 
-    @app_commands.command(name="rong", description="Xem thẻ Rồng HD, chọn nhanh từ danh sách cố định theo ID, cho ăn & xếp chuồng.")
+    @app_commands.command(name="rong", description="Xem Thẻ Rồng HD, Bộ Sưu Tập phân trang có lọc & sắp xếp, cho ăn, xếp chuồng & rèn skill.")
     @app_commands.describe(rong="Chọn rồng từ danh sách (hoặc nhập Mã ID rồng vd: 001, 004, 023)")
     @app_commands.autocomplete(rong=_dragon_autocomplete)
     async def cmd_dragon(self, interaction: discord.Interaction, rong: str | None = None) -> None:
         await interaction.response.defer()
-        await ensure_player(self.bot.db, interaction.user.id, interaction.user.display_name)
+        p = await ensure_player(self.bot.db, interaction.user.id, interaction.user.display_name)
         dragons = await list_player_dragons(self.bot.db, self.bot.catalog, interaction.user.id)
         if not dragons:
             await interaction.followup.send("Bạn chưa sở hữu con rồng nào!")
@@ -101,10 +105,33 @@ class CoreLoopCog(commands.Cog):
         d = resolve_player_dragon(dragons, rong)
         if d is None:
             await interaction.followup.send(
-                f"⚠️ Không tìm thấy rồng khớp `{rong}`. Hãy chọn trực tiếp từ danh sách gợi ý hoặc dùng `/rong` để chọn bằng menu!",
+                f"⚠️ Không tìm thấy rồng khớp `{rong}`. Hãy chọn trực tiếp từ danh sách gợi ý hoặc dùng `/rong` để mở Bộ Sưu Tập!",
                 ephemeral=True,
             )
             return
+
+        tcur = await self.bot.db.execute(
+            "SELECT slot_index, dragon_uid FROM player_arena_teams WHERE user_id = ?",
+            (interaction.user.id,),
+        )
+        team_slots = {str(r["dragon_uid"]): int(r["slot_index"]) for r in await tcur.fetchall()}
+        cur_idx = next((i for i, x in enumerate(dragons) if x["dragon_uid"] == d["dragon_uid"]), 0)
+        dd_pages = max(1, (len(dragons) + CARD_DROPDOWN_PAGE_SIZE - 1) // CARD_DROPDOWN_PAGE_SIZE)
+        dd_page = (cur_idx // CARD_DROPDOWN_PAGE_SIZE) + 1
+
+        emb = build_dragon_card_embed(
+            self.bot.catalog,
+            interaction.user.display_name,
+            d,
+            dragons,
+            food_balance=int(p["food"]),
+            team_slot=team_slots.get(d["dragon_uid"]),
+            sort_mode="id",
+            cur_position=cur_idx + 1,
+            total_shown=len(dragons),
+            dropdown_page=dd_page,
+            dropdown_pages=dd_pages,
+        )
         png = await self.bot.renderer.render_dragon_card(
             d["species_id"],
             level=d["level"],
@@ -114,17 +141,16 @@ class CoreLoopCog(commands.Cog):
             custom_skills=d["skills"],
             skill_levels=d["skill_levels"],
         )
-        roster_line = " • ".join(
-            f"`#{x['species_id']}` {'📦' if x['habitat_id'] is None else '🏝️'}{x['name_vi']} (Lv.{x['level']})"
-            for x in dragons[:8]
+        view = DragonDetailView(
+            self.bot,
+            interaction.user.id,
+            interaction.user.display_name,
+            d["dragon_uid"],
+            dragons=dragons,
+            team_slots=team_slots,
         )
-        loc_tag = "📦 Trong Kho" if d["habitat_id"] is None else "🏝️ Trên Đảo"
-        view = DragonDetailView(self.bot, interaction.user.id, interaction.user.display_name, d["dragon_uid"], dragons=dragons)
         await interaction.followup.send(
-            content=(
-                f"🐉 Đang xem **`#{d['species_id']}` {d['name_vi']}** ({loc_tag} • "
-                f"Cần **{d['next_level_food']:,} 🍖** lên cấp tiếp • Tổng: {len(dragons)} rồng)\n{roster_line}"
-            ),
+            embed=emb,
             file=discord.File(io.BytesIO(png), filename="dragon_card.png"),
             view=view,
         )
