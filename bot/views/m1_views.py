@@ -401,8 +401,13 @@ class FarmView(OwnerGuardView):
                 self.bot.db, self.owner_id, "harvest_food", amount=int(res["harvested_slots"])
             )
             race_note = format_race_credit_note(r_res)
+        stolen_note = (
+            f"\n⚠️ *(Có đạo chích vừa vặt bớt **{res['stolen_deducted']:,} 🍖** trước khi bạn thu hoạch — dùng `/trom` để 🔥 Báo Thù hoặc mua 🛡️ Khiên!)*"
+            if int(res.get("stolen_deducted", 0)) > 0
+            else ""
+        )
         msg = (
-            f"🍖 Đã thu hoạch **{res['food_gained']:,} Trái Cây** từ {res['harvested_slots']} ô!{race_note}"
+            f"🍖 Đã thu hoạch **{res['food_gained']:,} Trái Cây** từ {res['harvested_slots']} ô!{race_note}{stolen_note}"
             if res["harvested_slots"] > 0
             else "⏳ Chưa có ô nào chín để thu hoạch!"
         )
@@ -439,6 +444,24 @@ class FarmView(OwnerGuardView):
                 note=(
                     f"⚡ Đã tăng tốc làm chín ngay **{len(res['sped_up_slots'])} ô trại** "
                     f"(-{res['gems_spent']} 💎 | Còn: {res['new_gems_balance']:,} 💎)! Bấm **🌾 Thu Hoạch** ngay."
+                ),
+            )
+        except (ValueError, InsufficientFundsError) as exc:
+            await interaction.followup.send(f"⚠️ {exc}", ephemeral=True)
+
+    @discord.ui.button(label="Khiên Vườn (5k🪙)", emoji="🛡️", style=discord.ButtonStyle.secondary, row=0)
+    async def btn_farm_shield(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        from bot.engine.raid_engine import buy_farm_shield
+
+        await interaction.response.defer()
+        try:
+            res = await buy_farm_shield(self.bot.db, self.owner_id, "shield_12h")
+            hrs = max(1, res["remaining_sec"] // 3600)
+            await self._refresh(
+                interaction,
+                note=(
+                    f"🛡️ Đã bật **{res['name_vi']}** (-{res['cost']:,} 🪙 | Còn: {res['new_balance']:,} 🪙) — "
+                    f"chống trộm 100% trong ~{hrs} giờ!"
                 ),
             )
         except (ValueError, InsufficientFundsError) as exc:

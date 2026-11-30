@@ -780,13 +780,15 @@ async def plant_crop(
         )
         finish_at = ts + spec["duration_sec"]
         for row in targets:
+            fid = int(row["farm_id"])
             await db.execute(
                 """
                 UPDATE farms SET crop_type = ?, started_at = ?, finish_at = ?, claimed = 0
                 WHERE farm_id = ?
                 """,
-                (crop_type, ts, finish_at, int(row["farm_id"])),
+                (crop_type, ts, finish_at, fid),
             )
+            await db.execute("DELETE FROM farm_stolen_pool WHERE farm_id = ?", (fid,))
         await db.execute("COMMIT")
         return {
             "planted_slots": [int(r["slot_index"]) for r in targets],
@@ -826,13 +828,21 @@ async def harvest_ready_farms(
             return {"harvested_slots": 0, "food_gained": 0, "vip_bonus": False}
 
         raw_food = 0
+        total_stolen = 0
         for row in ready:
+            fid = int(row["farm_id"])
             crop = row["crop_type"]
-            raw_food += FARM_CROPS[crop]["yield_food"]
+            gross = FARM_CROPS[crop]["yield_food"]
+            st_cur = await db.execute("SELECT stolen_food FROM farm_stolen_pool WHERE farm_id = ?", (fid,))
+            st_row = await st_cur.fetchone()
+            stolen = min(int(gross * 0.40), int(st_row["stolen_food"])) if st_row is not None else 0
+            total_stolen += stolen
+            raw_food += max(1, gross - stolen)
             await db.execute(
                 "UPDATE farms SET claimed = 1, crop_type = NULL, started_at = 0, finish_at = 0 WHERE farm_id = ?",
-                (int(row["farm_id"]),),
+                (fid,),
             )
+            await db.execute("DELETE FROM farm_stolen_pool WHERE farm_id = ?", (fid,))
 
         final_food = int(round(raw_food * vip_mult))
         new_food = await mutate_currency_in_tx(
@@ -842,6 +852,7 @@ async def harvest_ready_farms(
         return {
             "harvested_slots": len(ready),
             "food_gained": final_food,
+            "stolen_deducted": total_stolen,
             "vip_bonus": vip_mult > 1.0,
             "new_food_balance": new_food,
         }

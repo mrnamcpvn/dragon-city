@@ -27,7 +27,9 @@ from bot.engine.race_engine import (
     get_race_leaderboard,
     skip_race_node_with_gems,
 )
+from bot.engine.raid_engine import attempt_farm_raid, get_raid_hub_state
 from bot.engine.shop_engine import SHOP_ITEMS, buy_gem_shop_item
+from bot.views.raid_views import RaidHubView, build_raid_hub_embed, build_raid_outcome_embed
 
 if TYPE_CHECKING:
     from bot.main import DragonRealmBot
@@ -435,6 +437,37 @@ class SocialEventsCog(commands.Cog):
             )
         except (ValueError, InsufficientFundsError) as exc:
             await interaction.followup.send(f"⚠️ {exc}", ephemeral=True)
+
+    @app_commands.command(
+        name="trom",
+        description="Lẻn trộm Trái Cây vườn đồng đội, xem Radar quả chín, Báo Thù hoặc mua Khiên Bảo Vệ vườn!",
+    )
+    @app_commands.describe(muc_tieu="Tag người chơi muốn lẻn vào trộm (bỏ trống để mở Radar & mua Khiên Bảo Vệ)")
+    async def cmd_raid_farm(
+        self, interaction: discord.Interaction, muc_tieu: discord.Member | None = None
+    ) -> None:
+        await interaction.response.defer()
+        await ensure_player(self.bot.db, interaction.user.id, interaction.user.display_name)
+
+        if muc_tieu is not None:
+            if muc_tieu.bot:
+                await interaction.followup.send("⚠️ Không thể trộm trái cây của Bot!", ephemeral=True)
+                return
+            await ensure_player(self.bot.db, muc_tieu.id, muc_tieu.display_name)
+            try:
+                res = await attempt_farm_raid(
+                    self.bot.db, self.bot.catalog, interaction.user.id, muc_tieu.id
+                )
+                emb = build_raid_outcome_embed(interaction.user.display_name, res)
+                await interaction.followup.send(content=f"<@{muc_tieu.id}>", embed=emb)
+            except (ValueError, InsufficientFundsError) as exc:
+                await interaction.followup.send(f"⚠️ {exc}", ephemeral=True)
+            return
+
+        state = await get_raid_hub_state(self.bot.db, self.bot.catalog, interaction.user.id)
+        emb = build_raid_hub_embed(interaction.user.display_name, state)
+        view = RaidHubView(self.bot, interaction.user.id, interaction.user.display_name, state)
+        await interaction.followup.send(embed=emb, view=view)
 
 
 async def setup(bot: "DragonRealmBot") -> None:

@@ -230,6 +230,33 @@ CREATE TABLE IF NOT EXISTS skill_training_slots (
 );
 CREATE INDEX IF NOT EXISTS idx_skill_training_active ON skill_training_slots(user_id, claimed);
 CREATE INDEX IF NOT EXISTS idx_skill_training_dragon ON skill_training_slots(dragon_uid, claimed);
+
+CREATE TABLE IF NOT EXISTS farm_shields (
+    user_id        INTEGER PRIMARY KEY REFERENCES players(user_id) ON DELETE CASCADE,
+    shield_until   INTEGER NOT NULL DEFAULT 0,
+    last_raided_at INTEGER NOT NULL DEFAULT 0,
+    updated_at     INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS farm_stolen_pool (
+    farm_id     INTEGER PRIMARY KEY REFERENCES farms(farm_id) ON DELETE CASCADE,
+    stolen_food INTEGER NOT NULL DEFAULT 0 CHECK (stolen_food >= 0)
+);
+
+CREATE TABLE IF NOT EXISTS farm_raids (
+    raid_id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    day_key           TEXT    NOT NULL,
+    attacker_id       INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
+    target_id         INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
+    source            TEXT    NOT NULL CHECK (source IN ('FARM', 'VAULT')),
+    outcome           TEXT    NOT NULL CHECK (outcome IN ('SUCCESS', 'CAUGHT')),
+    food_stolen       INTEGER NOT NULL DEFAULT 0,
+    penalty_gold      INTEGER NOT NULL DEFAULT 0,
+    guard_dragon_name TEXT    NOT NULL DEFAULT '',
+    created_at        INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_farm_raids_attacker ON farm_raids(day_key, attacker_id);
+CREATE INDEX IF NOT EXISTS idx_farm_raids_target ON farm_raids(day_key, target_id, outcome);
 """
 
 
