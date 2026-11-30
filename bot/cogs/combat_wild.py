@@ -24,6 +24,7 @@ from bot.engine.battle_engine import (
     run_auto_battle,
     settle_arena_match,
 )
+from bot.engine.catalog import RARITY_META
 from bot.engine.dragon_engine import list_player_dragons, resolve_player_dragon
 from bot.engine.dungeon_engine import WING_ORDER, get_dungeon_overview
 from bot.engine.economy import ensure_player
@@ -66,11 +67,20 @@ class CombatWildCog(commands.Cog):
         self, interaction: discord.Interaction, current: str
     ) -> list[app_commands.Choice[str]]:
         dragons = await list_player_dragons(self.bot.db, self.bot.catalog, interaction.user.id)
+        dragons.sort(
+            key=lambda d: (
+                int(RARITY_META.get(d["rarity"], {}).get("order", 0)),
+                int(d["level"]),
+                int(d["stars"]),
+                int(d["species_id"]),
+            ),
+            reverse=True,
+        )
         q = (current or "").strip().lower().lstrip("#")
         choices: list[app_commands.Choice[str]] = []
         for d in dragons:
             star_txt = f" {d['stars']}★" if d["stars"] else ""
-            label = f"#{d['species_id']} {d['name_vi']} (Lv.{d['level']}{star_txt} • {d['rarity']})"
+            label = f"#{d['species_id']} {d['name_vi']} ({d['rarity']} • Lv.{d['level']}{star_txt})"
             if not q or q in label.lower() or q in d["species_id"]:
                 choices.append(app_commands.Choice(name=label[:100], value=d["dragon_uid"]))
             if len(choices) >= 25:

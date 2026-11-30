@@ -8,6 +8,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from bot.engine.catalog import RARITY_META
 from bot.engine.dragon_engine import get_dragon_leaderboards, list_player_dragons, resolve_player_dragon
 from bot.engine.economy import InsufficientFundsError, ensure_player
 from bot.engine.empower_engine import (
@@ -230,12 +231,21 @@ class SocialEventsCog(commands.Cog):
         self, interaction: discord.Interaction, current: str
     ) -> list[app_commands.Choice[str]]:
         dragons = await list_player_dragons(self.bot.db, self.bot.catalog, interaction.user.id)
+        dragons.sort(
+            key=lambda d: (
+                int(RARITY_META.get(d["rarity"], {}).get("order", 0)),
+                int(d["level"]),
+                int(d["stars"]),
+                int(d["species_id"]),
+            ),
+            reverse=True,
+        )
         q = (current or "").strip().lower().lstrip("#")
         choices: list[app_commands.Choice[str]] = []
         for d in dragons:
             loc = "Kho" if d["habitat_id"] is None else "Đảo"
             star_txt = f" {d['stars']}★" if d["stars"] else ""
-            label = f"#{d['species_id']} {d['name_vi']} (Lv.{d['level']}{star_txt} • {loc})"
+            label = f"#{d['species_id']} {d['name_vi']} ({d['rarity']} • Lv.{d['level']}{star_txt} • {loc})"
             if not q or q in label.lower() or q in d["species_id"]:
                 choices.append(app_commands.Choice(name=label[:100], value=d["dragon_uid"]))
             if len(choices) >= 25:

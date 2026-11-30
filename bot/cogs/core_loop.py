@@ -8,6 +8,7 @@ from discord import app_commands
 from discord.ext import commands
 
 from bot.engine.breeding_engine import get_breeding_and_hatchery_state, start_breeding
+from bot.engine.catalog import RARITY_META
 from bot.engine.dragon_engine import (
     GOLD_SHOP_DRAGONS,
     buy_gold_shop_dragon,
@@ -80,12 +81,48 @@ class CoreLoopCog(commands.Cog):
         self, interaction: discord.Interaction, current: str
     ) -> list[app_commands.Choice[str]]:
         dragons = await list_player_dragons(self.bot.db, self.bot.catalog, interaction.user.id)
+        dragons.sort(
+            key=lambda d: (
+                int(RARITY_META.get(d["rarity"], {}).get("order", 0)),
+                int(d["level"]),
+                int(d["stars"]),
+                int(d["species_id"]),
+            ),
+            reverse=True,
+        )
         q = (current or "").strip().lower().lstrip("#")
         choices: list[app_commands.Choice[str]] = []
         for d in dragons:
             loc = "Kho" if d["habitat_id"] is None else "Đảo"
             star_txt = f" {d['stars']}★" if d["stars"] else ""
-            label = f"#{d['species_id']} {d['name_vi']} (Lv.{d['level']}{star_txt} • {loc})"
+            label = f"#{d['species_id']} {d['name_vi']} ({d['rarity']} • Lv.{d['level']}{star_txt} • {loc})"
+            if not q or q in label.lower() or q in d["species_id"]:
+                choices.append(app_commands.Choice(name=label[:100], value=d["dragon_uid"]))
+            if len(choices) >= 25:
+                break
+        return choices
+
+    async def _breedable_dragon_autocomplete(
+        self, interaction: discord.Interaction, current: str
+    ) -> list[app_commands.Choice[str]]:
+        min_lv = int(self.bot.catalog.breeding_config.get("min_parent_level", 4))
+        dragons = await list_player_dragons(self.bot.db, self.bot.catalog, interaction.user.id)
+        eligible = [d for d in dragons if int(d["level"]) >= min_lv and d["status"] == "IDLE"]
+        eligible.sort(
+            key=lambda d: (
+                int(RARITY_META.get(d["rarity"], {}).get("order", 0)),
+                int(d["level"]),
+                int(d["stars"]),
+                int(d["species_id"]),
+            ),
+            reverse=True,
+        )
+        q = (current or "").strip().lower().lstrip("#")
+        choices: list[app_commands.Choice[str]] = []
+        for d in eligible:
+            loc = "Kho" if d["habitat_id"] is None else "Đảo"
+            star_txt = f" {d['stars']}★" if d["stars"] else ""
+            label = f"#{d['species_id']} {d['name_vi']} ({d['rarity']} • Lv.{d['level']}{star_txt} • {loc})"
             if not q or q in label.lower() or q in d["species_id"]:
                 choices.append(app_commands.Choice(name=label[:100], value=d["dragon_uid"]))
             if len(choices) >= 25:
@@ -174,7 +211,7 @@ class CoreLoopCog(commands.Cog):
 
     @app_commands.command(name="lai", description="Ghép đôi 2 con rồng (≥ Lv.4) vào Hang Lai Tạo.")
     @app_commands.describe(rong_1="Chọn rồng bố/mẹ 1 từ danh sách (hoặc nhập ID vd: 001)", rong_2="Chọn rồng bố/mẹ 2 từ danh sách (hoặc nhập ID vd: 004)", dung_da_bao_toan="Dùng 1 Đá Bảo Toàn (+20% tỉ lệ ra bậc cao)")
-    @app_commands.autocomplete(rong_1=_dragon_autocomplete, rong_2=_dragon_autocomplete)
+    @app_commands.autocomplete(rong_1=_breedable_dragon_autocomplete, rong_2=_breedable_dragon_autocomplete)
     async def cmd_breed(self, interaction: discord.Interaction, rong_1: str, rong_2: str, dung_da_bao_toan: bool = False) -> None:
         await interaction.response.defer()
         await ensure_player(self.bot.db, interaction.user.id, interaction.user.display_name)
