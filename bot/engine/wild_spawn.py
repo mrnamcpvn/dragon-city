@@ -24,6 +24,91 @@ NORMAL_NET_CATCH_RATE: dict[str, float] = {
     "L": 0.20,
 }
 
+WILD_SPAWN_MSG_THRESHOLD = 100
+WILD_SPAWN_MIN_INTERVAL_SEC = 1800  # 30 phút
+WILD_SPAWN_MAX_INTERVAL_SEC = 3600  # 60 phút (1 tiếng)
+
+
+async def record_wild_spawn_activity(
+    db: aiosqlite.Connection,
+    channel_id: int,
+    now: int | None = None,
+    rng: random.Random | None = None,
+) -> dict[str, Any]:
+    """
+    Atomically track channel activity (human chat + slash commands) in SQLite so counts survive bot restarts.
+    Triggers auto-spawn only when BOTH:
+      1) msg_count >= WILD_SPAWN_MSG_THRESHOLD (100 messages), AND
+      2) (now - last_spawn_ts) >= next_interval_sec (rolled once per cycle in [30m..60m]).
+    """
+    ts = int(now if now is not None else time.time())
+    rand = rng or random.Random()
+
+    await db.execute("BEGIN IMMEDIATE")
+    try:
+        cur = await db.execute(
+            "SELECT msg_count, last_spawn_ts, next_interval_sec FROM wild_spawn_tracker WHERE channel_id = ?",
+            (channel_id,),
+        )
+        row = await cur.fetchone()
+        if row is None:
+            prev_cur = await db.execute(
+                "SELECT COALESCE(MAX(spawned_at), 0) FROM wild_spawns WHERE channel_id = ?",
+                (channel_id,),
+            )
+            last_ts = int((await prev_cur.fetchone())[0])
+            interval = rand.randint(WILD_SPAWN_MIN_INTERVAL_SEC, WILD_SPAWN_MAX_INTERVAL_SEC)
+            msg_count = 1
+            await db.execute(
+                """
+                INSERT INTO wild_spawn_tracker (channel_id, msg_count, last_spawn_ts, next_interval_sec, updated_at)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (channel_id, msg_count, last_ts, interval, ts),
+            )
+        else:
+            msg_count = int(row["msg_count"]) + 1
+            last_ts = int(row["last_spawn_ts"])
+            interval = int(row["next_interval_sec"])
+
+        elapsed = ts - last_ts
+        should_spawn = (msg_count >= WILD_SPAWN_MSG_THRESHOLD) and (elapsed >= interval)
+        if should_spawn:
+            next_interval = rand.randint(WILD_SPAWN_MIN_INTERVAL_SEC, WILD_SPAWN_MAX_INTERVAL_SEC)
+            await db.execute(
+                """
+                UPDATE wild_spawn_tracker
+                SET msg_count = 0, last_spawn_ts = ?, next_interval_sec = ?, updated_at = ?
+                WHERE channel_id = ?
+                """,
+                (ts, next_interval, ts, channel_id),
+            )
+            await db.execute("COMMIT")
+            return {
+                "should_spawn": True,
+                "msg_count": 0,
+                "threshold": WILD_SPAWN_MSG_THRESHOLD,
+                "next_interval_sec": next_interval,
+                "cooldown_left_sec": 0,
+            }
+
+        await db.execute(
+            "UPDATE wild_spawn_tracker SET msg_count = ?, updated_at = ? WHERE channel_id = ?",
+            (msg_count, ts, channel_id),
+        )
+        await db.execute("COMMIT")
+        return {
+            "should_spawn": False,
+            "msg_count": msg_count,
+            "threshold": WILD_SPAWN_MSG_THRESHOLD,
+            "next_interval_sec": interval,
+            "cooldown_left_sec": max(0, interval - elapsed),
+        }
+    except Exception:
+        if db.in_transaction:
+            await db.execute("ROLLBACK")
+        raise
+
 
 async def spawn_wild_dragon(
     db: aiosqlite.Connection,

@@ -134,6 +134,14 @@ CREATE TABLE IF NOT EXISTS wild_spawns (
 );
 CREATE INDEX IF NOT EXISTS idx_wild_spawns_open ON wild_spawns(channel_id, claimed_by, expires_at);
 
+CREATE TABLE IF NOT EXISTS wild_spawn_tracker (
+    channel_id        INTEGER PRIMARY KEY,
+    msg_count         INTEGER NOT NULL DEFAULT 0,
+    last_spawn_ts     INTEGER NOT NULL DEFAULT 0,
+    next_interval_sec INTEGER NOT NULL DEFAULT 2700,
+    updated_at        INTEGER NOT NULL DEFAULT 0
+);
+
 CREATE TABLE IF NOT EXISTS heroic_races (
     race_id          INTEGER PRIMARY KEY AUTOINCREMENT,
     season_no        INTEGER NOT NULL UNIQUE,

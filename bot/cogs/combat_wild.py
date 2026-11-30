@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import asyncio
 import io
+import logging
 import random
 import time
 from typing import TYPE_CHECKING
@@ -31,19 +33,20 @@ from bot.engine.team_engine import (
     resolve_battle_team,
     set_team_slot,
 )
-from bot.engine.wild_spawn import spawn_wild_dragon
+from bot.engine.wild_spawn import record_wild_spawn_activity, spawn_wild_dragon
 from bot.views.m2_views import ArenaRefillView, Battle3v3View, WildSpawnView
 from bot.views.team_training_views import TeamBuilderView, TeamQuickFixView, build_team_embed
 
 if TYPE_CHECKING:
     from bot.main import DragonRealmBot
 
+log = logging.getLogger("dragon_realm.wild")
+
 
 class CombatWildCog(commands.Cog):
     def __init__(self, bot: "DragonRealmBot") -> None:
         self.bot = bot
-        self._msg_count = 0
-        self._last_spawn_ts = 0
+        self._spawn_lock = asyncio.Lock()
         self.party_buff_until = 0
 
     def _build_valid_team(self, dragons: list[dict], rule) -> list[dict]:
@@ -79,18 +82,48 @@ class CombatWildCog(commands.Cog):
             for sp in picks
         ]
 
+    async def _handle_wild_channel_activity(self, channel: discord.abc.Messageable) -> None:
+        channel_id = getattr(channel, "id", 0)
+        if not channel_id or channel_id != settings.wild_spawn_channel_id:
+            return
+        async with self._spawn_lock:
+            res = await record_wild_spawn_activity(self.bot.db, channel_id)
+        if res["should_spawn"]:
+            log.info(
+                "[WILD] Auto-spawn triggered in channel %s! Next random cooldown: %ds",
+                channel_id,
+                res["next_interval_sec"],
+            )
+            await self._trigger_wild_spawn(channel)
+        elif res["msg_count"] % 25 == 0:
+            log.info(
+                "[WILD] Channel %s activity: %d/%d msgs | cooldown left: %ds",
+                channel_id,
+                res["msg_count"],
+                res["threshold"],
+                res["cooldown_left_sec"],
+            )
+
     @commands.Cog.listener()
     async def on_message(self, message: discord.Message) -> None:
         if message.author.bot or not settings.wild_spawn_channel_id:
             return
         if message.channel.id != settings.wild_spawn_channel_id:
             return
-        self._msg_count += 1
-        now = int(time.time())
-        if self._msg_count >= 35 and (now - self._last_spawn_ts) >= 1200:
-            self._msg_count = 0
-            self._last_spawn_ts = now
-            await self._trigger_wild_spawn(message.channel)
+        await self._handle_wild_channel_activity(message.channel)
+
+    @commands.Cog.listener()
+    async def on_app_command_completion(
+        self,
+        interaction: discord.Interaction,
+        command: app_commands.Command | app_commands.ContextMenu,
+    ) -> None:
+        if not settings.wild_spawn_channel_id or interaction.channel_id != settings.wild_spawn_channel_id:
+            return
+        if getattr(interaction.user, "bot", False) or getattr(command, "name", "") == "ronglac":
+            return
+        if interaction.channel is not None:
+            await self._handle_wild_channel_activity(interaction.channel)
 
     async def _trigger_wild_spawn(self, channel: discord.abc.Messageable) -> None:
         party_on = int(time.time()) < self.party_buff_until

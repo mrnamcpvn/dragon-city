@@ -307,3 +307,53 @@ async def test_arena_energy_cooldown_regen_pvp_guard_and_gem_refill(tmp_path: Pa
         assert (await get_balances(db, 4101))["gems"] == gems_before - ARENA_REFILL_GEMS
     finally:
         await db.close()
+
+
+@pytest.mark.asyncio
+async def test_wild_spawn_auto_tracker_100_msgs_and_random_30_to_60m_persistent(tmp_path: Path):
+    """Auto-spawn requires BOTH >=100 msgs AND random 30m-60m cooldown, persisting across restarts."""
+    from bot.engine.wild_spawn import (
+        WILD_SPAWN_MAX_INTERVAL_SEC,
+        WILD_SPAWN_MIN_INTERVAL_SEC,
+        WILD_SPAWN_MSG_THRESHOLD,
+        record_wild_spawn_activity,
+    )
+
+    db_path = tmp_path / "wild_tracker.db"
+    ch_id = 1527174974736040108
+    rng = random.Random(2026)
+    t0 = 1_700_000_000
+
+    db = await open_db(db_path)
+    try:
+        # First 99 messages must NOT trigger spawn
+        for i in range(WILD_SPAWN_MSG_THRESHOLD - 1):
+            r = await record_wild_spawn_activity(db, ch_id, now=t0 + i, rng=rng)
+            assert r["should_spawn"] is False
+            assert r["msg_count"] == i + 1
+            assert WILD_SPAWN_MIN_INTERVAL_SEC <= r["next_interval_sec"] <= WILD_SPAWN_MAX_INTERVAL_SEC
+    finally:
+        await db.close()
+
+    # Reopen DB (simulates bot restart!) -> 100th message triggers spawn cleanly
+    db = await open_db(db_path)
+    try:
+        r100 = await record_wild_spawn_activity(db, ch_id, now=t0 + 100, rng=rng)
+        assert r100["should_spawn"] is True
+        assert r100["msg_count"] == 0
+        next_cd = r100["next_interval_sec"]
+        assert WILD_SPAWN_MIN_INTERVAL_SEC <= next_cd <= WILD_SPAWN_MAX_INTERVAL_SEC
+
+        # Send 100 more messages rapidly within 10 minutes (< next_cd) -> must NOT spawn yet!
+        for i in range(WILD_SPAWN_MSG_THRESHOLD):
+            r_fast = await record_wild_spawn_activity(db, ch_id, now=t0 + 200 + i, rng=rng)
+            assert r_fast["should_spawn"] is False
+            assert r_fast["cooldown_left_sec"] > 0
+
+        # Once the rolled random cooldown (30m..60m) has elapsed, next message triggers spawn!
+        r_due = await record_wild_spawn_activity(db, ch_id, now=t0 + 100 + next_cd, rng=rng)
+        assert r_due["should_spawn"] is True
+        assert r_due["msg_count"] == 0
+        assert WILD_SPAWN_MIN_INTERVAL_SEC <= r_due["next_interval_sec"] <= WILD_SPAWN_MAX_INTERVAL_SEC
+    finally:
+        await db.close()
