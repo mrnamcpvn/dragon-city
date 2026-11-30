@@ -7,6 +7,7 @@ import aiosqlite
 
 from bot.engine.catalog import EMPOWER_ORB_COSTS, GameCatalog, MAX_STARS
 from bot.engine.economy import mutate_currency_in_tx
+from bot.engine.market_engine import is_dragon_listed, is_dragon_on_expedition
 from bot.engine.skill_engine import is_dragon_training
 
 SUMMON_ORB_COSTS: dict[str, int] = {
@@ -110,6 +111,10 @@ async def recall_dragon(
             raise ValueError(f"Rồng đang bận ({row['status']}), không thể phân rã.")
         if await is_dragon_training(db, dragon_uid):
             raise ValueError("Rồng đang rèn luyện kỹ năng trong Trung Tâm Rèn Luyện, không thể phân rã.")
+        if await is_dragon_listed(db, dragon_uid):
+            raise ValueError("Rồng đang được đăng bán trên Chợ (`/trade`), hãy hủy tin bán trước khi phân rã.")
+        if await is_dragon_on_expedition(db, dragon_uid):
+            raise ValueError("Rồng đang đi Thám Hiểm (`/thamhiem`), không thể phân rã.")
 
         sp = catalog.dragons[row["species_id"]]
         orbs = calc_recall_orbs(int(row["level"]))

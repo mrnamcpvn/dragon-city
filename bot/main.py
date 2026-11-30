@@ -39,6 +39,7 @@ class DragonRealmBot(commands.Bot):
         await self.load_extension("bot.cogs.core_loop")
         await self.load_extension("bot.cogs.combat_wild")
         await self.load_extension("bot.cogs.social_events")
+        await self.load_extension("bot.cogs.exploration")
         if settings.discord_guild_id:
             guild = discord.Object(id=settings.discord_guild_id)
             self.tree.copy_global_to(guild=guild)

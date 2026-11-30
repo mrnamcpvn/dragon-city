@@ -21,6 +21,13 @@ from bot.engine.empower_engine import (
     recall_dragon,
     summon_dragon_from_orbs,
 )
+from bot.engine.market_engine import (
+    buy_market_listing,
+    cancel_market_listing,
+    list_dragon_for_sale,
+    list_food_for_sale,
+    list_open_market_listings,
+)
 from bot.engine.race_engine import (
     enroll_all_players_in_race,
     get_active_race,
@@ -29,6 +36,7 @@ from bot.engine.race_engine import (
 )
 from bot.engine.raid_engine import attempt_farm_raid, get_raid_hub_state
 from bot.engine.shop_engine import SHOP_ITEMS, buy_gem_shop_item
+from bot.views.market_views import MarketHubView, build_market_embed
 from bot.views.raid_views import RaidHubView, build_raid_hub_embed, build_raid_outcome_embed
 
 if TYPE_CHECKING:
@@ -291,21 +299,47 @@ class SocialEventsCog(commands.Cog):
         except ValueError as exc:
             await interaction.followup.send(f"⚠️ {exc}", ephemeral=True)
 
-    @app_commands.command(name="trade", description="Chợ Trao Đổi Mảnh Rồng 13 người (xem / tạo / nhận / hủy lệnh).")
-    @app_commands.describe(
-        hanh_dong="xem | tao | nhan | huy",
-        ma_cho="Mã rồng bạn đưa (khi tạo)",
-        ma_muon="Mã rồng bạn muốn nhận (khi tạo)",
-        so_luong="Số lượng mảnh (khi tạo)",
-        id_lenh="ID lệnh trade (khi nhận/hủy)",
+    @app_commands.command(
+        name="trade",
+        description="Chợ Giao Dịch 13 người: Mua/Bán Rồng & Trái Cây bằng Vàng (Coin)/Gem, hoặc đổi Mảnh Rồng!",
     )
+    @app_commands.choices(
+        hanh_dong=[
+            app_commands.Choice(name="🏪 Xem Chợ Tổng Hợp (Rồng / Trái Cây / Mảnh)", value="xem"),
+            app_commands.Choice(name="🐉 Đăng Bán Rồng (lấy Vàng / Gem)", value="ban_rong"),
+            app_commands.Choice(name="🍖 Đăng Bán Trái Cây (lấy Vàng / Gem)", value="ban_food"),
+            app_commands.Choice(name="🤝 Mua Tin Rồng / Trái Cây (#M)", value="mua"),
+            app_commands.Choice(name="❌ Hủy Tin Bán Rồng / Trái Cây (#M)", value="huy_tin"),
+            app_commands.Choice(name="🔮 Tạo Lệnh Đổi Mảnh Rồng", value="tao"),
+            app_commands.Choice(name="🤝 Khớp Lệnh Đổi Mảnh (#O)", value="nhan"),
+            app_commands.Choice(name="❌ Hủy Lệnh Đổi Mảnh (#O)", value="huy"),
+        ],
+        don_vi=[
+            app_commands.Choice(name="🪙 Vàng (Coin)", value="gold"),
+            app_commands.Choice(name="💎 Gems", value="gems"),
+        ],
+    )
+    @app_commands.describe(
+        hanh_dong="Chọn thao tác trên Chợ (mặc định: Xem Chợ có nút bấm Mua Ngay)",
+        rong="Chọn con rồng bạn muốn đăng bán (khi chọn Đăng Bán Rồng)",
+        gia="Giá bán bằng Vàng hoặc Gem (khi Đăng Bán Rồng / Trái Cây)",
+        don_vi="Đơn vị tiền muốn nhận: Vàng (Coin) hoặc Gems",
+        so_luong="Lượng Trái Cây bán (ban_food) hoặc số Mảnh đổi (tao)",
+        ma_cho="Mã rồng bạn đưa (khi Tạo Lệnh Đổi Mảnh)",
+        ma_muon="Mã rồng bạn muốn nhận (khi Tạo Lệnh Đổi Mảnh)",
+        id_lenh="ID tin/lệnh muốn mua hoặc hủy",
+    )
+    @app_commands.autocomplete(rong=_dragon_autocomplete)
     async def cmd_trade(
         self,
         interaction: discord.Interaction,
         hanh_dong: str = "xem",
+        rong: str | None = None,
+        gia: int | None = None,
+        don_vi: str = "gold",
+        so_luong: int = 20,
         ma_cho: str | None = None,
         ma_muon: str | None = None,
-        so_luong: int = 20,
         id_lenh: int | None = None,
     ) -> None:
         await interaction.response.defer()
@@ -313,18 +347,65 @@ class SocialEventsCog(commands.Cog):
         act = hanh_dong.lower().strip()
         try:
             if act == "xem":
-                trades = await list_open_trades(self.bot.db)
-                if not trades:
-                    await interaction.followup.send("🏪 Chợ Trade đang trống! Dùng `/trade tao ma_cho:049 ma_muon:050 so_luong:20` để đăng lệnh.")
-                    return
-                lines = [
-                    f"`#{t['trade_id']}` **{t['proposer_name']}** đưa **{t['amount']}x {self.bot.catalog.dragons[t['give_species_id']].name_vi}** "
-                    f"⇄ muốn **{t['amount']}x {self.bot.catalog.dragons[t['want_species_id']].name_vi}**"
-                    for t in trades
-                ]
-                emb = discord.Embed(title="🏪 Chợ Trao Đổi Mảnh Rồng (13 Người)", description="\n".join(lines), color=discord.Color.teal())
-                emb.set_footer(text="Dùng /trade nhan id_lenh:<ID> để khớp lệnh ngay!")
-                await interaction.followup.send(embed=emb)
+                d_list = await list_open_market_listings(self.bot.db, self.bot.catalog, "DRAGON")
+                f_list = await list_open_market_listings(self.bot.db, self.bot.catalog, "FOOD")
+                o_list = await list_open_trades(self.bot.db)
+                init_tab = "dragons" if d_list else ("food" if f_list else ("orbs" if o_list else "dragons"))
+                emb = build_market_embed(self.bot.catalog, init_tab, d_list, f_list, o_list)
+                view = MarketHubView(self.bot, init_tab, d_list, f_list, o_list)
+                await interaction.followup.send(embed=emb, view=view)
+            elif act == "ban_rong":
+                if not rong or gia is None:
+                    raise ValueError("Cần chọn `rong` muốn bán và nhập `gia` (chọn `don_vi` là Vàng 🪙 hoặc Gems 💎).")
+                dragons = await list_player_dragons(self.bot.db, self.bot.catalog, interaction.user.id)
+                d = resolve_player_dragon(dragons, rong)
+                if d is None:
+                    raise ValueError("Không tìm thấy con rồng này — hãy chọn trực tiếp từ danh sách gợi ý!")
+                res = await list_dragon_for_sale(
+                    self.bot.db, self.bot.catalog, interaction.user.id, d["dragon_uid"], don_vi, gia
+                )
+                curr_ico = "💎" if res["price_currency"] == "gems" else "🪙"
+                star_txt = f" {res['stars']}★" if res["stars"] else ""
+                shiny_txt = " ✨" if res["is_shiny"] else ""
+                await interaction.followup.send(
+                    f"📢 **Tin Bán Rồng `#M{res['listing_id']}`:** **{interaction.user.display_name}** đăng bán "
+                    f"**`#{res['species_id']}` {res['name_vi']}** ({res['rarity']}{shiny_txt} • Lv.{res['level']}{star_txt}) "
+                    f"giá **{res['price_amount']:,} {curr_ico}**!\n"
+                    f"*(Gõ `/trade` để mở Chợ bấm Mua Ngay hoặc `/trade hanh_dong:mua id_lenh:{res['listing_id']}`)*"
+                )
+            elif act == "ban_food":
+                if gia is None:
+                    raise ValueError("Cần nhập `so_luong` Trái Cây (>= 500) và `gia` (chọn `don_vi` Vàng 🪙 hoặc Gems 💎).")
+                res = await list_food_for_sale(self.bot.db, interaction.user.id, so_luong, don_vi, gia)
+                curr_ico = "💎" if res["price_currency"] == "gems" else "🪙"
+                await interaction.followup.send(
+                    f"📢 **Tin Bán Trái Cây `#M{res['listing_id']}`:** **{interaction.user.display_name}** đăng bán "
+                    f"**🍖 {res['food_amount']:,} Trái Cây** giá **{res['price_amount']:,} {curr_ico}**!\n"
+                    f"*(Gõ `/trade` để mở Chợ bấm Mua Ngay hoặc `/trade hanh_dong:mua id_lenh:{res['listing_id']}`)*"
+                )
+            elif act == "mua":
+                if id_lenh is None:
+                    raise ValueError("Cần nhập `id_lenh` của tin rao bán muốn mua.")
+                res = await buy_market_listing(self.bot.db, self.bot.catalog, id_lenh, interaction.user.id)
+                curr_ico = "💎" if res["price_currency"] == "gems" else "🪙"
+                if res["item_type"] == "DRAGON":
+                    await interaction.followup.send(
+                        f"🤝 **{interaction.user.display_name}** vừa mua **`#{res['species_id']}` {res['name_vi']}** "
+                        f"(Lv.{res['level']}) từ **{res['seller_name']}** với giá **{res['price_amount']:,} {curr_ico}** (`#M{res['listing_id']}`)!"
+                    )
+                else:
+                    await interaction.followup.send(
+                        f"🤝 **{interaction.user.display_name}** vừa mua **🍖 {res['food_amount']:,} Trái Cây** "
+                        f"từ **{res['seller_name']}** với giá **{res['price_amount']:,} {curr_ico}** (`#M{res['listing_id']}`)!"
+                    )
+            elif act == "huy_tin":
+                if id_lenh is None:
+                    raise ValueError("Cần nhập `id_lenh` của tin bán bạn muốn hủy.")
+                res = await cancel_market_listing(self.bot.db, id_lenh, interaction.user.id)
+                extra = f" và hoàn lại **{res['refunded_food']:,} 🍖**" if res["refunded_food"] else " và mở khóa Rồng"
+                await interaction.followup.send(
+                    f"♻️ Đã hủy tin bán **`#M{res['listing_id']}`**{extra}.", ephemeral=True
+                )
             elif act == "tao":
                 if not ma_cho or not ma_muon:
                     raise ValueError("Cần nhập `ma_cho` và `ma_muon` (vd: `049`, `050`).")
@@ -332,26 +413,26 @@ class SocialEventsCog(commands.Cog):
                     self.bot.db, self.bot.catalog, interaction.user.id, ma_cho.zfill(3), ma_muon.zfill(3), so_luong
                 )
                 await interaction.followup.send(
-                    f"📢 Lệnh Trade **#{res['trade_id']}**: **{interaction.user.display_name}** đổi "
+                    f"📢 Lệnh Đổi Mảnh **`#O{res['trade_id']}`**: **{interaction.user.display_name}** đổi "
                     f"**{res['amount']}x #{res['give_species_id']}** lấy **{res['amount']}x #{res['want_species_id']}**!"
                 )
             elif act == "nhan":
                 if id_lenh is None:
-                    raise ValueError("Cần nhập `id_lenh` để nhận lệnh.")
+                    raise ValueError("Cần nhập `id_lenh` để nhận lệnh đổi mảnh.")
                 res = await accept_trade_offer(self.bot.db, id_lenh, interaction.user.id)
                 await interaction.followup.send(
-                    f"🤝 Khớp lệnh Trade **#{res['trade_id']}** thành công! Đã trao đổi **{res['amount']}** mảnh giữa 2 bên."
+                    f"🤝 Khớp lệnh Đổi Mảnh **`#O{res['trade_id']}`** thành công! Đã trao đổi **{res['amount']}** mảnh giữa 2 bên."
                 )
             elif act == "huy":
                 if id_lenh is None:
-                    raise ValueError("Cần nhập `id_lenh` để hủy lệnh.")
+                    raise ValueError("Cần nhập `id_lenh` để hủy lệnh đổi mảnh.")
                 res = await cancel_trade_offer(self.bot.db, id_lenh, interaction.user.id)
                 await interaction.followup.send(
-                    f"♻️ Đã hủy Trade **#{res['trade_id']}** và hoàn lại **{res['refunded_amount']}** mảnh `#{res['refunded_species_id']}`.",
+                    f"♻️ Đã hủy lệnh **`#O{res['trade_id']}`** và hoàn lại **{res['refunded_amount']}** mảnh `#{res['refunded_species_id']}`.",
                     ephemeral=True,
                 )
             else:
-                raise ValueError("Hành động hợp lệ: `xem`, `tao`, `nhan`, `huy`.")
+                raise ValueError("Hành động hợp lệ: `xem`, `ban_rong`, `ban_food`, `mua`, `huy_tin`, `tao`, `nhan`, `huy`.")
         except (ValueError, InsufficientFundsError) as exc:
             await interaction.followup.send(f"⚠️ {exc}", ephemeral=True)
 

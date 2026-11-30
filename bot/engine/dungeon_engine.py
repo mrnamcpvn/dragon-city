@@ -24,6 +24,7 @@ class DungeonStage:
     orb_species_id: str | None = None
     orb_amount: int = 0
     breed_stones_reward: int = 0
+    golden_nets_reward: int = 0
 
 
 @dataclass(frozen=True)
@@ -40,28 +41,28 @@ DUNGEON_WINGS: dict[str, DungeonWing] = {
         dungeon_id="orb_tower",
         name_vi="Tháp Mảnh Rồng",
         emoji="🔮",
-        description_vi="Chinh phục 6 tầng tháp săn Mảnh Rồng (Orbs) hiếm từ Rare → Legendary + Gems!",
+        description_vi="Chinh phục 6 tầng tháp săn Mảnh Rồng (Orbs) hiếm từ Rare → Legendary + Lưới Hoàng Kim!",
         stages=(
             DungeonStage(1, "Tầng 1 — Tiền Đồn Lửa Đất", (("001", 6, 0), ("004", 6, 0)), 1_200, 300, orb_species_id="009", orb_amount=15),
             DungeonStage(2, "Tầng 2 — Rừng Sét Băng", (("017", 10, 0), ("020", 10, 0), ("023", 11, 0)), 2_200, 600, orb_species_id="025", orb_amount=20),
             DungeonStage(3, "Tầng 3 — Điện Quang Ám", (("027", 15, 0), ("033", 15, 0), ("037", 16, 0)), 3_500, 1_000, orb_species_id="039", orb_amount=20),
             DungeonStage(4, "Tầng 4 — Tinh Anh Hội Tụ", (("039", 21, 0), ("040", 21, 0), ("042", 22, 1)), 5_500, 1_800, orb_species_id="044", orb_amount=25),
             DungeonStage(5, "Tầng 5 — Cửa Ải Huyền Thoại", (("044", 27, 1), ("045", 27, 1), ("049", 28, 1)), 8_500, 3_000, orb_species_id="049", orb_amount=25),
-            DungeonStage(6, "Tầng 6 — Đỉnh Tháp Thần Long (BOSS)", (("050", 33, 1), ("052", 33, 1), ("054", 35, 2)), 15_000, 5_000, gems_reward=12, orb_species_id="053", orb_amount=35),
+            DungeonStage(6, "Tầng 6 — Đỉnh Tháp Thần Long (BOSS)", (("050", 33, 1), ("052", 33, 1), ("054", 35, 2)), 18_000, 6_000, orb_species_id="053", orb_amount=45, golden_nets_reward=1),
         ),
     ),
     "food_trial": DungeonWing(
         dungeon_id="food_trial",
         name_vi="Vườn Cổ Tích (Săn Food)",
         emoji="🍖",
-        description_vi="Đánh bại vệ binh khu vườn để thu lượng lớn Trái Cây nuôi rồng lên Lv.40!",
+        description_vi="Đánh bại vệ binh khu vườn để thu lượng lớn Trái Cây nuôi rồng lên Lv.40 + Lưới Hoàng Kim!",
         stages=(
             DungeonStage(1, "Ải 1 — Bãi Dâu Rừng", (("003", 5, 0), ("011", 6, 0)), 800, 1_200),
             DungeonStage(2, "Ải 2 — Đầm Lầy Táo Ngọt", (("012", 10, 0), ("014", 10, 0), ("015", 11, 0)), 1_500, 2_800),
             DungeonStage(3, "Ải 3 — Rừng Tuyết Cổ", (("022", 15, 0), ("024", 16, 0), ("029", 16, 0)), 2_500, 5_500),
             DungeonStage(4, "Ải 4 — Linh Thụ Thủ Vệ", (("041", 21, 0), ("043", 21, 1), ("048", 22, 0)), 4_000, 9_500),
             DungeonStage(5, "Ải 5 — Vệ Thần Tự Nhiên", (("041", 27, 1), ("047", 27, 1), ("051", 28, 1)), 6_000, 15_000),
-            DungeonStage(6, "Ải 6 — Hộ Vệ Trái Cấm (BOSS)", (("049", 32, 1), ("051", 33, 1), ("055", 34, 2)), 10_000, 24_000, gems_reward=8),
+            DungeonStage(6, "Ải 6 — Hộ Vệ Trái Cấm (BOSS)", (("049", 32, 1), ("051", 33, 1), ("055", 34, 2)), 12_000, 28_000, golden_nets_reward=1),
         ),
     ),
     "gold_vault": DungeonWing(
@@ -75,7 +76,7 @@ DUNGEON_WINGS: dict[str, DungeonWing] = {
             DungeonStage(3, "Cửa 3 — Pháo Đài Đen", (("034", 16, 0), ("036", 16, 0), ("031", 17, 0)), 15_000, 900),
             DungeonStage(4, "Cửa 4 — Cự Long Địa Chấn", (("046", 22, 0), ("042", 22, 1), ("039", 23, 0)), 24_000, 1_500),
             DungeonStage(5, "Cửa 5 — Kho Báu Hải Vương", (("050", 28, 1), ("052", 28, 1), ("046", 29, 1)), 38_000, 2_500),
-            DungeonStage(6, "Cửa 6 — Chúa Tể Thời Không (BOSS)", (("052", 33, 1), ("053", 34, 1), ("056", 36, 2)), 60_000, 4_000, gems_reward=10, breed_stones_reward=1),
+            DungeonStage(6, "Cửa 6 — Chúa Tể Thời Không (BOSS)", (("052", 33, 1), ("053", 34, 1), ("056", 36, 2)), 65_000, 4_500, breed_stones_reward=1),
         ),
     ),
 }
@@ -206,6 +207,11 @@ async def claim_dungeon_stage_victory(
                 "UPDATE players SET breed_stones = breed_stones + ?, updated_at = ? WHERE user_id = ?",
                 (stage.breed_stones_reward, ts, user_id),
             )
+        if stage.golden_nets_reward > 0:
+            await db.execute(
+                "UPDATE players SET golden_nets = golden_nets + ?, updated_at = ? WHERE user_id = ?",
+                (stage.golden_nets_reward, ts, user_id),
+            )
 
         await db.execute("COMMIT")
         return {
@@ -222,6 +228,7 @@ async def claim_dungeon_stage_victory(
             "orb_name": orb_name,
             "orb_amount": stage.orb_amount,
             "breed_stones_reward": stage.breed_stones_reward,
+            "golden_nets_reward": stage.golden_nets_reward,
             "wing_completed": stage_no >= len(wing.stages),
         }
     except Exception:

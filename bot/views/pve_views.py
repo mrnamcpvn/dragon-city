@@ -22,12 +22,12 @@ from bot.engine.economy import ensure_player
 from bot.engine.team_engine import get_player_team, resolve_battle_team
 from bot.engine.world_boss_engine import (
     CLEAR_REWARD_FOOD,
-    CLEAR_REWARD_GEMS,
+    CLEAR_REWARD_GOLD,
     CLEAR_REWARD_ORBS,
-    LAST_HIT_BONUS_GEMS,
     LAST_HIT_BONUS_GOLD,
+    LAST_HIT_BONUS_GOLDEN_NETS,
     LAST_HIT_BONUS_ORBS,
-    TOP1_BONUS_GEMS,
+    TOP1_BONUS_BREED_STONES,
     TOP1_BONUS_ORBS,
     attack_world_boss,
     claim_world_boss_clear_reward,
@@ -64,6 +64,8 @@ def _format_stage_rewards(catalog: GameCatalog, stage: DungeonStage) -> str:
         parts.append(f"**+{stage.orb_amount} Mảnh {sp_name}**")
     if stage.breed_stones_reward:
         parts.append(f"**+{stage.breed_stones_reward} 🔮 Đá Bảo Toàn Lai**")
+    if stage.golden_nets_reward:
+        parts.append(f"**+{stage.golden_nets_reward} 🕸️ Lưới Hoàng Kim**")
     return " • ".join(parts) or "Không có"
 
 
@@ -75,12 +77,12 @@ def format_dungeon_reward_summary(res: dict[str, Any]) -> str:
         parts.append(f"**+{res['gold_reward']:,} 🪙**")
     if res.get("food_reward"):
         parts.append(f"**+{res['food_reward']:,} 🍖**")
-    if res.get("gems_reward"):
-        parts.append(f"**+{res['gems_reward']} 💎**")
     if res.get("orb_amount"):
         parts.append(f"**+{res['orb_amount']} Mảnh {res.get('orb_name', '')}**")
     if res.get("breed_stones_reward"):
         parts.append(f"**+{res['breed_stones_reward']} 🔮 Đá Bảo Toàn**")
+    if res.get("golden_nets_reward"):
+        parts.append(f"**+{res['golden_nets_reward']} 🕸️ Lưới Hoàng Kim**")
     clear_tag = "\n🏆 **CHINH PHỤC HOÀN TOÀN 6/6 ẢI THÁP NÀY TUẦN NÀY!**" if res.get("wing_completed") else ""
     return f"🎉 **VƯỢT ẢI THÀNH CÔNG: {res['stage_title']}!**\n🎁 Thưởng: {' • '.join(parts)}{clear_tag}"
 
@@ -401,9 +403,9 @@ def build_world_boss_embed(
         name="🎁 Cơ Chế Phần Thưởng Co-op",
         value=(
             f"• **Mỗi lượt đánh:** `+1,500 → 6,000 🪙` & `+400 → 2,000 🍖` theo sát thương.\n"
-            f"• **Đòn Kết Liễu (Last Hit):** `+{LAST_HIT_BONUS_GEMS} 💎`, `+{LAST_HIT_BONUS_ORBS} Mảnh {sp.name_vi}`, `+{LAST_HIT_BONUS_GOLD:,} 🪙`.\n"
-            f"• **Quà Hạ Boss (Mọi người tham chiến):** `+{CLEAR_REWARD_GEMS} 💎`, `+{CLEAR_REWARD_ORBS} Mảnh {sp.name_vi}`, `+{CLEAR_REWARD_FOOD:,} 🍖`.\n"
-            f"• **Top 1 Sát Thương (MVP):** Thưởng thêm `+{TOP1_BONUS_GEMS} 💎` & `+{TOP1_BONUS_ORBS} Mảnh {sp.name_vi}`!"
+            f"• **Đòn Kết Liễu (Last Hit):** `+{LAST_HIT_BONUS_ORBS} Mảnh {sp.name_vi}`, `+{LAST_HIT_BONUS_GOLD:,} 🪙`, `+{LAST_HIT_BONUS_GOLDEN_NETS} 🕸️ Lưới Hoàng Kim`.\n"
+            f"• **Quà Hạ Boss (Mọi người tham chiến):** `+{CLEAR_REWARD_ORBS} Mảnh {sp.name_vi}`, `+{CLEAR_REWARD_GOLD:,} 🪙`, `+{CLEAR_REWARD_FOOD:,} 🍖`.\n"
+            f"• **Top 1 Sát Thương (MVP):** Thưởng thêm `+{TOP1_BONUS_ORBS} Mảnh {sp.name_vi}` & `+{TOP1_BONUS_BREED_STONES} 🔮 Đá Bảo Toàn Lai`!"
         ),
         inline=False,
     )
@@ -468,8 +470,8 @@ class WorldBossView(discord.ui.View):
                 f"🏆🔥 **CHIẾN THẮNG TOÀN SERVER!** **{uname}** vừa tung đòn **LAST HIT** gây **{res['damage_dealt']:,} sát thương**, "
                 f"chính thức kết liễu **{res['boss_name']}**!\n"
                 f"🎁 Thưởng đòn đánh: **+{res['hit_gold']:,} 🪙**, **+{res['hit_food']:,} 🍖**\n"
-                f"🗡️ **Thưởng Độc Quyền Last Hit:** **+{res['last_hit_gems']} 💎**, "
-                f"**+{res['last_hit_orbs']} Mảnh {res['species_name']}**, **+{res['last_hit_gold']:,} 🪙**!\n"
+                f"🗡️ **Thưởng Độc Quyền Last Hit:** **+{res['last_hit_orbs']} Mảnh {res['species_name']}**, "
+                f"**+{res['last_hit_gold']:,} 🪙**, **+{res['last_hit_golden_nets']} 🕸️ Lưới Hoàng Kim**!\n"
                 f"📣 *Mọi người đã tham gia đánh Boss hôm nay hãy bấm nút **🎁 Nhận Quà Hạ Boss** trên bảng Boss ngay!*"
             )
         else:
@@ -495,9 +497,10 @@ class WorldBossView(discord.ui.View):
 
         await self._refresh_board(interaction, uid, uname)
         mvp_tag = "\n👑 **CHÚC MỪNG TOP 1 SÁT THƯƠNG (MVP)!** *(Đã cộng thêm thưởng MVP!)*" if res["is_mvp"] else ""
+        stone_txt = f" • **+{res['breed_stones_reward']} 🔮 Đá Bảo Toàn**" if res.get("breed_stones_reward") else ""
         await interaction.followup.send(
             f"🎁 **Đã nhận Quà Hạ Boss {res['boss_name']}!**{mvp_tag}\n"
-            f"Nhận: **+{res['gems_reward']} 💎** • **+{res['orbs_reward']} Mảnh {res['species_name']}** • **+{res['food_reward']:,} 🍖**!",
+            f"Nhận: **+{res['orbs_reward']} Mảnh {res['species_name']}** • **+{res['gold_reward']:,} 🪙** • **+{res['food_reward']:,} 🍖**{stone_txt}!",
             ephemeral=True,
         )
 

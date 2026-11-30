@@ -1,0 +1,373 @@
+from __future__ import annotations
+
+import time
+from typing import Any
+
+import aiosqlite
+
+from bot.engine.catalog import GameCatalog
+from bot.engine.economy import mutate_currency_in_tx
+from bot.engine.skill_engine import is_dragon_training
+
+MARKET_MAX_OPEN_PER_PLAYER = 5
+MARKET_GOLD_TAX_RATE = 0.05  # 5% Gold market fee (Gems have 0% tax so donated Gems transfer cleanly 1:1)
+FOOD_MIN_LIST_AMOUNT = 500
+FOOD_MAX_LIST_AMOUNT = 200_000
+GOLD_PRICE_MIN = 100
+GOLD_PRICE_MAX = 5_000_000
+GEM_PRICE_MIN = 1
+GEM_PRICE_MAX = 10_000
+
+
+def normalize_currency(raw: str) -> str:
+    v = (raw or "").strip().lower()
+    if v in ("gold", "coin", "coins", "vang", "vàng", "xu"):
+        return "gold"
+    if v in ("gem", "gems", "kimcuong", "kc"):
+        return "gems"
+    raise ValueError("Đơn vị tiền không hợp lệ! Hãy chọn `coin` (Vàng 🪙) hoặc `gem` (Gems 💎).")
+
+
+def _validate_price(currency: str, price_amount: int) -> None:
+    if currency == "gold":
+        if not (GOLD_PRICE_MIN <= price_amount <= GOLD_PRICE_MAX):
+            raise ValueError(f"Giá bán bằng Vàng phải từ **{GOLD_PRICE_MIN:,}** đến **{GOLD_PRICE_MAX:,} 🪙**.")
+    else:
+        if not (GEM_PRICE_MIN <= price_amount <= GEM_PRICE_MAX):
+            raise ValueError(f"Giá bán bằng Gems phải từ **{GEM_PRICE_MIN:,}** đến **{GEM_PRICE_MAX:,} 💎**.")
+
+
+async def is_dragon_listed(db: aiosqlite.Connection, dragon_uid: str) -> bool:
+    cur = await db.execute(
+        "SELECT 1 FROM market_listings WHERE dragon_uid = ? AND status = 'OPEN' LIMIT 1",
+        (dragon_uid,),
+    )
+    return (await cur.fetchone()) is not None
+
+
+async def is_dragon_on_expedition(db: aiosqlite.Connection, dragon_uid: str) -> bool:
+    cur = await db.execute(
+        """
+        SELECT 1 FROM expedition_missions
+        WHERE claimed = 0 AND (dragon1_uid = ? OR dragon2_uid = ? OR dragon3_uid = ?)
+        LIMIT 1
+        """,
+        (dragon_uid, dragon_uid, dragon_uid),
+    )
+    return (await cur.fetchone()) is not None
+
+
+async def list_dragon_for_sale(
+    db: aiosqlite.Connection,
+    catalog: GameCatalog,
+    seller_id: int,
+    dragon_uid: str,
+    price_currency: str,
+    price_amount: int,
+    now: int | None = None,
+) -> dict[str, Any]:
+    """List an owned IDLE dragon on the 13-player Market for Gold (coin) or Gems."""
+    curr = normalize_currency(price_currency)
+    _validate_price(curr, int(price_amount))
+    ts = int(now if now is not None else time.time())
+
+    await db.execute("BEGIN IMMEDIATE")
+    try:
+        open_cur = await db.execute(
+            "SELECT COUNT(*) FROM market_listings WHERE seller_id = ? AND status = 'OPEN'",
+            (seller_id,),
+        )
+        if int((await open_cur.fetchone())[0]) >= MARKET_MAX_OPEN_PER_PLAYER:
+            raise ValueError(f"Bạn chỉ được treo tối đa **{MARKET_MAX_OPEN_PER_PLAYER} tin bán** cùng lúc trên Chợ!")
+
+        cnt_cur = await db.execute("SELECT COUNT(*) FROM player_dragons WHERE user_id = ?", (seller_id,))
+        if int((await cnt_cur.fetchone())[0]) <= 1:
+            raise ValueError("Không thể đăng bán con rồng cuối cùng của bạn!")
+
+        d_cur = await db.execute(
+            "SELECT * FROM player_dragons WHERE dragon_uid = ? AND user_id = ?",
+            (dragon_uid, seller_id),
+        )
+        drow = await d_cur.fetchone()
+        if drow is None:
+            raise ValueError("Không tìm thấy con rồng này trong tài khoản của bạn.")
+        if drow["status"] != "IDLE":
+            raise ValueError(f"Rồng đang bận ({drow['status']}), không thể đăng bán.")
+        if await is_dragon_training(db, dragon_uid):
+            raise ValueError("Rồng đang rèn luyện kỹ năng trong Trung Tâm Rèn Luyện, không thể đăng bán.")
+        if await is_dragon_on_expedition(db, dragon_uid):
+            raise ValueError("Rồng đang đi Thám Hiểm (`/thamhiem`), hãy thu hoạch chuyến trước khi đăng bán.")
+        if await is_dragon_listed(db, dragon_uid):
+            raise ValueError("Con rồng này hiện đã được đăng bán trên Chợ rồi!")
+
+        sp = catalog.dragons[str(drow["species_id"])]
+        ins = await db.execute(
+            """
+            INSERT INTO market_listings
+              (seller_id, item_type, dragon_uid, food_amount, price_currency, price_amount, status, version, created_at)
+            VALUES (?, 'DRAGON', ?, 0, ?, ?, 'OPEN', 1, ?)
+            """,
+            (seller_id, dragon_uid, curr, int(price_amount), ts),
+        )
+        listing_id = ins.lastrowid
+        await db.execute("COMMIT")
+        return {
+            "listing_id": listing_id,
+            "item_type": "DRAGON",
+            "dragon_uid": dragon_uid,
+            "species_id": sp.id,
+            "name_vi": sp.name_vi,
+            "rarity": sp.rarity,
+            "level": int(drow["level"]),
+            "stars": int(drow["stars"]),
+            "is_shiny": bool(drow["is_shiny"]),
+            "price_currency": curr,
+            "price_amount": int(price_amount),
+        }
+    except Exception:
+        if db.in_transaction:
+            await db.execute("ROLLBACK")
+        raise
+
+
+async def list_food_for_sale(
+    db: aiosqlite.Connection,
+    seller_id: int,
+    food_amount: int,
+    price_currency: str,
+    price_amount: int,
+    now: int | None = None,
+) -> dict[str, Any]:
+    """Escrow seller's Food immediately and list it on the Market for Gold (coin) or Gems."""
+    curr = normalize_currency(price_currency)
+    amt = int(food_amount)
+    if not (FOOD_MIN_LIST_AMOUNT <= amt <= FOOD_MAX_LIST_AMOUNT):
+        raise ValueError(
+            f"Lượng Trái Cây đăng bán phải từ **{FOOD_MIN_LIST_AMOUNT:,}** đến **{FOOD_MAX_LIST_AMOUNT:,} 🍖**."
+        )
+    _validate_price(curr, int(price_amount))
+    ts = int(now if now is not None else time.time())
+
+    await db.execute("BEGIN IMMEDIATE")
+    try:
+        open_cur = await db.execute(
+            "SELECT COUNT(*) FROM market_listings WHERE seller_id = ? AND status = 'OPEN'",
+            (seller_id,),
+        )
+        if int((await open_cur.fetchone())[0]) >= MARKET_MAX_OPEN_PER_PLAYER:
+            raise ValueError(f"Bạn chỉ được treo tối đa **{MARKET_MAX_OPEN_PER_PLAYER} tin bán** cùng lúc trên Chợ!")
+
+        # Escrow seller's food so it cannot be double-spent while listed
+        rem_food = await mutate_currency_in_tx(db, seller_id, "food", -amt, reason="market_escrow_food", ts=ts)
+        ins = await db.execute(
+            """
+            INSERT INTO market_listings
+              (seller_id, item_type, dragon_uid, food_amount, price_currency, price_amount, status, version, created_at)
+            VALUES (?, 'FOOD', NULL, ?, ?, ?, 'OPEN', 1, ?)
+            """,
+            (seller_id, amt, curr, int(price_amount), ts),
+        )
+        listing_id = ins.lastrowid
+        await db.execute("COMMIT")
+        return {
+            "listing_id": listing_id,
+            "item_type": "FOOD",
+            "food_amount": amt,
+            "price_currency": curr,
+            "price_amount": int(price_amount),
+            "remaining_food": rem_food,
+        }
+    except Exception:
+        if db.in_transaction:
+            await db.execute("ROLLBACK")
+        raise
+
+
+async def buy_market_listing(
+    db: aiosqlite.Connection,
+    catalog: GameCatalog,
+    listing_id: int,
+    buyer_id: int,
+    now: int | None = None,
+) -> dict[str, Any]:
+    """Atomically purchase an OPEN Dragon or Food market listing using Gold or Gems."""
+    ts = int(now if now is not None else time.time())
+    await db.execute("BEGIN IMMEDIATE")
+    try:
+        cur = await db.execute("SELECT * FROM market_listings WHERE listing_id = ?", (listing_id,))
+        row = await cur.fetchone()
+        if row is None or row["status"] != "OPEN":
+            raise ValueError("Tin rao bán không tồn tại hoặc đã có người mua/hủy!")
+        seller_id = int(row["seller_id"])
+        if buyer_id == seller_id:
+            raise ValueError("Bạn không thể tự mua tin rao bán của chính mình!")
+
+        curr = str(row["price_currency"])
+        price = int(row["price_amount"])
+        ver = int(row["version"])
+        item_type = str(row["item_type"])
+        tax = int(price * MARKET_GOLD_TAX_RATE) if curr == "gold" else 0
+        seller_net = max(1, price - tax)
+
+        result_extra: dict[str, Any] = {}
+        if item_type == "DRAGON":
+            duid = str(row["dragon_uid"])
+            cnt_cur = await db.execute("SELECT COUNT(*) FROM player_dragons WHERE user_id = ?", (seller_id,))
+            if int((await cnt_cur.fetchone())[0]) <= 1:
+                raise ValueError("Người bán hiện chỉ còn duy nhất 1 con rồng — giao dịch đã bị chặn để bảo vệ tài khoản.")
+            d_cur = await db.execute(
+                "SELECT * FROM player_dragons WHERE dragon_uid = ? AND user_id = ?",
+                (duid, seller_id),
+            )
+            drow = await d_cur.fetchone()
+            if drow is None or drow["status"] != "IDLE":
+                raise ValueError("Con rồng này hiện không còn ở trạng thái sẵn sàng giao dịch.")
+            if await is_dragon_training(db, duid) or await is_dragon_on_expedition(db, duid):
+                raise ValueError("Con rồng này đang bận rèn luyện/thám hiểm, tạm chưa thể sang tên.")
+            sp = catalog.dragons[str(drow["species_id"])]
+            result_extra = {
+                "dragon_uid": duid,
+                "species_id": sp.id,
+                "name_vi": sp.name_vi,
+                "rarity": sp.rarity,
+                "level": int(drow["level"]),
+                "stars": int(drow["stars"]),
+                "is_shiny": bool(drow["is_shiny"]),
+            }
+        else:
+            result_extra = {"food_amount": int(row["food_amount"])}
+
+        # Deduct buyer payment & credit seller net payout
+        ref_base = f"market_buy:{listing_id}"
+        await mutate_currency_in_tx(db, buyer_id, curr, -price, reason=ref_base, ref_id=f"{ref_base}:pay", ts=ts)
+        await mutate_currency_in_tx(db, seller_id, curr, seller_net, reason=ref_base, ref_id=f"{ref_base}:recv", ts=ts)
+
+        upd = await db.execute(
+            """
+            UPDATE market_listings
+            SET status = 'COMPLETED', buyer_id = ?, sold_at = ?, version = version + 1
+            WHERE listing_id = ? AND status = 'OPEN' AND version = ?
+            """,
+            (buyer_id, ts, listing_id, ver),
+        )
+        if upd.rowcount != 1:
+            raise ValueError("Tin rao bán vừa được người khác mua trước đó 1 tích tắc!")
+
+        if item_type == "DRAGON":
+            duid = str(row["dragon_uid"])
+            # Remove from seller's arena team & habitat cleanly -> arrives in buyer's Storage (Kho Rồng)
+            await db.execute("DELETE FROM player_arena_teams WHERE dragon_uid = ?", (duid,))
+            await db.execute(
+                "UPDATE player_dragons SET user_id = ?, habitat_id = NULL WHERE dragon_uid = ?",
+                (buyer_id, duid),
+            )
+        else:
+            await mutate_currency_in_tx(
+                db, buyer_id, "food", int(row["food_amount"]), reason=ref_base, ref_id=f"{ref_base}:food", ts=ts
+            )
+
+        s_cur = await db.execute("SELECT username FROM players WHERE user_id = ?", (seller_id,))
+        srow = await s_cur.fetchone()
+        seller_name = (srow["username"] if srow and srow["username"] else f"Player {seller_id}")
+
+        await db.execute("COMMIT")
+        return {
+            "listing_id": listing_id,
+            "item_type": item_type,
+            "seller_id": seller_id,
+            "seller_name": seller_name,
+            "buyer_id": buyer_id,
+            "price_currency": curr,
+            "price_amount": price,
+            "tax_amount": tax,
+            "seller_net": seller_net,
+            **result_extra,
+        }
+    except Exception:
+        if db.in_transaction:
+            await db.execute("ROLLBACK")
+        raise
+
+
+async def cancel_market_listing(
+    db: aiosqlite.Connection,
+    listing_id: int,
+    requester_id: int,
+    now: int | None = None,
+) -> dict[str, Any]:
+    """Cancel an OPEN listing (seller only) and refund escrowed Food if applicable."""
+    ts = int(now if now is not None else time.time())
+    await db.execute("BEGIN IMMEDIATE")
+    try:
+        cur = await db.execute("SELECT * FROM market_listings WHERE listing_id = ?", (listing_id,))
+        row = await cur.fetchone()
+        if row is None or row["status"] != "OPEN":
+            raise ValueError("Tin rao bán không tồn tại hoặc đã hoàn tất/hủy.")
+        if int(row["seller_id"]) != requester_id:
+            raise ValueError("Chỉ người đăng bán mới có quyền hủy tin này.")
+
+        upd = await db.execute(
+            "UPDATE market_listings SET status = 'CANCELLED', version = version + 1 WHERE listing_id = ? AND status = 'OPEN'",
+            (listing_id,),
+        )
+        if upd.rowcount != 1:
+            raise ValueError("Tin rao bán vừa được mua trước khi hủy.")
+
+        refunded_food = 0
+        if row["item_type"] == "FOOD" and int(row["food_amount"]) > 0:
+            refunded_food = int(row["food_amount"])
+            await mutate_currency_in_tx(
+                db,
+                requester_id,
+                "food",
+                refunded_food,
+                reason=f"market_cancel_refund:{listing_id}",
+                ref_id=f"market_cancel:{listing_id}",
+                ts=ts,
+            )
+
+        await db.execute("COMMIT")
+        return {
+            "listing_id": listing_id,
+            "item_type": str(row["item_type"]),
+            "refunded_food": refunded_food,
+            "dragon_uid": row["dragon_uid"],
+        }
+    except Exception:
+        if db.in_transaction:
+            await db.execute("ROLLBACK")
+        raise
+
+
+async def list_open_market_listings(
+    db: aiosqlite.Connection,
+    catalog: GameCatalog,
+    item_type: str | None = None,
+) -> list[dict[str, Any]]:
+    where = "m.status = 'OPEN'"
+    params: list[Any] = []
+    if item_type in ("DRAGON", "FOOD"):
+        where += " AND m.item_type = ?"
+        params.append(item_type)
+    cur = await db.execute(
+        f"""
+        SELECT m.*, p.username AS seller_name,
+               d.species_id, d.level, d.stars, d.is_shiny, d.nickname
+        FROM market_listings m
+        JOIN players p ON p.user_id = m.seller_id
+        LEFT JOIN player_dragons d ON d.dragon_uid = m.dragon_uid
+        WHERE {where}
+        ORDER BY m.created_at DESC
+        LIMIT 25
+        """,
+        tuple(params),
+    )
+    out: list[dict[str, Any]] = []
+    for r in await cur.fetchall():
+        d = dict(r)
+        if d["item_type"] == "DRAGON" and d.get("species_id"):
+            sp = catalog.dragons.get(str(d["species_id"]))
+            d["name_vi"] = sp.name_vi if sp else f"#{d['species_id']}"
+            d["rarity"] = sp.rarity if sp else "?"
+        out.append(d)
+    return out

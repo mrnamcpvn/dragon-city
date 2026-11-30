@@ -20,10 +20,13 @@ from bot.engine.world_boss_engine import (
     BOSS_ROTATION,
     CLEAR_REWARD_FOOD,
     CLEAR_REWARD_GEMS,
+    CLEAR_REWARD_GOLD,
     CLEAR_REWARD_ORBS,
     LAST_HIT_BONUS_GEMS,
     LAST_HIT_BONUS_GOLD,
+    LAST_HIT_BONUS_GOLDEN_NETS,
     LAST_HIT_BONUS_ORBS,
+    TOP1_BONUS_BREED_STONES,
     TOP1_BONUS_GEMS,
     TOP1_BONUS_ORBS,
     WORLD_BOSS_COOLDOWN_SEC,
@@ -96,17 +99,20 @@ async def test_dungeon_progression_rewards_idempotency_and_weekly_reset(tmp_path
         bal_after = await get_balances(db, 7001)
         assert bal_after["gold"] == bal_before["gold"] + total_gold
         assert bal_after["food"] == bal_before["food"] + total_food
-        assert bal_after["gems"] == bal_before["gems"] + total_gems
-        assert total_gems == 12  # Boss stage gems
+        assert bal_after["gems"] == bal_before["gems"]  # Strict zero-Gem rule for PvE!
+        assert total_gems == 0
+
+        cur_nets = await db.execute("SELECT golden_nets FROM players WHERE user_id = 7001")
+        assert int((await cur_nets.fetchone())["golden_nets"]) >= 1
 
         orbs = await get_player_orbs(db, 7001)
         assert orbs["009"] == 15
-        assert orbs["053"] == 35
+        assert orbs["053"] == 45
 
         # Idempotent double-claim on Stage 6 -> no duplicate payout
         dup = await claim_dungeon_stage_victory(db, catalog, 7001, "orb_tower", 6, now=t0 + 20)
         assert dup["already_cleared"] is True
-        assert (await get_balances(db, 7001))["gems"] == bal_after["gems"]
+        assert (await get_balances(db, 7001))["gold"] == bal_after["gold"]
 
         # Clear all 6 stages of gold_vault -> Stage 6 grants +1 breed_stone!
         cur = await db.execute("SELECT breed_stones FROM players WHERE user_id = 7001")
@@ -200,12 +206,13 @@ async def test_world_boss_coop_shared_hp_last_hit_and_mvp_rewards(tmp_path: Path
         assert rc["killed"] is True
         assert rc["damage_dealt"] == 250
         assert rc["hp_after"] == 0
-        assert rc["last_hit_gems"] == LAST_HIT_BONUS_GEMS
+        assert rc["last_hit_gems"] == 0
         assert rc["last_hit_orbs"] == LAST_HIT_BONUS_ORBS
         assert rc["last_hit_gold"] == LAST_HIT_BONUS_GOLD
+        assert rc["last_hit_golden_nets"] == LAST_HIT_BONUS_GOLDEN_NETS
 
         c_bal_after = await get_balances(db, 8003)
-        assert c_bal_after["gems"] == c_bal_before["gems"] + LAST_HIT_BONUS_GEMS
+        assert c_bal_after["gems"] == c_bal_before["gems"]  # Strict zero-Gem rule for World Boss!
         assert c_bal_after["gold"] == c_bal_before["gold"] + rc["hit_gold"] + LAST_HIT_BONUS_GOLD
         assert (await get_player_orbs(db, 8003))[boss_sid] == LAST_HIT_BONUS_ORBS
 
@@ -217,22 +224,25 @@ async def test_world_boss_coop_shared_hp_last_hit_and_mvp_rewards(tmp_path: Path
         with pytest.raises(ValueError, match="chưa tham gia"):
             await claim_world_boss_clear_reward(db, catalog, 8004, now=t0 + 220)
 
-        # Participant AllyB gets standard Co-op Clear Reward
+        # Participant AllyB gets standard Co-op Clear Reward (0 Gems, +Orbs, +Gold, +Food)
         b_bal_before = await get_balances(db, 8002)
         claim_b = await claim_world_boss_clear_reward(db, catalog, 8002, now=t0 + 225)
         assert claim_b["is_mvp"] is False
-        assert claim_b["gems_reward"] == CLEAR_REWARD_GEMS
+        assert claim_b["gems_reward"] == 0
+        assert claim_b["gold_reward"] == CLEAR_REWARD_GOLD
         assert claim_b["orbs_reward"] == CLEAR_REWARD_ORBS
         assert claim_b["food_reward"] == CLEAR_REWARD_FOOD
-        assert (await get_balances(db, 8002))["gems"] == b_bal_before["gems"] + CLEAR_REWARD_GEMS
+        assert (await get_balances(db, 8002))["gems"] == b_bal_before["gems"]
+        assert (await get_balances(db, 8002))["gold"] == b_bal_before["gold"] + CLEAR_REWARD_GOLD
 
-        # Top-1 Damage CarryA gets Co-op Clear Reward + MVP Bonus!
+        # Top-1 Damage CarryA gets Co-op Clear Reward + MVP Bonus (+Orbs + 1 Breed Stone, 0 Gems)!
         a_bal_before = await get_balances(db, 8001)
         claim_a = await claim_world_boss_clear_reward(db, catalog, 8001, now=t0 + 230)
         assert claim_a["is_mvp"] is True
-        assert claim_a["gems_reward"] == CLEAR_REWARD_GEMS + TOP1_BONUS_GEMS
+        assert claim_a["gems_reward"] == 0
         assert claim_a["orbs_reward"] == CLEAR_REWARD_ORBS + TOP1_BONUS_ORBS
-        assert (await get_balances(db, 8001))["gems"] == a_bal_before["gems"] + CLEAR_REWARD_GEMS + TOP1_BONUS_GEMS
+        assert claim_a["breed_stones_reward"] == TOP1_BONUS_BREED_STONES
+        assert (await get_balances(db, 8001))["gems"] == a_bal_before["gems"]
 
         # Double claim rejected
         with pytest.raises(ValueError, match="đã nhận quà"):

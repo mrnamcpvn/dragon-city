@@ -26,16 +26,20 @@ WORLD_BOSS_MAX_HP = 220_000         # HP chung toàn server 13 người
 WORLD_BOSS_COMBAT_TURNS = 8         # Mỗi lượt đánh tối đa 8 hiệp 3v1
 WORLD_BOSS_LEVEL = 28               # Cấp độ tấn công cân bằng để đội yếu vẫn sống được vài hiệp
 
-LAST_HIT_BONUS_GEMS = 25
-LAST_HIT_BONUS_ORBS = 25
-LAST_HIT_BONUS_GOLD = 10_000
+# Zero Gems in PvE/World Boss (Gems remain strictly Donate-only!)
+LAST_HIT_BONUS_GEMS = 0
+LAST_HIT_BONUS_ORBS = 35
+LAST_HIT_BONUS_GOLD = 25_000
+LAST_HIT_BONUS_GOLDEN_NETS = 1
 
-CLEAR_REWARD_GEMS = 15
-CLEAR_REWARD_ORBS = 15
-CLEAR_REWARD_FOOD = 5_000
+CLEAR_REWARD_GEMS = 0
+CLEAR_REWARD_ORBS = 20
+CLEAR_REWARD_FOOD = 8_000
+CLEAR_REWARD_GOLD = 10_000
 
-TOP1_BONUS_GEMS = 10
-TOP1_BONUS_ORBS = 15
+TOP1_BONUS_GEMS = 0
+TOP1_BONUS_ORBS = 20
+TOP1_BONUS_BREED_STONES = 1
 
 # Daily rotating Boss pool (all Phase 1 Legendary/Mythic/Heroic species -> guaranteed in active catalog + AI art!)
 BOSS_ROTATION: tuple[tuple[str, str], ...] = (
@@ -298,13 +302,22 @@ async def attack_world_boss(
         last_hit_gems = 0
         last_hit_orbs = 0
         last_hit_gold = 0
+        last_hit_golden_nets = 0
         boss_sid = str(boss["species_id"])
         if killed:
             last_hit_gems = LAST_HIT_BONUS_GEMS
             last_hit_orbs = LAST_HIT_BONUS_ORBS
             last_hit_gold = LAST_HIT_BONUS_GOLD
-            await mutate_currency_in_tx(db, user_id, "gems", last_hit_gems, reason=f"wb_lasthit:{boss_id}", ref_id=f"wb_lh_gem:{boss_id}", ts=ts)
-            await mutate_currency_in_tx(db, user_id, "gold", last_hit_gold, reason=f"wb_lasthit:{boss_id}", ref_id=f"wb_lh_g:{boss_id}", ts=ts)
+            last_hit_golden_nets = LAST_HIT_BONUS_GOLDEN_NETS
+            if last_hit_gems > 0:
+                await mutate_currency_in_tx(db, user_id, "gems", last_hit_gems, reason=f"wb_lasthit:{boss_id}", ref_id=f"wb_lh_gem:{boss_id}", ts=ts)
+            if last_hit_gold > 0:
+                await mutate_currency_in_tx(db, user_id, "gold", last_hit_gold, reason=f"wb_lasthit:{boss_id}", ref_id=f"wb_lh_g:{boss_id}", ts=ts)
+            if last_hit_golden_nets > 0:
+                await db.execute(
+                    "UPDATE players SET golden_nets = golden_nets + ?, updated_at = ? WHERE user_id = ?",
+                    (last_hit_golden_nets, ts, user_id),
+                )
             await grant_orbs_in_tx(db, user_id, boss_sid, last_hit_orbs)
 
         await db.execute("COMMIT")
@@ -328,6 +341,7 @@ async def attack_world_boss(
             "last_hit_gems": last_hit_gems,
             "last_hit_orbs": last_hit_orbs,
             "last_hit_gold": last_hit_gold,
+            "last_hit_golden_nets": last_hit_golden_nets,
             "attacks_left": max(0, WORLD_BOSS_DAILY_ATTEMPTS - (used + 1)),
             "battle_state": state,
         }
@@ -379,11 +393,22 @@ async def claim_world_boss_clear_reward(
         gems = CLEAR_REWARD_GEMS + (TOP1_BONUS_GEMS if is_mvp else 0)
         orbs = CLEAR_REWARD_ORBS + (TOP1_BONUS_ORBS if is_mvp else 0)
         food = CLEAR_REWARD_FOOD
+        gold = CLEAR_REWARD_GOLD
+        breed_stones = TOP1_BONUS_BREED_STONES if is_mvp else 0
         boss_sid = str(boss["species_id"])
 
         ref = f"wb_clear:{boss_id}:{user_id}"
-        await mutate_currency_in_tx(db, user_id, "gems", gems, reason=ref, ref_id=f"{ref}:gem", ts=ts)
-        await mutate_currency_in_tx(db, user_id, "food", food, reason=ref, ref_id=f"{ref}:food", ts=ts)
+        if gems > 0:
+            await mutate_currency_in_tx(db, user_id, "gems", gems, reason=ref, ref_id=f"{ref}:gem", ts=ts)
+        if gold > 0:
+            await mutate_currency_in_tx(db, user_id, "gold", gold, reason=ref, ref_id=f"{ref}:gold", ts=ts)
+        if food > 0:
+            await mutate_currency_in_tx(db, user_id, "food", food, reason=ref, ref_id=f"{ref}:food", ts=ts)
+        if breed_stones > 0:
+            await db.execute(
+                "UPDATE players SET breed_stones = breed_stones + ?, updated_at = ? WHERE user_id = ?",
+                (breed_stones, ts, user_id),
+            )
         await grant_orbs_in_tx(db, user_id, boss_sid, orbs)
         await db.execute("COMMIT")
 
@@ -394,8 +419,10 @@ async def claim_world_boss_clear_reward(
             "species_name": catalog.dragons[boss_sid].name_vi,
             "is_mvp": is_mvp,
             "gems_reward": gems,
+            "gold_reward": gold,
             "orbs_reward": orbs,
             "food_reward": food,
+            "breed_stones_reward": breed_stones,
         }
     except Exception:
         if db.in_transaction:

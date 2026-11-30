@@ -290,6 +290,38 @@ CREATE TABLE IF NOT EXISTS world_boss_attacks (
     claimed_clear INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (boss_id, user_id)
 );
+
+CREATE TABLE IF NOT EXISTS market_listings (
+    listing_id     INTEGER PRIMARY KEY AUTOINCREMENT,
+    seller_id      INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
+    buyer_id       INTEGER REFERENCES players(user_id) ON DELETE SET NULL,
+    item_type      TEXT    NOT NULL CHECK (item_type IN ('DRAGON', 'FOOD')),
+    dragon_uid     TEXT    REFERENCES player_dragons(dragon_uid) ON DELETE CASCADE,
+    food_amount    INTEGER NOT NULL DEFAULT 0 CHECK (food_amount >= 0),
+    price_currency TEXT    NOT NULL CHECK (price_currency IN ('gold', 'gems')),
+    price_amount   INTEGER NOT NULL CHECK (price_amount > 0),
+    status         TEXT    NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN', 'COMPLETED', 'CANCELLED')),
+    version        INTEGER NOT NULL DEFAULT 1,
+    created_at     INTEGER NOT NULL,
+    sold_at        INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_market_listings_open ON market_listings(status, item_type, created_at);
+CREATE INDEX IF NOT EXISTS idx_market_listings_dragon ON market_listings(dragon_uid, status);
+
+CREATE TABLE IF NOT EXISTS expedition_missions (
+    mission_id    INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id       INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
+    zone_id       TEXT    NOT NULL,
+    duration_h    INTEGER NOT NULL CHECK (duration_h IN (4, 8, 12)),
+    dragon1_uid   TEXT    NOT NULL REFERENCES player_dragons(dragon_uid) ON DELETE CASCADE,
+    dragon2_uid   TEXT    REFERENCES player_dragons(dragon_uid) ON DELETE CASCADE,
+    dragon3_uid   TEXT    REFERENCES player_dragons(dragon_uid) ON DELETE CASCADE,
+    bonus_pct     INTEGER NOT NULL DEFAULT 0,
+    started_at    INTEGER NOT NULL,
+    finish_at     INTEGER NOT NULL,
+    claimed       INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_expeditions_active ON expedition_missions(user_id, claimed);
 """
 
 

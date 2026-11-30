@@ -365,7 +365,7 @@ class CombatWildCog(commands.Cog):
 
     @app_commands.command(
         name="boss",
-        description="Boss Thế Giới Co-op 13 Người: cả server hợp lực đánh Boss mỗi ngày nhận Gems & Mảnh Boss!",
+        description="Boss Thế Giới Co-op 13 Người: cả server hợp lực đánh Boss săn Mảnh Boss, Vàng, Trái Cây & Vật Phẩm!",
     )
     async def cmd_world_boss(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer()
