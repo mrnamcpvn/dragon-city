@@ -267,7 +267,8 @@ def _tick_end_of_turn(catalog: GameCatalog, unit: CombatUnit, rule: ArenaRule, l
 
     for dot_key, label in (("burn", "🔥 Thiêu Đốt"), ("poison", "☠️ Trúng Độc")):
         if dot_key in unit.statuses:
-            dmg = max(1, int(round(unit.max_hp * unit.statuses[dot_key]["pct"] * dot_mult)))
+            eff_hp_base = 20_000 if unit.max_hp > 50_000 else unit.max_hp
+            dmg = max(1, int(round(eff_hp_base * unit.statuses[dot_key]["pct"] * dot_mult)))
             unit.hp = max(0, unit.hp - dmg)
             logs.append(f"{label}: {unit.name_vi} mất {dmg:,} HP!")
 

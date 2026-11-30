@@ -290,3 +290,30 @@ async def test_world_boss_3v1_and_dungeon_battle_png_render(tmp_path: Path):
     finally:
         await pool.close()
         await db.close()
+
+
+def test_world_boss_never_heals_or_shields_below_45_pct_hp():
+    """Regression test: All 8 rotating Bosses at <40% HP (especially #052 with LI3 heal_self) never heal 26k+ HP."""
+    from bot.engine.world_boss_engine import _simulate_boss_raid_battle
+
+    catalog = load_catalog(DATA_DIR, active_phase=1)
+    # Exact team from live report: #046 Lv.13 1*, #041 Lv.13 1*, #015 Lv.13 0*
+    counter_team = [
+        {"species_id": "046", "level": 13, "stars": 1},
+        {"species_id": "041", "level": 13, "stars": 1},
+        {"species_id": "015", "level": 13, "stars": 0},
+    ]
+    for sid, title in BOSS_ROTATION:
+        boss_row = {
+            "boss_id": 99,
+            "species_id": sid,
+            "boss_name": title,
+            "max_hp": 220_000,
+            "current_hp": 80_000,  # < 40% HP -> previously triggered AI heal_self priority!
+            "boss_level": 28,
+        }
+        state, dmg = _simulate_boss_raid_battle(catalog, "BossTester", counter_team, boss_row, random.Random(42))
+        assert dmg >= 1_500, f"Boss #{sid} ({title}) only took {dmg} dmg — heal/shield leak!"
+        assert state.p2_team[0].hp == 80_000 - dmg
+        assert state.p2_team[0].shield == 0
+

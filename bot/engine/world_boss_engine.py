@@ -189,6 +189,18 @@ def _simulate_boss_raid_battle(
     # Keep boss ATK slightly tempered so all 13 teammates can land multiple exciting turns!
     boss_unit.atk = max(120, int(round(boss_unit.atk * 0.72)))
 
+    # CRITICAL: World Boss (220k HP) must NEVER self-heal, stack %max_hp shields, rewind HP, or recoil %max_hp!
+    boss_unit.passive_id = None
+    boss_unit.titan_shield_active = False
+    boss_unit.statuses["anti_heal"] = {"pct": 1.0, "turns": 99}
+    banned_boss_effects = {"heal_self", "heal_team", "shield_self", "lifesteal", "recoil_self_hp"}
+    clean_skills = [
+        sk_id
+        for sk_id in boss_unit.skills
+        if not any(eff.get("type") in banned_boss_effects for eff in catalog.skills[sk_id].effects)
+    ]
+    boss_unit.skills = clean_skills or [boss_unit.skills[0]]
+
     state = BattleState(
         match_id=f"wb_{boss_row['boss_id']}_{rng.randint(1000, 9999)}",
         rule_id=rule.rule_id,
@@ -202,6 +214,7 @@ def _simulate_boss_raid_battle(
     for _ in range(WORLD_BOSS_COMBAT_TURNS):
         if state.winner_side is not None:
             break
+        prev_hp = boss_unit.hp
         execute_battle_turn(
             catalog,
             state,
@@ -209,6 +222,10 @@ def _simulate_boss_raid_battle(
             choose_ai_action(catalog, state, 2),
             rng=rng,
         )
+        # Belt-and-suspenders: Boss HP can never increase & shield stays 0 in World Boss raids
+        boss_unit.shield = 0
+        if boss_unit.hp > prev_hp:
+            boss_unit.hp = prev_hp
 
     damage_dealt = max(1, cur_hp - max(0, boss_unit.hp))
     return state, damage_dealt
