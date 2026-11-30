@@ -25,9 +25,9 @@ from bot.engine.world_boss_engine import (
     CLEAR_REWARD_GOLD,
     CLEAR_REWARD_ORBS,
     LAST_HIT_BONUS_GOLD,
-    LAST_HIT_BONUS_GOLDEN_NETS,
     LAST_HIT_BONUS_ORBS,
-    TOP1_BONUS_BREED_STONES,
+    TOP1_BONUS_FOOD,
+    TOP1_BONUS_GOLD,
     TOP1_BONUS_ORBS,
     attack_world_boss,
     claim_world_boss_clear_reward,
@@ -108,7 +108,7 @@ def build_dungeon_embed(
     emb = discord.Embed(
         title=f"🏰 PHÓ BẢN VƯỢT ẢI TUẦN {overview['week_id']} — {username}",
         description=(
-            f"Vượt 3 nhánh Phó Bản mỗi tuần (reset **00:00 Thứ 2**) để săn Mảnh Rồng, Trái Cây, Vàng & Đá Bảo Toàn!\n"
+            f"Vượt 3 nhánh Phó Bản mỗi tuần (reset **00:00 Thứ 2**) để săn Mảnh Rồng, Trái Cây & Vàng!\n"
             f"*(Thua trận không tốn lượt hay mất gì — cứ chỉnh đội hình khắc hệ x2.0 rồi thử lại nhé!)*\n\n"
             + "\n".join(progress_lines)
         ),
@@ -403,9 +403,9 @@ def build_world_boss_embed(
         name="🎁 Cơ Chế Phần Thưởng Co-op",
         value=(
             f"• **Mỗi lượt đánh:** `+1,500 → 6,000 🪙` & `+400 → 2,000 🍖` theo sát thương.\n"
-            f"• **Đòn Kết Liễu (Last Hit):** `+{LAST_HIT_BONUS_ORBS} Mảnh {sp.name_vi}`, `+{LAST_HIT_BONUS_GOLD:,} 🪙`, `+{LAST_HIT_BONUS_GOLDEN_NETS} 🕸️ Lưới Hoàng Kim`.\n"
+            f"• **Đòn Kết Liễu (Last Hit):** `+{LAST_HIT_BONUS_ORBS} Mảnh {sp.name_vi}` & `+{LAST_HIT_BONUS_GOLD:,} 🪙`.\n"
             f"• **Quà Hạ Boss (Mọi người tham chiến):** `+{CLEAR_REWARD_ORBS} Mảnh {sp.name_vi}`, `+{CLEAR_REWARD_GOLD:,} 🪙`, `+{CLEAR_REWARD_FOOD:,} 🍖`.\n"
-            f"• **Top 1 Sát Thương (MVP):** Thưởng thêm `+{TOP1_BONUS_ORBS} Mảnh {sp.name_vi}` & `+{TOP1_BONUS_BREED_STONES} 🔮 Đá Bảo Toàn Lai`!"
+            f"• **Top 1 Sát Thương (MVP):** Thưởng thêm `+{TOP1_BONUS_ORBS} Mảnh {sp.name_vi}`, `+{TOP1_BONUS_GOLD:,} 🪙`, `+{TOP1_BONUS_FOOD:,} 🍖`!"
         ),
         inline=False,
     )
@@ -471,7 +471,7 @@ class WorldBossView(discord.ui.View):
                 f"chính thức kết liễu **{res['boss_name']}**!\n"
                 f"🎁 Thưởng đòn đánh: **+{res['hit_gold']:,} 🪙**, **+{res['hit_food']:,} 🍖**\n"
                 f"🗡️ **Thưởng Độc Quyền Last Hit:** **+{res['last_hit_orbs']} Mảnh {res['species_name']}**, "
-                f"**+{res['last_hit_gold']:,} 🪙**, **+{res['last_hit_golden_nets']} 🕸️ Lưới Hoàng Kim**!\n"
+                f"**+{res['last_hit_gold']:,} 🪙**!\n"
                 f"📣 *Mọi người đã tham gia đánh Boss hôm nay hãy bấm nút **🎁 Nhận Quà Hạ Boss** trên bảng Boss ngay!*"
             )
         else:

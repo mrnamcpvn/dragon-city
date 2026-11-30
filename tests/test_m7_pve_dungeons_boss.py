@@ -27,7 +27,9 @@ from bot.engine.world_boss_engine import (
     LAST_HIT_BONUS_GOLDEN_NETS,
     LAST_HIT_BONUS_ORBS,
     TOP1_BONUS_BREED_STONES,
+    TOP1_BONUS_FOOD,
     TOP1_BONUS_GEMS,
+    TOP1_BONUS_GOLD,
     TOP1_BONUS_ORBS,
     WORLD_BOSS_COOLDOWN_SEC,
     WORLD_BOSS_DAILY_ATTEMPTS,
@@ -102,25 +104,26 @@ async def test_dungeon_progression_rewards_idempotency_and_weekly_reset(tmp_path
         assert bal_after["gems"] == bal_before["gems"]  # Strict zero-Gem rule for PvE!
         assert total_gems == 0
 
-        cur_nets = await db.execute("SELECT golden_nets FROM players WHERE user_id = 7001")
-        assert int((await cur_nets.fetchone())["golden_nets"]) >= 1
+        # Zero Golden Nets / Breed Stones in PvE (strictly Donate-shop items!)
+        cur_items = await db.execute("SELECT golden_nets, breed_stones FROM players WHERE user_id = 7001")
+        irow = await cur_items.fetchone()
+        assert int(irow["golden_nets"]) == 0 and int(irow["breed_stones"]) == 0
 
         orbs = await get_player_orbs(db, 7001)
         assert orbs["009"] == 15
-        assert orbs["053"] == 45
+        assert orbs["053"] == 25
 
         # Idempotent double-claim on Stage 6 -> no duplicate payout
         dup = await claim_dungeon_stage_victory(db, catalog, 7001, "orb_tower", 6, now=t0 + 20)
         assert dup["already_cleared"] is True
         assert (await get_balances(db, 7001))["gold"] == bal_after["gold"]
 
-        # Clear all 6 stages of gold_vault -> Stage 6 grants +1 breed_stone!
-        cur = await db.execute("SELECT breed_stones FROM players WHERE user_id = 7001")
-        stones_before = int((await cur.fetchone())["breed_stones"])
+        # Clear all 6 stages of gold_vault -> pure Gold/Food (0 breed_stones, 0 gems!)
         for s_no in range(1, 7):
             await claim_dungeon_stage_victory(db, catalog, 7001, "gold_vault", s_no, now=t0 + 30 + s_no)
-        cur2 = await db.execute("SELECT breed_stones FROM players WHERE user_id = 7001")
-        assert int((await cur2.fetchone())["breed_stones"]) == stones_before + 1
+        cur2 = await db.execute("SELECT breed_stones, golden_nets FROM players WHERE user_id = 7001")
+        row2 = await cur2.fetchone()
+        assert int(row2["breed_stones"]) == 0 and int(row2["golden_nets"]) == 0
 
         # Embed renders cleanly for both completed and incomplete wings
         ov1 = await get_dungeon_overview(db, 7001, now=t0 + 50)
@@ -235,14 +238,17 @@ async def test_world_boss_coop_shared_hp_last_hit_and_mvp_rewards(tmp_path: Path
         assert (await get_balances(db, 8002))["gems"] == b_bal_before["gems"]
         assert (await get_balances(db, 8002))["gold"] == b_bal_before["gold"] + CLEAR_REWARD_GOLD
 
-        # Top-1 Damage CarryA gets Co-op Clear Reward + MVP Bonus (+Orbs + 1 Breed Stone, 0 Gems)!
+        # Top-1 Damage CarryA gets Co-op Clear Reward + MVP Bonus (+Orbs +Gold +Food, 0 Gems, 0 Breed Stones)!
         a_bal_before = await get_balances(db, 8001)
         claim_a = await claim_world_boss_clear_reward(db, catalog, 8001, now=t0 + 230)
         assert claim_a["is_mvp"] is True
         assert claim_a["gems_reward"] == 0
+        assert claim_a["breed_stones_reward"] == 0
         assert claim_a["orbs_reward"] == CLEAR_REWARD_ORBS + TOP1_BONUS_ORBS
-        assert claim_a["breed_stones_reward"] == TOP1_BONUS_BREED_STONES
+        assert claim_a["gold_reward"] == CLEAR_REWARD_GOLD + TOP1_BONUS_GOLD
+        assert claim_a["food_reward"] == CLEAR_REWARD_FOOD + TOP1_BONUS_FOOD
         assert (await get_balances(db, 8001))["gems"] == a_bal_before["gems"]
+        assert (await get_balances(db, 8001))["gold"] == a_bal_before["gold"] + CLEAR_REWARD_GOLD + TOP1_BONUS_GOLD
 
         # Double claim rejected
         with pytest.raises(ValueError, match="đã nhận quà"):

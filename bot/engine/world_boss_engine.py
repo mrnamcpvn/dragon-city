@@ -26,20 +26,22 @@ WORLD_BOSS_MAX_HP = 220_000         # HP chung toàn server 13 người
 WORLD_BOSS_COMBAT_TURNS = 8         # Mỗi lượt đánh tối đa 8 hiệp 3v1
 WORLD_BOSS_LEVEL = 28               # Cấp độ tấn công cân bằng để đội yếu vẫn sống được vài hiệp
 
-# Zero Gems in PvE/World Boss (Gems remain strictly Donate-only!)
+# Zero Gems / Golden Nets / Breed Stones in daily World Boss (strictly Donate-shop items!)
 LAST_HIT_BONUS_GEMS = 0
-LAST_HIT_BONUS_ORBS = 35
+LAST_HIT_BONUS_ORBS = 12
 LAST_HIT_BONUS_GOLD = 25_000
-LAST_HIT_BONUS_GOLDEN_NETS = 1
+LAST_HIT_BONUS_GOLDEN_NETS = 0
 
 CLEAR_REWARD_GEMS = 0
-CLEAR_REWARD_ORBS = 20
-CLEAR_REWARD_FOOD = 8_000
+CLEAR_REWARD_ORBS = 8
+CLEAR_REWARD_FOOD = 6_000
 CLEAR_REWARD_GOLD = 10_000
 
 TOP1_BONUS_GEMS = 0
-TOP1_BONUS_ORBS = 20
-TOP1_BONUS_BREED_STONES = 1
+TOP1_BONUS_ORBS = 8
+TOP1_BONUS_GOLD = 15_000
+TOP1_BONUS_FOOD = 4_000
+TOP1_BONUS_BREED_STONES = 0
 
 # Daily rotating Boss pool (all Phase 1 Legendary/Mythic/Heroic species -> guaranteed in active catalog + AI art!)
 BOSS_ROTATION: tuple[tuple[str, str], ...] = (
@@ -409,8 +411,8 @@ async def claim_world_boss_clear_reward(
 
         gems = CLEAR_REWARD_GEMS + (TOP1_BONUS_GEMS if is_mvp else 0)
         orbs = CLEAR_REWARD_ORBS + (TOP1_BONUS_ORBS if is_mvp else 0)
-        food = CLEAR_REWARD_FOOD
-        gold = CLEAR_REWARD_GOLD
+        food = CLEAR_REWARD_FOOD + (TOP1_BONUS_FOOD if is_mvp else 0)
+        gold = CLEAR_REWARD_GOLD + (TOP1_BONUS_GOLD if is_mvp else 0)
         breed_stones = TOP1_BONUS_BREED_STONES if is_mvp else 0
         boss_sid = str(boss["species_id"])
 

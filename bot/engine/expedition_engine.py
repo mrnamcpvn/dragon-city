@@ -56,32 +56,32 @@ EXPEDITION_ZONES: dict[str, ExpeditionZone] = {
         zone_id="storm_spire",
         name_vi="Đỉnh Tháp Bão Tố",
         emoji="⚡",
-        description_vi="Săn Mảnh Rồng Sét / Ánh Sáng bậc Tinh Anh & Lưới Hoàng Kim bắt rồng lạc.",
+        description_vi="Săn Mảnh Rồng Sét / Ánh Sáng bậc Tinh Anh cùng Vàng & Trái Cây.",
         favored_elements=("EL", "LI", "FL"),
         base_gold=2_600,
         base_food=1_400,
         orb_pool=("017", "023", "027", "033", "040", "045"),
-        special_item="golden_nets",
+        special_item="none",
     ),
     "astral_rift": ExpeditionZone(
         zone_id="astral_rift",
         name_vi="Khe Nứt Tinh Không",
         emoji="🌌",
-        description_vi="Viễn chinh không gian săn Mảnh Rồng Huyền Thoại (#049–#053) & Đá Bảo Toàn Lai!",
+        description_vi="Viễn chinh không gian săn Mảnh Rồng Huyền Thoại (#049–#053) cùng Vàng & Trái Cây!",
         favored_elements=("CH", "TI", "LI", "DA"),
         base_gold=3_500,
         base_food=1_600,
         orb_pool=("046", "049", "050", "051", "052", "053"),
-        special_item="breed_stones",
+        special_item="none",
     ),
 }
 
 ZONE_ORDER: tuple[str, ...] = ("ember_ruins", "coral_abyss", "storm_spire", "astral_rift")
 
 DURATION_META: dict[int, dict[str, Any]] = {
-    4: {"label": "4 giờ (Nhanh)", "mult": 1.0, "orb_chance": 0.40, "orb_min": 6, "orb_max": 12, "special_chance": 0.00},
-    8: {"label": "8 giờ (Tiêu Chuẩn)", "mult": 2.1, "orb_chance": 0.75, "orb_min": 12, "orb_max": 20, "special_chance": 0.15},
-    12: {"label": "12 giờ (Viễn Chinh — 100% Mảnh)", "mult": 3.4, "orb_chance": 1.00, "orb_min": 18, "orb_max": 28, "special_chance": 0.25},
+    4: {"label": "4 giờ (Nhanh)", "mult": 1.0, "orb_chance": 0.40, "orb_min": 4, "orb_max": 8, "special_chance": 0.00},
+    8: {"label": "8 giờ (Tiêu Chuẩn)", "mult": 2.1, "orb_chance": 0.75, "orb_min": 6, "orb_max": 11, "special_chance": 0.00},
+    12: {"label": "12 giờ (Viễn Chinh — 100% Mảnh)", "mult": 3.4, "orb_chance": 1.00, "orb_min": 8, "orb_max": 15, "special_chance": 0.00},
 }
 
 

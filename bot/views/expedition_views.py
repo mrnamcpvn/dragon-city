@@ -57,7 +57,7 @@ def build_expedition_embed(
     emb = discord.Embed(
         title=f"🧭 TRẠM THÁM HIỂM KHO RỒNG — {username}",
         description=(
-            f"Cử tối đa **3 rồng rảnh rỗi** (ưu tiên rồng trong Kho) đi săn Vàng, Trái Cây, Mảnh Rồng & Vật Phẩm hiếm!\n"
+            f"Cử tối đa **3 rồng rảnh rỗi** (ưu tiên rồng trong Kho) đi săn Vàng, Trái Cây & Mảnh Rồng!\n"
             f"📊 Chuyến đang chạy: **{len(hub['missions'])}/{hub['max_missions']}** • "
             f"Rồng sẵn sàng: **{hub['idle_available']}** *(trong Kho: {hub['idle_storage']})*"
         ),
@@ -73,8 +73,7 @@ def build_expedition_embed(
         value=(
             f"*{zone.description_vi}*\n"
             f"✨ **Hệ Ưu Thế (+15%/rồng khớp):** {fav_str}\n"
-            f"🔮 **Mảnh Rồng có thể nhặt ({int(dur_meta['orb_chance']*100)}%+):** {orb_preview}\n"
-            f"🎁 **Vật phẩm hiếm:** {special_lbl}"
+            f"🔮 **Mảnh Rồng có thể nhặt ({int(dur_meta['orb_chance']*100)}%+):** {orb_preview}"
         ),
         inline=False,
     )

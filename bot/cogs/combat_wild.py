@@ -352,7 +352,7 @@ class CombatWildCog(commands.Cog):
 
     @app_commands.command(
         name="phoban",
-        description="Phó Bản Vượt Ải Tuần (3 Tháp × 6 Ải): săn Mảnh Rồng, Trái Cây, Vàng & Đá Bảo Toàn!",
+        description="Phó Bản Vượt Ải Tuần (3 Tháp × 6 Ải): săn Mảnh Rồng, Trái Cây & Vàng!",
     )
     async def cmd_dungeon(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer()
@@ -365,7 +365,7 @@ class CombatWildCog(commands.Cog):
 
     @app_commands.command(
         name="boss",
-        description="Boss Thế Giới Co-op 13 Người: cả server hợp lực đánh Boss săn Mảnh Boss, Vàng, Trái Cây & Vật Phẩm!",
+        description="Boss Thế Giới Co-op 13 Người: cả server hợp lực đánh Boss săn Mảnh Boss, Vàng & Trái Cây!",
     )
     async def cmd_world_boss(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer()

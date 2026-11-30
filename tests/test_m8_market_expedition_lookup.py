@@ -217,7 +217,8 @@ async def test_expedition_lifecycle_locks_and_zero_gems(tmp_path: Path):
         assert len(claimed) == 2
         c12 = next(c for c in claimed if c["duration_h"] == 12)
         assert c12["gold_gained"] > 0 and c12["food_gained"] > 0
-        assert c12["orb_amount"] >= 18 and c12["orb_species_id"] is not None
+        assert 8 <= c12["orb_amount"] <= 15 and c12["orb_species_id"] is not None
+        assert all(c["golden_nets_gained"] == 0 and c["breed_stones_gained"] == 0 for c in claimed)
 
         bal1 = await get_balances(db, 9101)
         assert bal1["gems"] == bal0["gems"]  # Strict zero-Gem rule!

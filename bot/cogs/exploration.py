@@ -41,7 +41,7 @@ class ExplorationCog(commands.Cog):
 
     @app_commands.command(
         name="thamhiem",
-        description="Thám Hiểm Kho Rồng (4h/8h/12h): cử rồng rảnh đi săn Vàng, Trái Cây, Mảnh Rồng & Vật Phẩm hiếm!",
+        description="Thám Hiểm Kho Rồng (4h/8h/12h): cử rồng rảnh đi săn Vàng, Trái Cây & Mảnh Rồng!",
     )
     async def cmd_expedition(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer()
