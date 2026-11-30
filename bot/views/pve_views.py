@@ -24,11 +24,7 @@ from bot.engine.world_boss_engine import (
     CLEAR_REWARD_FOOD,
     CLEAR_REWARD_GOLD,
     CLEAR_REWARD_ORBS,
-    LAST_HIT_BONUS_GOLD,
-    LAST_HIT_BONUS_ORBS,
-    TOP1_BONUS_FOOD,
-    TOP1_BONUS_GOLD,
-    TOP1_BONUS_ORBS,
+    RANK_BONUSES,
     attack_world_boss,
     claim_world_boss_clear_reward,
     get_world_boss_snapshot,
@@ -359,7 +355,7 @@ def build_world_boss_embed(
     if defeated:
         status_block = (
             f"🏆 **BOSS ĐÃ BỊ TIÊU DIỆT!**\n"
-            f"🗡️ Người tung đòn kết liễu (**Last Hit**): **{snap['killer_name']}**\n"
+            f"⚔️ Đòn kết thúc hạ gục Boss bởi: **{snap['killer_name']}**\n"
             f"🎁 Tất cả đồng đội đã tham chiến hãy bấm **🎁 Nhận Quà Hạ Boss** bên dưới!"
         )
     else:
@@ -369,12 +365,11 @@ def build_world_boss_embed(
         )
 
     lb_lines: list[str] = []
-    killer_id = boss["killer_id"]
+    medals = {1: "🥇", 2: "🥈", 3: "🥉"}
     for idx, row in enumerate(snap["leaderboard"][:10], start=1):
-        medal = "👑" if idx == 1 else (f"`#{idx:02d}`")
-        lh = " 🗡️" if killer_id is not None and int(row["user_id"]) == int(killer_id) else ""
+        medal = medals.get(idx, f"`#{idx:02d}`")
         lb_lines.append(
-            f"{medal} **{row['username'] or 'Player'}**{lh} — 💥 `{int(row['total_damage']):,}` dmg ({row['attacks_used']} lượt)"
+            f"{medal} **{row['username'] or 'Player'}** — 💥 `{int(row['total_damage']):,}` dmg ({row['attacks_used']} lượt)"
         )
     lb_text = "\n".join(lb_lines) if lb_lines else "*Chưa ai mở combat hôm nay — hãy là người tiên phong!*"
 
@@ -384,7 +379,7 @@ def build_world_boss_embed(
     emb = discord.Embed(
         title=f"🐉 BOSS THẾ GIỚI ({boss['day_key']}) — {boss['boss_name']}",
         description=(
-            f"**Chủng loài:** `#{sp.id}` **{sp.name_vi}** *(Rarity {sp.rarity} • Lv.{boss['boss_level']})*\n"
+            f"**Chủng loài:** `#{sp.id}` **{sp.name_vi}** *(Rarity {sp.rarity} • Lv.{boss['boss_level']} — tự động scale theo lực chiến server)*\n"
             f"**Nguyên tố:** {el_str}\n\n"
             f"{status_block}"
         ),
@@ -399,13 +394,15 @@ def build_world_boss_embed(
         ),
         inline=False,
     )
+    r1, r2, r3 = RANK_BONUSES[1], RANK_BONUSES[2], RANK_BONUSES[3]
     emb.add_field(
-        name="🎁 Cơ Chế Phần Thưởng Co-op",
+        name="🎁 Cơ Chế Phần Thưởng Co-op (Tính Theo Sát Thương — Không Rình KS!)",
         value=(
             f"• **Mỗi lượt đánh:** `+1,500 → 6,000 🪙` & `+400 → 2,000 🍖` theo sát thương.\n"
-            f"• **Đòn Kết Liễu (Last Hit):** `+{LAST_HIT_BONUS_ORBS} Mảnh {sp.name_vi}` & `+{LAST_HIT_BONUS_GOLD:,} 🪙`.\n"
             f"• **Quà Hạ Boss (Mọi người tham chiến):** `+{CLEAR_REWARD_ORBS} Mảnh {sp.name_vi}`, `+{CLEAR_REWARD_GOLD:,} 🪙`, `+{CLEAR_REWARD_FOOD:,} 🍖`.\n"
-            f"• **Top 1 Sát Thương (MVP):** Thưởng thêm `+{TOP1_BONUS_ORBS} Mảnh {sp.name_vi}`, `+{TOP1_BONUS_GOLD:,} 🪙`, `+{TOP1_BONUS_FOOD:,} 🍖`!"
+            f"• **🥇 Top 1 Sát Thương:** thêm `+{r1['orbs']} Mảnh`, `+{r1['gold']:,} 🪙`, `+{r1['food']:,} 🍖`\n"
+            f"• **🥈 Top 2 Sát Thương:** thêm `+{r2['orbs']} Mảnh`, `+{r2['gold']:,} 🪙`, `+{r2['food']:,} 🍖`\n"
+            f"• **🥉 Top 3 Sát Thương:** thêm `+{r3['orbs']} Mảnh`, `+{r3['gold']:,} 🪙`, `+{r3['food']:,} 🍖`"
         ),
         inline=False,
     )
@@ -467,12 +464,10 @@ class WorldBossView(discord.ui.View):
 
         if res["killed"]:
             msg = (
-                f"🏆🔥 **CHIẾN THẮNG TOÀN SERVER!** **{uname}** vừa tung đòn **LAST HIT** gây **{res['damage_dealt']:,} sát thương**, "
-                f"chính thức kết liễu **{res['boss_name']}**!\n"
-                f"🎁 Thưởng đòn đánh: **+{res['hit_gold']:,} 🪙**, **+{res['hit_food']:,} 🍖**\n"
-                f"🗡️ **Thưởng Độc Quyền Last Hit:** **+{res['last_hit_orbs']} Mảnh {res['species_name']}**, "
-                f"**+{res['last_hit_gold']:,} 🪙**!\n"
-                f"📣 *Mọi người đã tham gia đánh Boss hôm nay hãy bấm nút **🎁 Nhận Quà Hạ Boss** trên bảng Boss ngay!*"
+                f"🏆🔥 **CHIẾN THẮNG TOÀN SERVER!** **{uname}** vừa tung đòn quyết định gây **{res['damage_dealt']:,} sát thương**, "
+                f"chính thức hạ gục **{res['boss_name']}**!\n"
+                f"🎁 Thưởng lượt đánh: **+{res['hit_gold']:,} 🪙**, **+{res['hit_food']:,} 🍖**\n"
+                f"📣 *Tất cả đồng đội đã tham gia đánh Boss hôm nay hãy bấm nút **🎁 Nhận Quà Hạ Boss** trên bảng Boss để nhận thưởng + thưởng Top 1–3 Sát Thương!*"
             )
         else:
             msg = (
@@ -496,11 +491,15 @@ class WorldBossView(discord.ui.View):
             return
 
         await self._refresh_board(interaction, uid, uname)
-        mvp_tag = "\n👑 **CHÚC MỪNG TOP 1 SÁT THƯƠNG (MVP)!** *(Đã cộng thêm thưởng MVP!)*" if res["is_mvp"] else ""
-        stone_txt = f" • **+{res['breed_stones_reward']} 🔮 Đá Bảo Toàn**" if res.get("breed_stones_reward") else ""
+        rank_labels = {
+            1: "\n🥇 **TOP 1 SÁT THƯƠNG (MVP)!** *(Đã cộng thưởng Hạng 1!)*",
+            2: "\n🥈 **TOP 2 SÁT THƯƠNG!** *(Đã cộng thưởng Hạng 2!)*",
+            3: "\n🥉 **TOP 3 SÁT THƯƠNG!** *(Đã cộng thưởng Hạng 3!)*",
+        }
+        rank_tag = rank_labels.get(int(res.get("rank", 0)), "")
         await interaction.followup.send(
-            f"🎁 **Đã nhận Quà Hạ Boss {res['boss_name']}!**{mvp_tag}\n"
-            f"Nhận: **+{res['orbs_reward']} Mảnh {res['species_name']}** • **+{res['gold_reward']:,} 🪙** • **+{res['food_reward']:,} 🍖**{stone_txt}!",
+            f"🎁 **Đã nhận Quà Hạ Boss {res['boss_name']}!**{rank_tag}\n"
+            f"Nhận: **+{res['orbs_reward']} Mảnh {res['species_name']}** • **+{res['gold_reward']:,} 🪙** • **+{res['food_reward']:,} 🍖**!",
             ephemeral=True,
         )
 

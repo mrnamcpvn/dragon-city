@@ -14,7 +14,7 @@ from bot.engine.battle_engine import (
     choose_ai_action,
     execute_battle_turn,
 )
-from bot.engine.catalog import GameCatalog
+from bot.engine.catalog import GameCatalog, calc_stats
 from bot.engine.economy import mutate_currency_in_tx
 from bot.engine.empower_engine import grant_orbs_in_tx
 
@@ -22,25 +22,34 @@ VN_TZ = datetime.timezone(datetime.timedelta(hours=7))
 
 WORLD_BOSS_DAILY_ATTEMPTS = 3       # 3 lượt đánh Boss mỗi ngày / người
 WORLD_BOSS_COOLDOWN_SEC = 45        # 45s giãn cách chống double-click
-WORLD_BOSS_MAX_HP = 220_000         # HP chung toàn server 13 người
+WORLD_BOSS_MIN_HP = 140_000         # Sàn HP cho server giai đoạn đầu
+WORLD_BOSS_MAX_HP_CAP = 2_500_000   # Trần HP cho server endgame Lv.40 5★
+WORLD_BOSS_MAX_HP = 220_000         # Giá trị mặc định khi chưa có dữ liệu người chơi
 WORLD_BOSS_COMBAT_TURNS = 8         # Mỗi lượt đánh tối đa 8 hiệp 3v1
-WORLD_BOSS_LEVEL = 28               # Cấp độ tấn công cân bằng để đội yếu vẫn sống được vài hiệp
+WORLD_BOSS_LEVEL = 20               # Cấp mặc định (sẽ tự động scale theo server khi spawn)
 
-# Zero Gems / Golden Nets / Breed Stones in daily World Boss (strictly Donate-shop items!)
+# Zero Last-Hit bonus (prevents KS / last-hit camping!), zero Gems/Shop-items!
 LAST_HIT_BONUS_GEMS = 0
-LAST_HIT_BONUS_ORBS = 12
-LAST_HIT_BONUS_GOLD = 25_000
+LAST_HIT_BONUS_ORBS = 0
+LAST_HIT_BONUS_GOLD = 0
 LAST_HIT_BONUS_GOLDEN_NETS = 0
 
+# Base Co-op Clear Reward for EVERY participant who dealt damage
 CLEAR_REWARD_GEMS = 0
 CLEAR_REWARD_ORBS = 8
 CLEAR_REWARD_FOOD = 6_000
 CLEAR_REWARD_GOLD = 10_000
 
+# Rank-based damage bonuses (rewards genuine DPS contribution instead of KS!)
+RANK_BONUSES: dict[int, dict[str, int]] = {
+    1: {"orbs": 8, "gold": 15_000, "food": 4_000},
+    2: {"orbs": 5, "gold": 10_000, "food": 2_500},
+    3: {"orbs": 3, "gold": 6_000, "food": 1_500},
+}
 TOP1_BONUS_GEMS = 0
-TOP1_BONUS_ORBS = 8
-TOP1_BONUS_GOLD = 15_000
-TOP1_BONUS_FOOD = 4_000
+TOP1_BONUS_ORBS = RANK_BONUSES[1]["orbs"]
+TOP1_BONUS_GOLD = RANK_BONUSES[1]["gold"]
+TOP1_BONUS_FOOD = RANK_BONUSES[1]["food"]
 TOP1_BONUS_BREED_STONES = 0
 
 # Daily rotating Boss pool (all Phase 1 Legendary/Mythic/Heroic species -> guaranteed in active catalog + AI art!)
@@ -60,12 +69,75 @@ def _vn_day_key(ts: int) -> str:
     return datetime.datetime.fromtimestamp(ts, tz=VN_TZ).strftime("%Y-%m-%d")
 
 
+def _boss_stars_for_level(boss_level: int) -> int:
+    if boss_level >= 36:
+        return 3
+    if boss_level >= 30:
+        return 2
+    if boss_level >= 22:
+        return 1
+    return 0
+
+
+async def compute_dynamic_boss_scaling(
+    db: aiosqlite.Connection,
+    catalog: GameCatalog,
+) -> tuple[int, int]:
+    """
+    Dynamically scale daily World Boss (boss_level, max_hp) from the live server's dragon roster:
+    - Keeps early-game servers (Lv.5-15) achievable (~140k-220k HP, Lv.16-22).
+    - Scales smoothly as players reach Lv.30-40 3★-5★ (up to Lv.40, 2.5M HP) so 1 player can NEVER solo the Boss!
+    """
+    cur = await db.execute("SELECT user_id, species_id, level, stars FROM player_dragons")
+    by_user: dict[int, list[tuple[int, int]]] = {}  # user_id -> list of (atk, level)
+    for r in await cur.fetchall():
+        sp = catalog.dragons.get(str(r["species_id"]))
+        if sp is None:
+            continue
+        lv = int(r["level"])
+        st = int(r["stars"])
+        atk = calc_stats(sp, level=lv, stars=st)["atk"]
+        by_user.setdefault(int(r["user_id"]), []).append((atk, lv))
+
+    if not by_user:
+        return WORLD_BOSS_LEVEL, WORLD_BOSS_MAX_HP
+
+    player_est_1hit: list[float] = []
+    top_player_lvs: list[float] = []
+    for dragons in by_user.values():
+        dragons.sort(key=lambda x: x[0], reverse=True)
+        top3 = dragons[:3]
+        avg_atk = sum(a for a, _ in top3) / len(top3)
+        avg_lv = sum(lv for _, lv in top3) / len(top3)
+        # Estimate ~1 raid attempt damage (~6-8 turns with counter skills) per player
+        player_est_1hit.append(avg_atk * 14.0)
+        top_player_lvs.append(avg_lv)
+
+    top_player_lvs.sort(reverse=True)
+    # Use top 5 players' average level so Boss stays challenging for top players without crushing newbies
+    lead_lvs = top_player_lvs[: min(5, len(top_player_lvs))]
+    avg_lead_lv = sum(lead_lvs) / len(lead_lvs)
+    boss_level = max(16, min(40, int(round(avg_lead_lv + 6))))
+
+    # Scale max_hp so:
+    # 1) Server needs ~2.0 attempts from its active roster (~65% of total daily attempts) to slay the Boss
+    # 2) Strongest single player doing 3 full attempts can at most deal ~25% of Boss HP (guarantees Co-op!)
+    player_est_1hit.sort(reverse=True)
+    roster_hp = sum(player_est_1hit[:13]) * 2.0
+    anti_solo_floor = player_est_1hit[0] * 12.0  # 3 hits = ~25% max for #1 whale!
+    raw_hp = max(roster_hp, anti_solo_floor)
+    # Round nicely to nearest 10,000 HP and clamp to [WORLD_BOSS_MIN_HP, WORLD_BOSS_MAX_HP_CAP]
+    scaled_hp = int(round(raw_hp / 10_000.0)) * 10_000
+    scaled_hp = max(WORLD_BOSS_MIN_HP, min(WORLD_BOSS_MAX_HP_CAP, scaled_hp))
+    return boss_level, scaled_hp
+
+
 async def ensure_daily_world_boss(
     db: aiosqlite.Connection,
     catalog: GameCatalog,
     now: int | None = None,
 ) -> dict[str, Any]:
-    """Ensure today's Co-op World Boss exists in SQLite (auto-spawns at 00:00 UTC+7)."""
+    """Ensure today's Co-op World Boss exists in SQLite (auto-spawns at 00:00 UTC+7 with dynamic server scaling)."""
     ts = int(now if now is not None else time.time())
     day = _vn_day_key(ts)
 
@@ -79,6 +151,8 @@ async def ensure_daily_world_boss(
     if sid not in catalog.dragons:
         sid, title = "049", "Phượng Hoàng Hỏa Đế (Boss Thế Giới)"
 
+    boss_level, boss_max_hp = await compute_dynamic_boss_scaling(db, catalog)
+
     await db.execute("BEGIN IMMEDIATE")
     try:
         cur2 = await db.execute("SELECT * FROM world_bosses WHERE day_key = ?", (day,))
@@ -91,7 +165,7 @@ async def ensure_daily_world_boss(
             INSERT INTO world_bosses (day_key, species_id, boss_name, max_hp, current_hp, boss_level, status, spawned_at)
             VALUES (?, ?, ?, ?, ?, ?, 'ACTIVE', ?)
             """,
-            (day, sid, title, WORLD_BOSS_MAX_HP, WORLD_BOSS_MAX_HP, WORLD_BOSS_LEVEL, ts),
+            (day, sid, title, boss_max_hp, boss_max_hp, boss_level, ts),
         )
         cur3 = await db.execute("SELECT * FROM world_bosses WHERE day_key = ?", (day,))
         created = dict(await cur3.fetchone())
@@ -179,10 +253,11 @@ def _simulate_boss_raid_battle(
     """Run up to 8 real combat turns against the Co-op World Boss and return (BattleState, damage_dealt)."""
     rule = RULES_BY_ID["open_masters"]
     p1_units = [build_combat_unit(catalog, rule, d) for d in player_team[:3]]
+    boss_lv = int(boss_row["boss_level"])
     boss_unit = build_combat_unit(
         catalog,
         rule,
-        {"species_id": str(boss_row["species_id"]), "level": int(boss_row["boss_level"]), "stars": 1},
+        {"species_id": str(boss_row["species_id"]), "level": boss_lv, "stars": _boss_stars_for_level(boss_lv)},
     )
     # Override Boss HP pool with shared World Boss HP (so damage is 100% genuine & capped at remaining HP!)
     cur_hp = max(1, int(boss_row["current_hp"]))
@@ -318,26 +393,12 @@ async def attack_world_boss(
         await mutate_currency_in_tx(db, user_id, "gold", hit_gold, reason=f"wb_hit:{boss_id}:#{used+1}", ts=ts)
         await mutate_currency_in_tx(db, user_id, "food", hit_food, reason=f"wb_hit:{boss_id}:#{used+1}", ts=ts)
 
+        # No Last-Hit bonus payout (prevents KS / last-hit camping; rewards go to Top 1-3 Damage + Co-op Clear!)
         last_hit_gems = 0
         last_hit_orbs = 0
         last_hit_gold = 0
         last_hit_golden_nets = 0
         boss_sid = str(boss["species_id"])
-        if killed:
-            last_hit_gems = LAST_HIT_BONUS_GEMS
-            last_hit_orbs = LAST_HIT_BONUS_ORBS
-            last_hit_gold = LAST_HIT_BONUS_GOLD
-            last_hit_golden_nets = LAST_HIT_BONUS_GOLDEN_NETS
-            if last_hit_gems > 0:
-                await mutate_currency_in_tx(db, user_id, "gems", last_hit_gems, reason=f"wb_lasthit:{boss_id}", ref_id=f"wb_lh_gem:{boss_id}", ts=ts)
-            if last_hit_gold > 0:
-                await mutate_currency_in_tx(db, user_id, "gold", last_hit_gold, reason=f"wb_lasthit:{boss_id}", ref_id=f"wb_lh_g:{boss_id}", ts=ts)
-            if last_hit_golden_nets > 0:
-                await db.execute(
-                    "UPDATE players SET golden_nets = golden_nets + ?, updated_at = ? WHERE user_id = ?",
-                    (last_hit_golden_nets, ts, user_id),
-                )
-            await grant_orbs_in_tx(db, user_id, boss_sid, last_hit_orbs)
 
         await db.execute("COMMIT")
         # Sync battle state's boss HP to exact post-atomic HP for accurate render!
@@ -396,11 +457,13 @@ async def claim_world_boss_clear_reward(
             raise ValueError("Bạn đã nhận quà hạ Boss Thế Giới hôm nay rồi!")
 
         top_cur = await db.execute(
-            "SELECT user_id FROM world_boss_attacks WHERE boss_id = ? ORDER BY total_damage DESC, last_hit_at ASC LIMIT 1",
+            "SELECT user_id FROM world_boss_attacks WHERE boss_id = ? ORDER BY total_damage DESC, last_hit_at ASC LIMIT 3",
             (boss_id,),
         )
-        top_row = await top_cur.fetchone()
-        is_mvp = (top_row is not None and int(top_row["user_id"]) == user_id)
+        top_uids = [int(r["user_id"]) for r in await top_cur.fetchall()]
+        rank = (top_uids.index(user_id) + 1) if user_id in top_uids else 0
+        is_mvp = (rank == 1)
+        rank_bonus = RANK_BONUSES.get(rank, {"orbs": 0, "gold": 0, "food": 0})
 
         upd = await db.execute(
             "UPDATE world_boss_attacks SET claimed_clear = 1 WHERE boss_id = ? AND user_id = ? AND claimed_clear = 0",
@@ -409,11 +472,11 @@ async def claim_world_boss_clear_reward(
         if upd.rowcount != 1:
             raise ValueError("Quà hạ Boss đã được nhận trước đó.")
 
-        gems = CLEAR_REWARD_GEMS + (TOP1_BONUS_GEMS if is_mvp else 0)
-        orbs = CLEAR_REWARD_ORBS + (TOP1_BONUS_ORBS if is_mvp else 0)
-        food = CLEAR_REWARD_FOOD + (TOP1_BONUS_FOOD if is_mvp else 0)
-        gold = CLEAR_REWARD_GOLD + (TOP1_BONUS_GOLD if is_mvp else 0)
-        breed_stones = TOP1_BONUS_BREED_STONES if is_mvp else 0
+        gems = CLEAR_REWARD_GEMS
+        orbs = CLEAR_REWARD_ORBS + rank_bonus["orbs"]
+        food = CLEAR_REWARD_FOOD + rank_bonus["food"]
+        gold = CLEAR_REWARD_GOLD + rank_bonus["gold"]
+        breed_stones = 0
         boss_sid = str(boss["species_id"])
 
         ref = f"wb_clear:{boss_id}:{user_id}"
@@ -423,11 +486,6 @@ async def claim_world_boss_clear_reward(
             await mutate_currency_in_tx(db, user_id, "gold", gold, reason=ref, ref_id=f"{ref}:gold", ts=ts)
         if food > 0:
             await mutate_currency_in_tx(db, user_id, "food", food, reason=ref, ref_id=f"{ref}:food", ts=ts)
-        if breed_stones > 0:
-            await db.execute(
-                "UPDATE players SET breed_stones = breed_stones + ?, updated_at = ? WHERE user_id = ?",
-                (breed_stones, ts, user_id),
-            )
         await grant_orbs_in_tx(db, user_id, boss_sid, orbs)
         await db.execute("COMMIT")
 
@@ -436,6 +494,7 @@ async def claim_world_boss_clear_reward(
             "boss_name": str(boss["boss_name"]),
             "species_id": boss_sid,
             "species_name": catalog.dragons[boss_sid].name_vi,
+            "rank": rank,
             "is_mvp": is_mvp,
             "gems_reward": gems,
             "gold_reward": gold,

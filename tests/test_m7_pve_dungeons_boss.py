@@ -22,19 +22,12 @@ from bot.engine.world_boss_engine import (
     CLEAR_REWARD_GEMS,
     CLEAR_REWARD_GOLD,
     CLEAR_REWARD_ORBS,
-    LAST_HIT_BONUS_GEMS,
-    LAST_HIT_BONUS_GOLD,
-    LAST_HIT_BONUS_GOLDEN_NETS,
-    LAST_HIT_BONUS_ORBS,
-    TOP1_BONUS_BREED_STONES,
-    TOP1_BONUS_FOOD,
-    TOP1_BONUS_GEMS,
-    TOP1_BONUS_GOLD,
-    TOP1_BONUS_ORBS,
+    RANK_BONUSES,
     WORLD_BOSS_COOLDOWN_SEC,
     WORLD_BOSS_DAILY_ATTEMPTS,
     attack_world_boss,
     claim_world_boss_clear_reward,
+    compute_dynamic_boss_scaling,
     ensure_daily_world_boss,
     get_world_boss_snapshot,
 )
@@ -151,6 +144,10 @@ async def test_world_boss_coop_shared_hp_last_hit_and_mvp_rewards(tmp_path: Path
     try:
         for uid, name in ((8001, "CarryA"), (8002, "AllyB"), (8003, "SniperC"), (8004, "LeecherD")):
             await ensure_player(db, uid, name, now=t0)
+        # Give CarryA Lv.38 3* dragons in DB so dynamic Boss scaling sizes Boss HP appropriately!
+        await db.execute(
+            "UPDATE player_dragons SET species_id = '049', level = 38, stars = 3 WHERE user_id = 8001"
+        )
 
         team_strong = [
             {"species_id": "049", "level": 38, "stars": 3},
@@ -202,7 +199,7 @@ async def test_world_boss_coop_shared_hp_last_hit_and_mvp_rewards(tmp_path: Path
         emb_active = build_world_boss_embed(catalog, "CarryA", snap_active, has_thumbnail=False)
         assert "HP Chung Toàn Server" in emb_active.description
 
-        # Simulate Boss down to 250 HP -> Player C lands Last Hit!
+        # Simulate Boss down to 250 HP -> Player C lands final blow (NO Last-Hit bonus!)
         await db.execute("UPDATE world_bosses SET current_hp = 250 WHERE boss_id = ?", (boss_id,))
         c_bal_before = await get_balances(db, 8003)
         rc = await attack_world_boss(db, catalog, 8003, "SniperC", team_mid, now=t0 + 210, rng=random.Random(7))
@@ -210,14 +207,14 @@ async def test_world_boss_coop_shared_hp_last_hit_and_mvp_rewards(tmp_path: Path
         assert rc["damage_dealt"] == 250
         assert rc["hp_after"] == 0
         assert rc["last_hit_gems"] == 0
-        assert rc["last_hit_orbs"] == LAST_HIT_BONUS_ORBS
-        assert rc["last_hit_gold"] == LAST_HIT_BONUS_GOLD
-        assert rc["last_hit_golden_nets"] == LAST_HIT_BONUS_GOLDEN_NETS
+        assert rc["last_hit_orbs"] == 0
+        assert rc["last_hit_gold"] == 0
+        assert rc["last_hit_golden_nets"] == 0
 
         c_bal_after = await get_balances(db, 8003)
-        assert c_bal_after["gems"] == c_bal_before["gems"]  # Strict zero-Gem rule for World Boss!
-        assert c_bal_after["gold"] == c_bal_before["gold"] + rc["hit_gold"] + LAST_HIT_BONUS_GOLD
-        assert (await get_player_orbs(db, 8003))[boss_sid] == LAST_HIT_BONUS_ORBS
+        assert c_bal_after["gems"] == c_bal_before["gems"]
+        assert c_bal_after["gold"] == c_bal_before["gold"] + rc["hit_gold"]  # Only normal hit gold, 0 KS bonus!
+        assert (await get_player_orbs(db, 8003)).get(boss_sid, 0) == 0
 
         # Attacking defeated Boss is blocked
         with pytest.raises(ValueError, match="đã bị tiêu diệt"):
@@ -227,28 +224,33 @@ async def test_world_boss_coop_shared_hp_last_hit_and_mvp_rewards(tmp_path: Path
         with pytest.raises(ValueError, match="chưa tham gia"):
             await claim_world_boss_clear_reward(db, catalog, 8004, now=t0 + 220)
 
-        # Participant AllyB gets standard Co-op Clear Reward (0 Gems, +Orbs, +Gold, +Food)
+        # Rank 2 participant AllyB gets Co-op Clear + Rank 2 bonus!
         b_bal_before = await get_balances(db, 8002)
         claim_b = await claim_world_boss_clear_reward(db, catalog, 8002, now=t0 + 225)
-        assert claim_b["is_mvp"] is False
+        assert claim_b["rank"] == 2 and claim_b["is_mvp"] is False
         assert claim_b["gems_reward"] == 0
-        assert claim_b["gold_reward"] == CLEAR_REWARD_GOLD
-        assert claim_b["orbs_reward"] == CLEAR_REWARD_ORBS
-        assert claim_b["food_reward"] == CLEAR_REWARD_FOOD
+        assert claim_b["gold_reward"] == CLEAR_REWARD_GOLD + RANK_BONUSES[2]["gold"]
+        assert claim_b["orbs_reward"] == CLEAR_REWARD_ORBS + RANK_BONUSES[2]["orbs"]
+        assert claim_b["food_reward"] == CLEAR_REWARD_FOOD + RANK_BONUSES[2]["food"]
         assert (await get_balances(db, 8002))["gems"] == b_bal_before["gems"]
-        assert (await get_balances(db, 8002))["gold"] == b_bal_before["gold"] + CLEAR_REWARD_GOLD
+        assert (await get_balances(db, 8002))["gold"] == b_bal_before["gold"] + claim_b["gold_reward"]
 
-        # Top-1 Damage CarryA gets Co-op Clear Reward + MVP Bonus (+Orbs +Gold +Food, 0 Gems, 0 Breed Stones)!
+        # Rank 3 participant SniperC gets Co-op Clear + Rank 3 bonus!
+        claim_c = await claim_world_boss_clear_reward(db, catalog, 8003, now=t0 + 228)
+        assert claim_c["rank"] == 3 and claim_c["is_mvp"] is False
+        assert claim_c["orbs_reward"] == CLEAR_REWARD_ORBS + RANK_BONUSES[3]["orbs"]
+
+        # Top-1 Damage CarryA gets Co-op Clear + Rank 1 bonus (0 Gems, 0 Breed Stones)!
         a_bal_before = await get_balances(db, 8001)
         claim_a = await claim_world_boss_clear_reward(db, catalog, 8001, now=t0 + 230)
-        assert claim_a["is_mvp"] is True
+        assert claim_a["rank"] == 1 and claim_a["is_mvp"] is True
         assert claim_a["gems_reward"] == 0
         assert claim_a["breed_stones_reward"] == 0
-        assert claim_a["orbs_reward"] == CLEAR_REWARD_ORBS + TOP1_BONUS_ORBS
-        assert claim_a["gold_reward"] == CLEAR_REWARD_GOLD + TOP1_BONUS_GOLD
-        assert claim_a["food_reward"] == CLEAR_REWARD_FOOD + TOP1_BONUS_FOOD
+        assert claim_a["orbs_reward"] == CLEAR_REWARD_ORBS + RANK_BONUSES[1]["orbs"]
+        assert claim_a["gold_reward"] == CLEAR_REWARD_GOLD + RANK_BONUSES[1]["gold"]
+        assert claim_a["food_reward"] == CLEAR_REWARD_FOOD + RANK_BONUSES[1]["food"]
         assert (await get_balances(db, 8001))["gems"] == a_bal_before["gems"]
-        assert (await get_balances(db, 8001))["gold"] == a_bal_before["gold"] + CLEAR_REWARD_GOLD + TOP1_BONUS_GOLD
+        assert (await get_balances(db, 8001))["gold"] == a_bal_before["gold"] + claim_a["gold_reward"]
 
         # Double claim rejected
         with pytest.raises(ValueError, match="đã nhận quà"):
@@ -322,4 +324,33 @@ def test_world_boss_never_heals_or_shields_below_45_pct_hp():
         assert dmg >= 1_500, f"Boss #{sid} ({title}) only took {dmg} dmg — heal/shield leak!"
         assert state.p2_team[0].hp == 80_000 - dmg
         assert state.p2_team[0].shield == 0
+
+
+@pytest.mark.asyncio
+async def test_world_boss_dynamic_auto_scaling_prevents_solo(tmp_path: Path):
+    """Verify Boss Level & HP auto-scale smoothly as the server levels up from Lv.8 to Lv.36+."""
+    catalog = load_catalog(DATA_DIR, active_phase=1)
+    db = await open_db(tmp_path / "boss_scale.db")
+    t0 = 1_796_020_000
+    try:
+        # Early server: 8 players with starter Lv.1-8 dragons
+        for i in range(1, 9):
+            await ensure_player(db, 8500 + i, f"P{i}", now=t0)
+            await db.execute("UPDATE player_dragons SET level = 8 WHERE user_id = ?", (8500 + i,))
+        lv_early, hp_early = await compute_dynamic_boss_scaling(db, catalog)
+        assert 16 <= lv_early <= 20
+        assert 140_000 <= hp_early <= 250_000
+
+        # Late-game server: players upgrade to Lv.36 3* Legendaries
+        for i in range(1, 9):
+            await db.execute(
+                "UPDATE player_dragons SET species_id = '049', level = 36, stars = 3 WHERE user_id = ?",
+                (8500 + i,),
+            )
+        lv_late, hp_late = await compute_dynamic_boss_scaling(db, catalog)
+        assert lv_late == 40
+        assert hp_late > hp_early * 3  # Scales massively so 1 Lv.36 player cannot solo!
+    finally:
+        await db.close()
+
 
