@@ -57,7 +57,7 @@ class CoreLoopCog(commands.Cog):
             arena_elo=snap["arena_elo"],
             habitats=snap["habitats"],
         )
-        view = IslandView(self.bot, interaction.user.id, island_slot=snap["island_slot"])
+        view = IslandView(self.bot, interaction.user.id, island_slot=snap["island_slot"], max_islands=snap["max_islands"])
         st_cur = await self.bot.db.execute(
             "SELECT COUNT(*) FROM player_dragons WHERE user_id = ? AND habitat_id IS NULL",
             (interaction.user.id,),

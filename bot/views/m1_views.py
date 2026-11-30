@@ -38,6 +38,7 @@ from bot.engine.island_engine import (
     upgrade_habitat,
 )
 from bot.engine.race_engine import format_race_credit_note, record_race_action
+from bot.engine.vip_engine import get_player_vip_level, vip_badge
 
 if TYPE_CHECKING:
     from bot.main import DragonRealmBot
@@ -226,12 +227,28 @@ class StoragePlaceView(OwnerGuardView):
 
 
 class IslandView(OwnerGuardView):
-    def __init__(self, bot: "DragonRealmBot", owner_id: int, island_slot: int = 1) -> None:
+    def __init__(self, bot: "DragonRealmBot", owner_id: int, island_slot: int = 1, max_islands: int = 1) -> None:
         super().__init__(bot, owner_id)
         self.island_slot = island_slot
+        self.max_islands = max(1, max_islands)
+        self._sync_nav_buttons()
+
+    def _sync_nav_buttons(self) -> None:
+        can_prev = self.island_slot > 1
+        can_next = self.island_slot < self.max_islands
+        self.btn_prev_island.disabled = not can_prev
+        self.btn_prev_island.label = f"Về Đảo #{self.island_slot - 1}" if can_prev else "Đảo Trước"
+        self.btn_prev_island.style = discord.ButtonStyle.primary if can_prev else discord.ButtonStyle.secondary
+
+        self.btn_next_island.disabled = not can_next
+        self.btn_next_island.label = f"Sang Đảo #{self.island_slot + 1}" if can_next else "Đảo Sau"
+        self.btn_next_island.style = discord.ButtonStyle.primary if can_next else discord.ButtonStyle.secondary
 
     async def _refresh_island(self, interaction: discord.Interaction, note: str = "") -> None:
         snap = await get_island_snapshot(self.bot.db, self.bot.catalog, self.owner_id, self.island_slot)
+        self.island_slot = int(snap["island_slot"])
+        self.max_islands = int(snap["max_islands"])
+        self._sync_nav_buttons()
         png = await self.bot.renderer.render_island_view(
             username=snap["username"],
             island_slot=snap["island_slot"],
@@ -242,7 +259,9 @@ class IslandView(OwnerGuardView):
             arena_elo=snap["arena_elo"],
             habitats=snap["habitats"],
         )
-        content = note or f"🏝️ Đảo #{snap['island_slot']}/{snap['max_islands']} • Chờ thu: **{snap['total_collectable']:,} 🪙**"
+        vip_lv = await get_player_vip_level(self.bot.db, self.owner_id)
+        vip_tag = f"{vip_badge(vip_lv)} • " if vip_lv > 0 else ""
+        content = note or f"{vip_tag}🏝️ Đảo #{snap['island_slot']}/{snap['max_islands']} • Chờ thu: **{snap['total_collectable']:,} 🪙**"
         await interaction.edit_original_response(content=content, attachments=[_png_file(png, "island.png")], view=self)
 
     @discord.ui.button(label="Thu Vàng", emoji="💰", style=discord.ButtonStyle.success)
@@ -312,6 +331,20 @@ class IslandView(OwnerGuardView):
     @discord.ui.button(label="Làm Mới", emoji="🔄", style=discord.ButtonStyle.secondary, row=0)
     async def btn_refresh(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         await interaction.response.defer()
+        await self._refresh_island(interaction)
+
+    @discord.ui.button(label="Đảo Trước", emoji="◀️", style=discord.ButtonStyle.secondary, row=1)
+    async def btn_prev_island(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        await interaction.response.defer()
+        if self.island_slot > 1:
+            self.island_slot -= 1
+        await self._refresh_island(interaction)
+
+    @discord.ui.button(label="Đảo Sau", emoji="▶️", style=discord.ButtonStyle.secondary, row=1)
+    async def btn_next_island(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        await interaction.response.defer()
+        if self.island_slot < self.max_islands:
+            self.island_slot += 1
         await self._refresh_island(interaction)
 
     @discord.ui.button(label="Xếp Rồng Từ Kho", emoji="📥", style=discord.ButtonStyle.success, row=1)
