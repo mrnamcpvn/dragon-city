@@ -1,0 +1,282 @@
+from __future__ import annotations
+
+import random
+from pathlib import Path
+
+import pytest
+
+from bot.db.schema import open_db
+from bot.engine.battle_engine import run_auto_battle
+from bot.engine.catalog import load_catalog
+from bot.engine.dungeon_engine import (
+    DUNGEON_WINGS,
+    build_dungeon_battle,
+    claim_dungeon_stage_victory,
+    get_dungeon_overview,
+)
+from bot.engine.economy import ensure_player, get_balances
+from bot.engine.empower_engine import get_player_orbs
+from bot.engine.world_boss_engine import (
+    BOSS_ROTATION,
+    CLEAR_REWARD_FOOD,
+    CLEAR_REWARD_GEMS,
+    CLEAR_REWARD_ORBS,
+    LAST_HIT_BONUS_GEMS,
+    LAST_HIT_BONUS_GOLD,
+    LAST_HIT_BONUS_ORBS,
+    TOP1_BONUS_GEMS,
+    TOP1_BONUS_ORBS,
+    WORLD_BOSS_COOLDOWN_SEC,
+    WORLD_BOSS_DAILY_ATTEMPTS,
+    attack_world_boss,
+    claim_world_boss_clear_reward,
+    ensure_daily_world_boss,
+    get_world_boss_snapshot,
+)
+from bot.renderer.card_renderer import CardRenderer
+from bot.renderer.pool import RenderPool
+from bot.views.pve_views import (
+    build_dungeon_embed,
+    build_world_boss_embed,
+    format_dungeon_reward_summary,
+    get_boss_sprite_path,
+)
+
+ROOT = Path(__file__).resolve().parent.parent
+DATA_DIR = ROOT / "data"
+ASSETS_DIR = ROOT / "assets"
+
+
+@pytest.mark.asyncio
+async def test_dungeon_progression_rewards_idempotency_and_weekly_reset(tmp_path: Path):
+    # Verify all Dungeon enemies & orb rewards exist even in active_phase=1 (live VPS default!)
+    catalog = load_catalog(DATA_DIR, active_phase=1)
+    for wing in DUNGEON_WINGS.values():
+        for st in wing.stages:
+            for sid, _, _ in st.enemies:
+                assert sid in catalog.dragons, f"Missing enemy species {sid} in phase 1"
+            if st.orb_species_id:
+                assert st.orb_species_id in catalog.dragons, f"Missing orb species {st.orb_species_id}"
+
+    db = await open_db(tmp_path / "dungeon.db")
+    t0 = 1_796_010_000  # Week A
+    try:
+        await ensure_player(db, 7001, "DungeonHero", now=t0)
+        ov0 = await get_dungeon_overview(db, 7001, now=t0)
+        assert len(ov0["wings"]) == 3
+        assert all(w["cleared_stage"] == 0 for w in ov0["wings"])
+
+        # Cannot skip Stage 2 before clearing Stage 1
+        with pytest.raises(ValueError, match="vượt qua Ải 1"):
+            await claim_dungeon_stage_victory(db, catalog, 7001, "orb_tower", 2, now=t0)
+
+        # Build & run a genuine 3v3 battle against Stage 1
+        strong_team = [
+            {"species_id": "049", "level": 35, "stars": 2},
+            {"species_id": "050", "level": 35, "stars": 2},
+            {"species_id": "052", "level": 35, "stars": 2},
+        ]
+        state, stage1 = build_dungeon_battle(catalog, "DungeonHero", strong_team, "orb_tower", 1)
+        run_auto_battle(catalog, state, rng=random.Random(42))
+        assert state.winner_side == 1
+
+        # Clear all 6 stages of orb_tower and check exact rewards
+        bal_before = await get_balances(db, 7001)
+        total_gold = total_food = total_gems = 0
+        for s_no in range(1, 7):
+            res = await claim_dungeon_stage_victory(db, catalog, 7001, "orb_tower", s_no, now=t0 + s_no)
+            assert res["already_cleared"] is False
+            total_gold += res["gold_reward"]
+            total_food += res["food_reward"]
+            total_gems += res["gems_reward"]
+            assert (s_no == 6) == res["wing_completed"]
+            summary = format_dungeon_reward_summary(res)
+            assert "VƯỢT ẢI THÀNH CÔNG" in summary
+
+        bal_after = await get_balances(db, 7001)
+        assert bal_after["gold"] == bal_before["gold"] + total_gold
+        assert bal_after["food"] == bal_before["food"] + total_food
+        assert bal_after["gems"] == bal_before["gems"] + total_gems
+        assert total_gems == 12  # Boss stage gems
+
+        orbs = await get_player_orbs(db, 7001)
+        assert orbs["009"] == 15
+        assert orbs["053"] == 35
+
+        # Idempotent double-claim on Stage 6 -> no duplicate payout
+        dup = await claim_dungeon_stage_victory(db, catalog, 7001, "orb_tower", 6, now=t0 + 20)
+        assert dup["already_cleared"] is True
+        assert (await get_balances(db, 7001))["gems"] == bal_after["gems"]
+
+        # Clear all 6 stages of gold_vault -> Stage 6 grants +1 breed_stone!
+        cur = await db.execute("SELECT breed_stones FROM players WHERE user_id = 7001")
+        stones_before = int((await cur.fetchone())["breed_stones"])
+        for s_no in range(1, 7):
+            await claim_dungeon_stage_victory(db, catalog, 7001, "gold_vault", s_no, now=t0 + 30 + s_no)
+        cur2 = await db.execute("SELECT breed_stones FROM players WHERE user_id = 7001")
+        assert int((await cur2.fetchone())["breed_stones"]) == stones_before + 1
+
+        # Embed renders cleanly for both completed and incomplete wings
+        ov1 = await get_dungeon_overview(db, 7001, now=t0 + 50)
+        emb_done = build_dungeon_embed(catalog, "DungeonHero", ov1, "orb_tower")
+        assert "ĐÃ HOÀN THÀNH" in emb_done.fields[0].name
+        emb_next = build_dungeon_embed(catalog, "DungeonHero", ov1, "food_trial")
+        assert "Ải Kế Tiếp" in emb_next.fields[0].name
+
+        # Next week (+7 days) resets all wings back to 0/6!
+        ov_next_week = await get_dungeon_overview(db, 7001, now=t0 + 7 * 86_400)
+        assert ov_next_week["week_id"] != ov1["week_id"]
+        assert all(w["cleared_stage"] == 0 for w in ov_next_week["wings"])
+    finally:
+        await db.close()
+
+
+@pytest.mark.asyncio
+async def test_world_boss_coop_shared_hp_last_hit_and_mvp_rewards(tmp_path: Path):
+    catalog = load_catalog(DATA_DIR, active_phase=1)
+    for sid, _ in BOSS_ROTATION:
+        assert sid in catalog.dragons, f"Boss species {sid} missing from phase 1"
+
+    db = await open_db(tmp_path / "boss.db")
+    t0 = 1_796_010_000  # fixed VN morning
+    try:
+        for uid, name in ((8001, "CarryA"), (8002, "AllyB"), (8003, "SniperC"), (8004, "LeecherD")):
+            await ensure_player(db, uid, name, now=t0)
+
+        team_strong = [
+            {"species_id": "049", "level": 38, "stars": 3},
+            {"species_id": "052", "level": 38, "stars": 3},
+            {"species_id": "053", "level": 38, "stars": 3},
+        ]
+        team_mid = [
+            {"species_id": "001", "level": 12, "stars": 0},
+            {"species_id": "002", "level": 12, "stars": 0},
+        ]
+
+        boss = await ensure_daily_world_boss(db, catalog, now=t0)
+        assert boss["status"] == "ACTIVE"
+        boss_id = int(boss["boss_id"])
+        boss_sid = str(boss["species_id"])
+        max_hp = int(boss["max_hp"])
+
+        # Player A attacks #1
+        r1 = await attack_world_boss(db, catalog, 8001, "CarryA", team_strong, now=t0, rng=random.Random(1))
+        assert r1["damage_dealt"] > 0
+        assert r1["hp_after"] == max_hp - r1["damage_dealt"]
+        assert r1["attacks_left"] == WORLD_BOSS_DAILY_ATTEMPTS - 1
+        assert r1["killed"] is False
+
+        # Cooldown blocks immediate second hit
+        with pytest.raises(ValueError, match="hồi sức"):
+            await attack_world_boss(db, catalog, 8001, "CarryA", team_strong, now=t0 + 10, rng=random.Random(2))
+
+        # Player A uses hits #2 and #3 after cooldown
+        r2 = await attack_world_boss(db, catalog, 8001, "CarryA", team_strong, now=t0 + WORLD_BOSS_COOLDOWN_SEC + 1, rng=random.Random(3))
+        r3 = await attack_world_boss(db, catalog, 8001, "CarryA", team_strong, now=t0 + 2 * WORLD_BOSS_COOLDOWN_SEC + 2, rng=random.Random(4))
+        assert r3["attacks_left"] == 0
+
+        # 4th attempt same day rejected
+        with pytest.raises(ValueError, match="dùng hết"):
+            await attack_world_boss(db, catalog, 8001, "CarryA", team_strong, now=t0 + 3 * WORLD_BOSS_COOLDOWN_SEC + 5, rng=random.Random(5))
+
+        # Player B contributes co-op damage
+        rb = await attack_world_boss(db, catalog, 8002, "AllyB", team_mid, now=t0 + 20, rng=random.Random(6))
+        assert rb["damage_dealt"] > 0
+        assert rb["hp_before"] == r3["hp_after"] or rb["hp_after"] < rb["hp_before"]
+
+        # Cannot claim clear reward while Boss is still ACTIVE
+        with pytest.raises(ValueError, match="chưa bị hạ gục"):
+            await claim_world_boss_clear_reward(db, catalog, 8001, now=t0 + 200)
+
+        # Active embed renders cleanly
+        snap_active = await get_world_boss_snapshot(db, catalog, 8001, now=t0 + 200)
+        emb_active = build_world_boss_embed(catalog, "CarryA", snap_active, has_thumbnail=False)
+        assert "HP Chung Toàn Server" in emb_active.description
+
+        # Simulate Boss down to 250 HP -> Player C lands Last Hit!
+        await db.execute("UPDATE world_bosses SET current_hp = 250 WHERE boss_id = ?", (boss_id,))
+        c_bal_before = await get_balances(db, 8003)
+        rc = await attack_world_boss(db, catalog, 8003, "SniperC", team_mid, now=t0 + 210, rng=random.Random(7))
+        assert rc["killed"] is True
+        assert rc["damage_dealt"] == 250
+        assert rc["hp_after"] == 0
+        assert rc["last_hit_gems"] == LAST_HIT_BONUS_GEMS
+        assert rc["last_hit_orbs"] == LAST_HIT_BONUS_ORBS
+        assert rc["last_hit_gold"] == LAST_HIT_BONUS_GOLD
+
+        c_bal_after = await get_balances(db, 8003)
+        assert c_bal_after["gems"] == c_bal_before["gems"] + LAST_HIT_BONUS_GEMS
+        assert c_bal_after["gold"] == c_bal_before["gold"] + rc["hit_gold"] + LAST_HIT_BONUS_GOLD
+        assert (await get_player_orbs(db, 8003))[boss_sid] == LAST_HIT_BONUS_ORBS
+
+        # Attacking defeated Boss is blocked
+        with pytest.raises(ValueError, match="đã bị tiêu diệt"):
+            await attack_world_boss(db, catalog, 8004, "LeecherD", team_mid, now=t0 + 220, rng=random.Random(8))
+
+        # Non-participant LeecherD cannot claim Clear Reward
+        with pytest.raises(ValueError, match="chưa tham gia"):
+            await claim_world_boss_clear_reward(db, catalog, 8004, now=t0 + 220)
+
+        # Participant AllyB gets standard Co-op Clear Reward
+        b_bal_before = await get_balances(db, 8002)
+        claim_b = await claim_world_boss_clear_reward(db, catalog, 8002, now=t0 + 225)
+        assert claim_b["is_mvp"] is False
+        assert claim_b["gems_reward"] == CLEAR_REWARD_GEMS
+        assert claim_b["orbs_reward"] == CLEAR_REWARD_ORBS
+        assert claim_b["food_reward"] == CLEAR_REWARD_FOOD
+        assert (await get_balances(db, 8002))["gems"] == b_bal_before["gems"] + CLEAR_REWARD_GEMS
+
+        # Top-1 Damage CarryA gets Co-op Clear Reward + MVP Bonus!
+        a_bal_before = await get_balances(db, 8001)
+        claim_a = await claim_world_boss_clear_reward(db, catalog, 8001, now=t0 + 230)
+        assert claim_a["is_mvp"] is True
+        assert claim_a["gems_reward"] == CLEAR_REWARD_GEMS + TOP1_BONUS_GEMS
+        assert claim_a["orbs_reward"] == CLEAR_REWARD_ORBS + TOP1_BONUS_ORBS
+        assert (await get_balances(db, 8001))["gems"] == a_bal_before["gems"] + CLEAR_REWARD_GEMS + TOP1_BONUS_GEMS
+
+        # Double claim rejected
+        with pytest.raises(ValueError, match="đã nhận quà"):
+            await claim_world_boss_clear_reward(db, catalog, 8001, now=t0 + 235)
+
+        # Defeated embed & sprite path check
+        snap_done = await get_world_boss_snapshot(db, catalog, 8001, now=t0 + 240)
+        assert snap_done["killer_name"] == "SniperC"
+        sprite = get_boss_sprite_path(ASSETS_DIR, catalog, boss_sid)
+        assert sprite is not None and sprite.exists()
+        emb_done = build_world_boss_embed(catalog, "CarryA", snap_done, has_thumbnail=True)
+        assert "BOSS ĐÃ BỊ TIÊU DIỆT" in emb_done.description
+    finally:
+        await db.close()
+
+
+@pytest.mark.asyncio
+async def test_world_boss_3v1_and_dungeon_battle_png_render(tmp_path: Path):
+    """Real Playwright E2E render check for 3v1 World Boss & 3v3 Dungeon Battle PNGs."""
+    catalog = load_catalog(DATA_DIR, active_phase=1)
+    db = await open_db(tmp_path / "render_pve.db")
+    pool = RenderPool(max_pages=1)
+    await pool.start()
+    try:
+        renderer = CardRenderer(pool, catalog, ASSETS_DIR, tmp_path / "cache")
+        await ensure_player(db, 8101, "Tester", now=1_796_010_000)
+        team = [
+            {"species_id": "049", "level": 30, "stars": 1},
+            {"species_id": "050", "level": 28, "stars": 1},
+            {"species_id": "052", "level": 26, "stars": 0},
+        ]
+
+        # 1. Dungeon 3v3 battle PNG
+        d_state, stage = build_dungeon_battle(catalog, "Tester", team, "orb_tower", 1)
+        run_auto_battle(catalog, d_state, rng=random.Random(11))
+        d_png = await renderer.render_battle_3v3(d_state, f"🔮 {stage.title_vi}")
+        assert d_png[:8] == b"\x89PNG\r\n\x1a\n" and len(d_png) > 20_000
+
+        # 2. World Boss 3v1 battle PNG (p2_bench is empty!)
+        wb_res = await attack_world_boss(
+            db, catalog, 8101, "Tester", team, now=1_796_010_000, rng=random.Random(22)
+        )
+        wb_png = await renderer.render_battle_3v3(wb_res["battle_state"], wb_res["boss_name"])
+        assert wb_png[:8] == b"\x89PNG\r\n\x1a\n" and len(wb_png) > 20_000
+    finally:
+        await pool.close()
+        await db.close()

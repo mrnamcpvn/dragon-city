@@ -1,0 +1,403 @@
+from __future__ import annotations
+
+import datetime
+import random
+import time
+from typing import Any
+
+import aiosqlite
+
+from bot.engine.arena_rules import RULES_BY_ID
+from bot.engine.battle_engine import (
+    BattleState,
+    build_combat_unit,
+    choose_ai_action,
+    execute_battle_turn,
+)
+from bot.engine.catalog import GameCatalog
+from bot.engine.economy import mutate_currency_in_tx
+from bot.engine.empower_engine import grant_orbs_in_tx
+
+VN_TZ = datetime.timezone(datetime.timedelta(hours=7))
+
+WORLD_BOSS_DAILY_ATTEMPTS = 3       # 3 lượt đánh Boss mỗi ngày / người
+WORLD_BOSS_COOLDOWN_SEC = 45        # 45s giãn cách chống double-click
+WORLD_BOSS_MAX_HP = 220_000         # HP chung toàn server 13 người
+WORLD_BOSS_COMBAT_TURNS = 8         # Mỗi lượt đánh tối đa 8 hiệp 3v1
+WORLD_BOSS_LEVEL = 28               # Cấp độ tấn công cân bằng để đội yếu vẫn sống được vài hiệp
+
+LAST_HIT_BONUS_GEMS = 25
+LAST_HIT_BONUS_ORBS = 25
+LAST_HIT_BONUS_GOLD = 10_000
+
+CLEAR_REWARD_GEMS = 15
+CLEAR_REWARD_ORBS = 15
+CLEAR_REWARD_FOOD = 5_000
+
+TOP1_BONUS_GEMS = 10
+TOP1_BONUS_ORBS = 15
+
+# Daily rotating Boss pool (all Phase 1 Legendary/Mythic/Heroic species -> guaranteed in active catalog + AI art!)
+BOSS_ROTATION: tuple[tuple[str, str], ...] = (
+    ("056", "Thiên Đế Thời Không (Boss Thế Giới)"),
+    ("054", "Hỏa Thần Hộ Vệ (Boss Thế Giới)"),
+    ("055", "Bá Tước Huyết Long (Boss Thế Giới)"),
+    ("049", "Phượng Hoàng Hỏa Đế (Boss Thế Giới)"),
+    ("050", "Thủy Tổ Hải Thần (Boss Thế Giới)"),
+    ("051", "Hắc Long Độc Vương (Boss Thế Giới)"),
+    ("052", "Thiên Lôi Chiến Thần (Boss Thế Giới)"),
+    ("053", "Tinh Vân Thánh Long (Boss Thế Giới)"),
+)
+
+
+def _vn_day_key(ts: int) -> str:
+    return datetime.datetime.fromtimestamp(ts, tz=VN_TZ).strftime("%Y-%m-%d")
+
+
+async def ensure_daily_world_boss(
+    db: aiosqlite.Connection,
+    catalog: GameCatalog,
+    now: int | None = None,
+) -> dict[str, Any]:
+    """Ensure today's Co-op World Boss exists in SQLite (auto-spawns at 00:00 UTC+7)."""
+    ts = int(now if now is not None else time.time())
+    day = _vn_day_key(ts)
+
+    cur = await db.execute("SELECT * FROM world_bosses WHERE day_key = ?", (day,))
+    row = await cur.fetchone()
+    if row is not None:
+        return dict(row)
+
+    day_ord = datetime.datetime.fromtimestamp(ts, tz=VN_TZ).toordinal()
+    sid, title = BOSS_ROTATION[day_ord % len(BOSS_ROTATION)]
+    if sid not in catalog.dragons:
+        sid, title = "049", "Phượng Hoàng Hỏa Đế (Boss Thế Giới)"
+
+    await db.execute("BEGIN IMMEDIATE")
+    try:
+        cur2 = await db.execute("SELECT * FROM world_bosses WHERE day_key = ?", (day,))
+        existing = await cur2.fetchone()
+        if existing is not None:
+            await db.execute("COMMIT")
+            return dict(existing)
+        await db.execute(
+            """
+            INSERT INTO world_bosses (day_key, species_id, boss_name, max_hp, current_hp, boss_level, status, spawned_at)
+            VALUES (?, ?, ?, ?, ?, ?, 'ACTIVE', ?)
+            """,
+            (day, sid, title, WORLD_BOSS_MAX_HP, WORLD_BOSS_MAX_HP, WORLD_BOSS_LEVEL, ts),
+        )
+        cur3 = await db.execute("SELECT * FROM world_bosses WHERE day_key = ?", (day,))
+        created = dict(await cur3.fetchone())
+        await db.execute("COMMIT")
+        return created
+    except Exception:
+        if db.in_transaction:
+            await db.execute("ROLLBACK")
+        raise
+
+
+async def get_world_boss_snapshot(
+    db: aiosqlite.Connection,
+    catalog: GameCatalog,
+    user_id: int,
+    now: int | None = None,
+) -> dict[str, Any]:
+    """Read today's World Boss status, damage leaderboard, and `user_id`'s attempts/claim status."""
+    ts = int(now if now is not None else time.time())
+    boss = await ensure_daily_world_boss(db, catalog, now=ts)
+    boss_id = int(boss["boss_id"])
+    sp = catalog.dragons[str(boss["species_id"])]
+    primary_el = catalog.elements[sp.primary_element]
+
+    lb_cur = await db.execute(
+        """
+        SELECT a.user_id, p.username, a.total_damage, a.attacks_used, a.last_hit_at, a.claimed_clear
+        FROM world_boss_attacks a
+        JOIN players p ON p.user_id = a.user_id
+        WHERE a.boss_id = ?
+        ORDER BY a.total_damage DESC, a.last_hit_at ASC
+        LIMIT 15
+        """,
+        (boss_id,),
+    )
+    lb = [dict(r) for r in await lb_cur.fetchall()]
+    me = next((r for r in lb if int(r["user_id"]) == user_id), None)
+    if me is None:
+        m_cur = await db.execute(
+            "SELECT total_damage, attacks_used, last_hit_at, claimed_clear FROM world_boss_attacks WHERE boss_id = ? AND user_id = ?",
+            (boss_id, user_id),
+        )
+        mrow = await m_cur.fetchone()
+        me = dict(mrow) if mrow is not None else {"total_damage": 0, "attacks_used": 0, "last_hit_at": 0, "claimed_clear": 0}
+
+    killer_name = None
+    if boss["killer_id"] is not None:
+        k_cur = await db.execute("SELECT username FROM players WHERE user_id = ?", (int(boss["killer_id"]),))
+        krow = await k_cur.fetchone()
+        killer_name = krow["username"] if krow else f"Player {boss['killer_id']}"
+
+    attacks_used = int(me["attacks_used"])
+    last_hit = int(me["last_hit_at"])
+    cd_left = max(0, WORLD_BOSS_COOLDOWN_SEC - (ts - last_hit)) if last_hit > 0 else 0
+    can_claim = (
+        boss["status"] == "DEFEATED"
+        and int(me["total_damage"]) > 0
+        and not bool(me["claimed_clear"])
+    )
+
+    return {
+        "boss": boss,
+        "species": sp,
+        "weak_elements": [catalog.elements[e] for e in primary_el.weak_against],
+        "hp_pct": max(0, min(100, int(round(int(boss["current_hp"]) / max(1, int(boss["max_hp"])) * 100)))),
+        "killer_name": killer_name,
+        "leaderboard": lb,
+        "my_damage": int(me["total_damage"]),
+        "attacks_used": attacks_used,
+        "attacks_max": WORLD_BOSS_DAILY_ATTEMPTS,
+        "attacks_left": max(0, WORLD_BOSS_DAILY_ATTEMPTS - attacks_used),
+        "cooldown_left_sec": cd_left,
+        "can_claim_clear": can_claim,
+        "claimed_clear": bool(me["claimed_clear"]),
+    }
+
+
+def _simulate_boss_raid_battle(
+    catalog: GameCatalog,
+    player_name: str,
+    player_team: list[dict[str, Any]],
+    boss_row: dict[str, Any],
+    rng: random.Random,
+) -> tuple[BattleState, int]:
+    """Run up to 8 real combat turns against the Co-op World Boss and return (BattleState, damage_dealt)."""
+    rule = RULES_BY_ID["open_masters"]
+    p1_units = [build_combat_unit(catalog, rule, d) for d in player_team[:3]]
+    boss_unit = build_combat_unit(
+        catalog,
+        rule,
+        {"species_id": str(boss_row["species_id"]), "level": int(boss_row["boss_level"]), "stars": 1},
+    )
+    # Override Boss HP pool with shared World Boss HP (so damage is 100% genuine & capped at remaining HP!)
+    cur_hp = max(1, int(boss_row["current_hp"]))
+    boss_unit.max_hp = int(boss_row["max_hp"])
+    boss_unit.hp = cur_hp
+    # Keep boss ATK slightly tempered so all 13 teammates can land multiple exciting turns!
+    boss_unit.atk = max(120, int(round(boss_unit.atk * 0.72)))
+
+    state = BattleState(
+        match_id=f"wb_{boss_row['boss_id']}_{rng.randint(1000, 9999)}",
+        rule_id=rule.rule_id,
+        p1_name=player_name,
+        p2_name=str(boss_row["boss_name"]),
+        p1_team=p1_units,
+        p2_team=[boss_unit],
+        logs=[f"🐉 **BOSS THẾ GIỚI**: {player_name} xung trận đối đầu **{boss_row['boss_name']}**!"],
+    )
+
+    for _ in range(WORLD_BOSS_COMBAT_TURNS):
+        if state.winner_side is not None:
+            break
+        execute_battle_turn(
+            catalog,
+            state,
+            choose_ai_action(catalog, state, 1),
+            choose_ai_action(catalog, state, 2),
+            rng=rng,
+        )
+
+    damage_dealt = max(1, cur_hp - max(0, boss_unit.hp))
+    return state, damage_dealt
+
+
+async def attack_world_boss(
+    db: aiosqlite.Connection,
+    catalog: GameCatalog,
+    user_id: int,
+    player_name: str,
+    player_team: list[dict[str, Any]],
+    now: int | None = None,
+    rng: random.Random | None = None,
+) -> dict[str, Any]:
+    """
+    Execute 1 Co-op World Boss attempt using the player's 3v3 team:
+    - Validates daily 3-attempt cap, 45s cooldown, and Boss ACTIVE status.
+    - Runs 8 real combat turns against the shared Boss HP pool.
+    - Atomically deducts shared Boss HP (`BEGIN IMMEDIATE`), grants per-hit Gold/Food,
+      and awards Last-Hit Kill Bonus (+25 Gems, +25 Boss Orbs, +10k Gold) if this hit slays the Boss!
+    """
+    if not player_team:
+        raise ValueError("Bạn chưa có rồng nào trong đội hình để đánh Boss!")
+    ts = int(now if now is not None else time.time())
+    rand = rng or random.Random()
+    boss_init = await ensure_daily_world_boss(db, catalog, now=ts)
+    boss_id = int(boss_init["boss_id"])
+
+    # Pre-check limits before simulating combat
+    if boss_init["status"] != "ACTIVE" or int(boss_init["current_hp"]) <= 0:
+        raise ValueError("🏆 Boss Thế Giới hôm nay đã bị tiêu diệt! Hãy bấm **🎁 Nhận Quà Hạ Boss** hoặc chờ 00:00 ngày mai.")
+
+    # Simulate combat outside lock, then apply damage atomically inside BEGIN IMMEDIATE!
+    state, raw_damage = _simulate_boss_raid_battle(catalog, player_name, player_team, boss_init, rand)
+
+    await db.execute("BEGIN IMMEDIATE")
+    try:
+        b_cur = await db.execute("SELECT * FROM world_bosses WHERE boss_id = ?", (boss_id,))
+        boss = await b_cur.fetchone()
+        if boss is None or boss["status"] != "ACTIVE" or int(boss["current_hp"]) <= 0:
+            raise ValueError("🏆 Đồng đội vừa kết liễu Boss mất rồi! Bấm **🎁 Nhận Quà Hạ Boss** ngay!")
+
+        a_cur = await db.execute(
+            "SELECT total_damage, attacks_used, last_hit_at FROM world_boss_attacks WHERE boss_id = ? AND user_id = ?",
+            (boss_id, user_id),
+        )
+        arow = await a_cur.fetchone()
+        used = int(arow["attacks_used"]) if arow is not None else 0
+        last_hit = int(arow["last_hit_at"]) if arow is not None else 0
+
+        if used >= WORLD_BOSS_DAILY_ATTEMPTS:
+            raise ValueError(f"⚔️ Bạn đã dùng hết **{WORLD_BOSS_DAILY_ATTEMPTS}/{WORLD_BOSS_DAILY_ATTEMPTS} lượt đánh Boss hôm nay**!")
+        if last_hit > 0 and (ts - last_hit) < WORLD_BOSS_COOLDOWN_SEC:
+            wait_s = WORLD_BOSS_COOLDOWN_SEC - (ts - last_hit)
+            raise ValueError(f"⏳ Chờ **{wait_s} giây** nữa để hồi sức trước lượt đánh Boss kế tiếp!")
+
+        hp_before = int(boss["current_hp"])
+        actual_damage = min(hp_before, max(1, raw_damage))
+        hp_after = hp_before - actual_damage
+        killed = hp_after == 0
+
+        await db.execute(
+            """
+            INSERT INTO world_boss_attacks (boss_id, user_id, total_damage, attacks_used, last_hit_at, claimed_clear)
+            VALUES (?, ?, ?, 1, ?, 0)
+            ON CONFLICT(boss_id, user_id) DO UPDATE SET
+                total_damage = total_damage + excluded.total_damage,
+                attacks_used = attacks_used + 1,
+                last_hit_at = excluded.last_hit_at
+            """,
+            (boss_id, user_id, actual_damage, ts),
+        )
+
+        if killed:
+            await db.execute(
+                "UPDATE world_bosses SET current_hp = 0, status = 'DEFEATED', killer_id = ?, defeated_at = ? WHERE boss_id = ?",
+                (user_id, ts, boss_id),
+            )
+        else:
+            await db.execute(
+                "UPDATE world_bosses SET current_hp = ? WHERE boss_id = ?",
+                (hp_after, boss_id),
+            )
+
+        # Per-hit rewards proportional to damage dealt
+        hit_gold = min(6_000, max(1_500, int(round(actual_damage * 0.14))))
+        hit_food = min(2_000, max(400, int(round(actual_damage * 0.05))))
+        await mutate_currency_in_tx(db, user_id, "gold", hit_gold, reason=f"wb_hit:{boss_id}:#{used+1}", ts=ts)
+        await mutate_currency_in_tx(db, user_id, "food", hit_food, reason=f"wb_hit:{boss_id}:#{used+1}", ts=ts)
+
+        last_hit_gems = 0
+        last_hit_orbs = 0
+        last_hit_gold = 0
+        boss_sid = str(boss["species_id"])
+        if killed:
+            last_hit_gems = LAST_HIT_BONUS_GEMS
+            last_hit_orbs = LAST_HIT_BONUS_ORBS
+            last_hit_gold = LAST_HIT_BONUS_GOLD
+            await mutate_currency_in_tx(db, user_id, "gems", last_hit_gems, reason=f"wb_lasthit:{boss_id}", ref_id=f"wb_lh_gem:{boss_id}", ts=ts)
+            await mutate_currency_in_tx(db, user_id, "gold", last_hit_gold, reason=f"wb_lasthit:{boss_id}", ref_id=f"wb_lh_g:{boss_id}", ts=ts)
+            await grant_orbs_in_tx(db, user_id, boss_sid, last_hit_orbs)
+
+        await db.execute("COMMIT")
+        # Sync battle state's boss HP to exact post-atomic HP for accurate render!
+        state.p2_team[0].hp = hp_after
+        if killed:
+            state.winner_side = 1
+
+        return {
+            "boss_id": boss_id,
+            "boss_name": str(boss["boss_name"]),
+            "species_id": boss_sid,
+            "species_name": catalog.dragons[boss_sid].name_vi,
+            "damage_dealt": actual_damage,
+            "hp_before": hp_before,
+            "hp_after": hp_after,
+            "max_hp": int(boss["max_hp"]),
+            "killed": killed,
+            "hit_gold": hit_gold,
+            "hit_food": hit_food,
+            "last_hit_gems": last_hit_gems,
+            "last_hit_orbs": last_hit_orbs,
+            "last_hit_gold": last_hit_gold,
+            "attacks_left": max(0, WORLD_BOSS_DAILY_ATTEMPTS - (used + 1)),
+            "battle_state": state,
+        }
+    except Exception:
+        if db.in_transaction:
+            await db.execute("ROLLBACK")
+        raise
+
+
+async def claim_world_boss_clear_reward(
+    db: aiosqlite.Connection,
+    catalog: GameCatalog,
+    user_id: int,
+    now: int | None = None,
+) -> dict[str, Any]:
+    """Claim Co-op Clear Reward (+ Top 1 Damage MVP bonus) once today's World Boss is defeated."""
+    ts = int(now if now is not None else time.time())
+    boss = await ensure_daily_world_boss(db, catalog, now=ts)
+    boss_id = int(boss["boss_id"])
+    if boss["status"] != "DEFEATED":
+        raise ValueError("⚔️ Boss Thế Giới vẫn chưa bị hạ gục! Hãy kêu gọi anh em cùng vào đánh tiếp!")
+
+    await db.execute("BEGIN IMMEDIATE")
+    try:
+        a_cur = await db.execute(
+            "SELECT total_damage, claimed_clear FROM world_boss_attacks WHERE boss_id = ? AND user_id = ?",
+            (boss_id, user_id),
+        )
+        arow = await a_cur.fetchone()
+        if arow is None or int(arow["total_damage"]) <= 0:
+            raise ValueError("Bạn chưa tham gia đánh Boss hôm nay nên chưa đủ điều kiện nhận quà hạ Boss.")
+        if bool(arow["claimed_clear"]):
+            raise ValueError("Bạn đã nhận quà hạ Boss Thế Giới hôm nay rồi!")
+
+        top_cur = await db.execute(
+            "SELECT user_id FROM world_boss_attacks WHERE boss_id = ? ORDER BY total_damage DESC, last_hit_at ASC LIMIT 1",
+            (boss_id,),
+        )
+        top_row = await top_cur.fetchone()
+        is_mvp = (top_row is not None and int(top_row["user_id"]) == user_id)
+
+        upd = await db.execute(
+            "UPDATE world_boss_attacks SET claimed_clear = 1 WHERE boss_id = ? AND user_id = ? AND claimed_clear = 0",
+            (boss_id, user_id),
+        )
+        if upd.rowcount != 1:
+            raise ValueError("Quà hạ Boss đã được nhận trước đó.")
+
+        gems = CLEAR_REWARD_GEMS + (TOP1_BONUS_GEMS if is_mvp else 0)
+        orbs = CLEAR_REWARD_ORBS + (TOP1_BONUS_ORBS if is_mvp else 0)
+        food = CLEAR_REWARD_FOOD
+        boss_sid = str(boss["species_id"])
+
+        ref = f"wb_clear:{boss_id}:{user_id}"
+        await mutate_currency_in_tx(db, user_id, "gems", gems, reason=ref, ref_id=f"{ref}:gem", ts=ts)
+        await mutate_currency_in_tx(db, user_id, "food", food, reason=ref, ref_id=f"{ref}:food", ts=ts)
+        await grant_orbs_in_tx(db, user_id, boss_sid, orbs)
+        await db.execute("COMMIT")
+
+        return {
+            "boss_id": boss_id,
+            "boss_name": str(boss["boss_name"]),
+            "species_id": boss_sid,
+            "species_name": catalog.dragons[boss_sid].name_vi,
+            "is_mvp": is_mvp,
+            "gems_reward": gems,
+            "orbs_reward": orbs,
+            "food_reward": food,
+        }
+    except Exception:
+        if db.in_transaction:
+            await db.execute("ROLLBACK")
+        raise

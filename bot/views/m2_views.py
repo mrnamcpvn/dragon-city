@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import io
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Awaitable, Callable
 
 import discord
 
@@ -107,6 +107,8 @@ class Battle3v3View(discord.ui.View):
         p2_id: int | None,
         week_id: str,
         state: BattleState,
+        on_finish: Callable[[BattleState], Awaitable[str]] | None = None,
+        title_override: str | None = None,
     ) -> None:
         super().__init__(timeout=240.0)
         self.bot = bot
@@ -114,6 +116,9 @@ class Battle3v3View(discord.ui.View):
         self.p2_id = p2_id
         self.week_id = week_id
         self.state = state
+        self.on_finish = on_finish
+        self.title_override = title_override
+        self._finish_settled = False
         self._rebuild_buttons()
 
     def _rebuild_buttons(self) -> None:
@@ -159,28 +164,35 @@ class Battle3v3View(discord.ui.View):
     async def _render_and_update(self, interaction: discord.Interaction) -> None:
         rule = RULES_BY_ID[self.state.rule_id]
         self._rebuild_buttons()
-        png = await self.bot.renderer.render_battle_3v3(self.state, rule.name_vi)
+        title = self.title_override or rule.name_vi
+        png = await self.bot.renderer.render_battle_3v3(self.state, title)
         note = self.state.logs[-1] if self.state.logs else ""
-        if self.state.winner_side is not None:
-            settled = await settle_arena_match(
-                self.bot.db,
-                match_id=self.state.match_id,
-                week_id=self.week_id,
-                rule_id=self.state.rule_id,
-                p1_id=self.owner_id,
-                p2_id=self.p2_id,
-                winner_side=self.state.winner_side,
-                state_summary={"turns": self.state.turn, "winner_side": self.state.winner_side},
-            )
-            if not settled.get("already_settled"):
-                race_note = ""
-                if self.state.winner_side == 1:
-                    r_res = await record_race_action(self.bot.db, self.owner_id, "win_arena", amount=1)
-                    race_note = format_race_credit_note(r_res)
-                note += (
-                    f"\n🎖️ ELO: **{settled['p1_elo_before']} → {settled['p1_elo_after']}** | "
-                    f"Thưởng: **+{settled['gold_reward']:,} 🪙**, **+{settled['food_reward']:,} 🍖**{race_note}"
+        if self.state.winner_side is not None and not self._finish_settled:
+            self._finish_settled = True
+            if self.on_finish is not None:
+                extra = await self.on_finish(self.state)
+                if extra:
+                    note = f"{note}\n{extra}" if note else extra
+            else:
+                settled = await settle_arena_match(
+                    self.bot.db,
+                    match_id=self.state.match_id,
+                    week_id=self.week_id,
+                    rule_id=self.state.rule_id,
+                    p1_id=self.owner_id,
+                    p2_id=self.p2_id,
+                    winner_side=self.state.winner_side,
+                    state_summary={"turns": self.state.turn, "winner_side": self.state.winner_side},
                 )
+                if not settled.get("already_settled"):
+                    race_note = ""
+                    if self.state.winner_side == 1:
+                        r_res = await record_race_action(self.bot.db, self.owner_id, "win_arena", amount=1)
+                        race_note = format_race_credit_note(r_res)
+                    note += (
+                        f"\n🎖️ ELO: **{settled['p1_elo_before']} → {settled['p1_elo_after']}** | "
+                        f"Thưởng: **+{settled['gold_reward']:,} 🪙**, **+{settled['food_reward']:,} 🍖**{race_note}"
+                    )
         await interaction.edit_original_response(content=note, attachments=[_png(png, "battle.png")], view=self)
 
     async def handle_turn(self, interaction: discord.Interaction, action: dict[str, Any]) -> None:

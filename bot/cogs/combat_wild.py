@@ -25,6 +25,7 @@ from bot.engine.battle_engine import (
     settle_arena_match,
 )
 from bot.engine.dragon_engine import list_player_dragons, resolve_player_dragon
+from bot.engine.dungeon_engine import WING_ORDER, get_dungeon_overview
 from bot.engine.economy import ensure_player
 from bot.engine.race_engine import format_race_credit_note, record_race_action
 from bot.engine.team_engine import (
@@ -34,7 +35,15 @@ from bot.engine.team_engine import (
     set_team_slot,
 )
 from bot.engine.wild_spawn import record_wild_spawn_activity, spawn_wild_dragon
+from bot.engine.world_boss_engine import get_world_boss_snapshot
 from bot.views.m2_views import ArenaRefillView, Battle3v3View, WildSpawnView
+from bot.views.pve_views import (
+    DungeonHubView,
+    WorldBossView,
+    build_dungeon_embed,
+    build_world_boss_embed,
+    get_boss_sprite_path,
+)
 from bot.views.team_training_views import TeamBuilderView, TeamQuickFixView, build_team_embed
 
 if TYPE_CHECKING:
@@ -340,6 +349,41 @@ class CombatWildCog(commands.Cog):
             file=discord.File(io.BytesIO(png), filename="battle.png"),
             view=view,
         )
+
+    @app_commands.command(
+        name="phoban",
+        description="Phó Bản Vượt Ải Tuần (3 Tháp × 6 Ải): săn Mảnh Rồng, Trái Cây, Vàng & Đá Bảo Toàn!",
+    )
+    async def cmd_dungeon(self, interaction: discord.Interaction) -> None:
+        await interaction.response.defer()
+        await ensure_player(self.bot.db, interaction.user.id, interaction.user.display_name)
+        overview = await get_dungeon_overview(self.bot.db, interaction.user.id)
+        selected = next((w["dungeon_id"] for w in overview["wings"] if not w["completed"]), WING_ORDER[0])
+        emb = build_dungeon_embed(self.bot.catalog, interaction.user.display_name, overview, selected)
+        view = DungeonHubView(self.bot, interaction.user.id, interaction.user.display_name, overview, selected)
+        await interaction.followup.send(embed=emb, view=view)
+
+    @app_commands.command(
+        name="boss",
+        description="Boss Thế Giới Co-op 13 Người: cả server hợp lực đánh Boss mỗi ngày nhận Gems & Mảnh Boss!",
+    )
+    async def cmd_world_boss(self, interaction: discord.Interaction) -> None:
+        await interaction.response.defer()
+        await ensure_player(self.bot.db, interaction.user.id, interaction.user.display_name)
+        snap = await get_world_boss_snapshot(self.bot.db, self.bot.catalog, interaction.user.id)
+        sprite = get_boss_sprite_path(self.bot.renderer.assets_dir, self.bot.catalog, snap["boss"]["species_id"])
+        emb = build_world_boss_embed(
+            self.bot.catalog, interaction.user.display_name, snap, has_thumbnail=(sprite is not None)
+        )
+        view = WorldBossView(self.bot, snap)
+        if sprite is not None:
+            await interaction.followup.send(
+                embed=emb,
+                file=discord.File(str(sprite), filename="boss_sprite.webp"),
+                view=view,
+            )
+        else:
+            await interaction.followup.send(embed=emb, view=view)
 
 
 async def setup(bot: "DragonRealmBot") -> None:

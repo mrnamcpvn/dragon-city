@@ -257,6 +257,39 @@ CREATE TABLE IF NOT EXISTS farm_raids (
 );
 CREATE INDEX IF NOT EXISTS idx_farm_raids_attacker ON farm_raids(day_key, attacker_id);
 CREATE INDEX IF NOT EXISTS idx_farm_raids_target ON farm_raids(day_key, target_id, outcome);
+
+CREATE TABLE IF NOT EXISTS dungeon_progress (
+    user_id       INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
+    week_id       TEXT    NOT NULL,
+    dungeon_id    TEXT    NOT NULL,
+    cleared_stage INTEGER NOT NULL DEFAULT 0 CHECK (cleared_stage BETWEEN 0 AND 10),
+    updated_at    INTEGER NOT NULL,
+    PRIMARY KEY (user_id, week_id, dungeon_id)
+);
+
+CREATE TABLE IF NOT EXISTS world_bosses (
+    boss_id      INTEGER PRIMARY KEY AUTOINCREMENT,
+    day_key      TEXT    NOT NULL UNIQUE,
+    species_id   TEXT    NOT NULL,
+    boss_name    TEXT    NOT NULL,
+    max_hp       INTEGER NOT NULL,
+    current_hp   INTEGER NOT NULL CHECK (current_hp >= 0),
+    boss_level   INTEGER NOT NULL DEFAULT 30,
+    status       TEXT    NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'DEFEATED')),
+    killer_id    INTEGER REFERENCES players(user_id),
+    spawned_at   INTEGER NOT NULL,
+    defeated_at  INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS world_boss_attacks (
+    boss_id       INTEGER NOT NULL REFERENCES world_bosses(boss_id) ON DELETE CASCADE,
+    user_id       INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
+    total_damage  INTEGER NOT NULL DEFAULT 0,
+    attacks_used  INTEGER NOT NULL DEFAULT 0,
+    last_hit_at   INTEGER NOT NULL DEFAULT 0,
+    claimed_clear INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (boss_id, user_id)
+);
 """
 
 
