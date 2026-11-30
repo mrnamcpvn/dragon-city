@@ -11,6 +11,7 @@ import aiosqlite
 from bot.engine.catalog import DragonSpecies, ElementCode, GameCatalog, RARITY_META
 from bot.engine.economy import mutate_currency_in_tx
 from bot.engine.island_engine import habitat_max_dragons
+from bot.engine.skill_engine import is_dragon_training
 
 RARITY_FREE_WEIGHTS: dict[str, float] = {
     "C": 45.0,
@@ -163,6 +164,10 @@ async def start_breeding(
         for r in (r1, r2):
             if r["status"] != "IDLE":
                 raise ValueError(f"Rồng {catalog.dragons[r['species_id']].name_vi} đang bận ({r['status']}).")
+            if await is_dragon_training(db, str(r["dragon_uid"])):
+                raise ValueError(
+                    f"Rồng {catalog.dragons[r['species_id']].name_vi} đang rèn luyện kỹ năng trong Trung Tâm Rèn Luyện!"
+                )
             if int(r["level"]) < min_lv:
                 raise ValueError(f"Cả 2 rồng bố mẹ phải đạt tối thiểu Lv.{min_lv} để lai tạo.")
 

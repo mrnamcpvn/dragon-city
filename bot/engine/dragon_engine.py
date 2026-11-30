@@ -14,6 +14,7 @@ from bot.engine.catalog import (
     get_evolution_stage,
 )
 from bot.engine.economy import mutate_currency_in_tx
+from bot.engine.skill_engine import get_dragons_skills_map
 
 # Starter / Pure-element dragons purchasable with Gold (matching Phase 1 catalog)
 GOLD_SHOP_DRAGONS: dict[str, dict[str, Any]] = {
@@ -193,15 +194,22 @@ async def list_player_dragons(
         (user_id,),
     )
     rows = await cur.fetchall()
+    skills_map = await get_dragons_skills_map(
+        db,
+        catalog,
+        [{"dragon_uid": r["dragon_uid"], "species_id": r["species_id"]} for r in rows],
+    )
     out = []
     for r in rows:
         sp = catalog.dragons[r["species_id"]]
         lv = int(r["level"])
         st = int(r["stars"])
+        duid = str(r["dragon_uid"])
+        eff_skills, eff_levels = skills_map.get(duid, (list(sp.skills), [1, 1, 1, 1]))
         out.append(
             {
                 "stable_id": int(r["stable_id"]),
-                "dragon_uid": r["dragon_uid"],
+                "dragon_uid": duid,
                 "species_id": r["species_id"],
                 "name_vi": sp.name_vi,
                 "nickname": r["nickname"],
@@ -214,6 +222,8 @@ async def list_player_dragons(
                 "habitat_id": r["habitat_id"],
                 "status": r["status"],
                 "stats": calc_stats(sp, lv, st),
+                "skills": eff_skills,
+                "skill_levels": eff_levels,
                 "next_level_food": food_cost_for_next_level(lv),
             }
         )

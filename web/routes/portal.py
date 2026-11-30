@@ -125,6 +125,29 @@ async def api_live_state(request: Request) -> dict[str, Any]:
             """
         )
         players = [dict(r) for r in await p_cur.fetchall()]
+        team_cur = await db.execute(
+            """
+            SELECT t.user_id, t.slot_index, d.species_id, d.nickname, d.level
+            FROM player_arena_teams t
+            JOIN player_dragons d ON d.dragon_uid = t.dragon_uid
+            ORDER BY t.user_id ASC, t.slot_index ASC
+            """
+        )
+        teams_by_user: dict[int, list[dict[str, Any]]] = {}
+        for tr in await team_cur.fetchall():
+            sp_t = catalog.dragons.get(str(tr["species_id"]))
+            if sp_t is None:
+                continue
+            teams_by_user.setdefault(int(tr["user_id"]), []).append(
+                {
+                    "slot": int(tr["slot_index"]),
+                    "species_id": sp_t.id,
+                    "name_vi": tr["nickname"] or sp_t.name_vi,
+                    "level": int(tr["level"]),
+                }
+            )
+        for pl in players:
+            pl["custom_team"] = teams_by_user.get(int(pl["user_id"]), [])
         trades = await list_open_trades(db)
         for t in trades:
             t["give_name"] = catalog.dragons[t["give_species_id"]].name_vi

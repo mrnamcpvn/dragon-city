@@ -16,6 +16,7 @@ from bot.engine.catalog import (
     calc_stats,
     get_evolution_stage,
 )
+from bot.engine.skill_engine import calc_effective_skill_power
 from bot.renderer.pool import RenderPool
 
 STAGE_LABEL_VI = {
@@ -92,20 +93,30 @@ class CardRenderer:
         is_shiny: bool = False,
         nickname: str | None = None,
         use_cache: bool = True,
+        custom_skills: list[str] | None = None,
+        skill_levels: list[int] | None = None,
     ) -> bytes:
         species = self.catalog.dragons[species_id]
+        eff_skills = list(custom_skills) if custom_skills and len(custom_skills) == 4 else list(species.skills)
+        eff_levels = (
+            [max(1, int(x)) for x in skill_levels]
+            if skill_levels and len(skill_levels) == 4
+            else [1, 1, 1, 1]
+        )
         stage = get_evolution_stage(level)
         sprite_path = self.assets_dir / "dragons" / f"{species.id}_{species.slug}" / f"{stage}.webp"
         sprite_mtime = int(sprite_path.stat().st_mtime) if sprite_path.exists() else 0
 
         cache_payload = {
-            "v": 1,
+            "v": 2,
             "kind": "dragon_card",
             "species_id": species_id,
             "level": level,
             "stars": stars,
             "is_shiny": bool(is_shiny),
             "nickname": nickname or "",
+            "skills": eff_skills,
+            "skill_levels": eff_levels,
             "sprite_mtime": sprite_mtime,
         }
         cache_key = hashlib.md5(json.dumps(cache_payload, sort_keys=True).encode()).hexdigest()
@@ -125,14 +136,17 @@ class CardRenderer:
 
         skills_ctx = []
         unlock_levels = (1, 1, 10, 25)
-        for idx, sk_id in enumerate(species.skills):
+        for idx, sk_id in enumerate(eff_skills):
             sk = self.catalog.skills[sk_id]
             el = self.catalog.elements[sk.element]
+            sk_lv = eff_levels[idx]
             skills_ctx.append(
                 {
                     "id": sk.id,
                     "name_vi": sk.name_vi,
-                    "power": sk.power,
+                    "power": calc_effective_skill_power(sk.power, sk_lv),
+                    "base_power": sk.power,
+                    "skill_level": sk_lv,
                     "cooldown": sk.cooldown,
                     "description_vi": sk.description_vi,
                     "element_emoji": el.emoji,
@@ -140,6 +154,7 @@ class CardRenderer:
                     "unlocked": level >= unlock_levels[idx],
                     "unlock_lv": unlock_levels[idx],
                     "is_signature": sk.id.startswith("SIG_"),
+                    "is_custom": sk.id != species.skills[idx],
                 }
             )
 

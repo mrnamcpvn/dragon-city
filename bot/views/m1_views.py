@@ -493,7 +493,13 @@ class DragonSwitchSelect(discord.ui.Select):
         view.dragon_uid = d["dragon_uid"]
         view.rebuild_selector(dragons)
         png = await view.bot.renderer.render_dragon_card(
-            d["species_id"], level=d["level"], stars=d["stars"], is_shiny=d["is_shiny"], nickname=d["nickname"]
+            d["species_id"],
+            level=d["level"],
+            stars=d["stars"],
+            is_shiny=d["is_shiny"],
+            nickname=d["nickname"],
+            custom_skills=d["skills"],
+            skill_levels=d["skill_levels"],
         )
         loc_tag = "📦 Trong Kho" if d["habitat_id"] is None else "🏝️ Trên Đảo"
         roster_line = " • ".join(
@@ -541,9 +547,16 @@ class DragonDetailView(OwnerGuardView):
             r_res = await record_race_action(self.bot.db, self.owner_id, "feed_dragon", amount=max(1, levels))
             race_note = format_race_credit_note(r_res)
             dragons = await list_player_dragons(self.bot.db, self.bot.catalog, self.owner_id)
+            cur_d = next((x for x in dragons if x["dragon_uid"] == self.dragon_uid), None)
             self.rebuild_selector(dragons)
             card_png = await self.bot.renderer.render_dragon_card(
-                res["species_id"], level=res["new_level"], stars=res["stars"], is_shiny=res["is_shiny"]
+                res["species_id"],
+                level=res["new_level"],
+                stars=res["stars"],
+                is_shiny=res["is_shiny"],
+                nickname=cur_d["nickname"] if cur_d else None,
+                custom_skills=cur_d["skills"] if cur_d else None,
+                skill_levels=cur_d["skill_levels"] if cur_d else None,
             )
             msg = (
                 f"🍖 **`#{res['species_id']}` {res['name_vi']}** đã lên **Lv.{res['new_level']}** "
@@ -600,6 +613,44 @@ class DragonDetailView(OwnerGuardView):
         await interaction.response.send_message(
             f"**{d['name_vi']}** ({loc}) — chọn chuồng đích hoặc cất vào Kho:",
             view=v,
+            ephemeral=True,
+        )
+
+    @discord.ui.button(label="Đổi / Rèn Skill", emoji="🏋️", style=discord.ButtonStyle.secondary, row=1)
+    async def btn_open_training(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        from bot.engine.skill_engine import get_active_training, get_dragon_effective_skills
+        from bot.views.team_training_views import SkillTrainingView, build_training_embed
+
+        await interaction.response.defer(ephemeral=True)
+        dragons = await list_player_dragons(self.bot.db, self.bot.catalog, self.owner_id)
+        d = next((x for x in dragons if x["dragon_uid"] == self.dragon_uid), None)
+        if d is None:
+            await interaction.followup.send("⚠️ Không tìm thấy con rồng này.", ephemeral=True)
+            return
+        skills_detail = await get_dragon_effective_skills(
+            self.bot.db, self.bot.catalog, d["dragon_uid"], d["species_id"], d["level"]
+        )
+        active = await get_active_training(self.bot.db, self.bot.catalog, self.owner_id)
+        pcur = await self.bot.db.execute("SELECT gold, gems FROM players WHERE user_id = ?", (self.owner_id,))
+        prow = await pcur.fetchone()
+        emb = build_training_embed(
+            self.bot.catalog, self.username, d, skills_detail, active, int(prow["gold"]), int(prow["gems"])
+        )
+        card = await self.bot.renderer.render_dragon_card(
+            d["species_id"],
+            level=d["level"],
+            stars=d["stars"],
+            is_shiny=d["is_shiny"],
+            nickname=d["nickname"],
+            custom_skills=d["skills"],
+            skill_levels=d["skill_levels"],
+        )
+        emb.set_image(url="attachment://dragon_training.png")
+        view = SkillTrainingView(self.bot, self.owner_id, self.username, d["dragon_uid"], dragons)
+        await interaction.followup.send(
+            embed=emb,
+            file=_png_file(card, "dragon_training.png"),
+            view=view,
             ephemeral=True,
         )
 

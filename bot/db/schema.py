@@ -187,6 +187,41 @@ CREATE TABLE IF NOT EXISTS currency_ledger (
     UNIQUE(user_id, currency, ref_id)
 );
 CREATE INDEX IF NOT EXISTS idx_ledger_user ON currency_ledger(user_id, created_at);
+
+CREATE TABLE IF NOT EXISTS player_arena_teams (
+    user_id    INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
+    slot_index INTEGER NOT NULL CHECK (slot_index BETWEEN 1 AND 3),
+    dragon_uid TEXT    NOT NULL REFERENCES player_dragons(dragon_uid) ON DELETE CASCADE,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, slot_index),
+    UNIQUE (user_id, dragon_uid)
+);
+CREATE INDEX IF NOT EXISTS idx_arena_teams_user ON player_arena_teams(user_id, slot_index);
+
+CREATE TABLE IF NOT EXISTS dragon_custom_skills (
+    dragon_uid  TEXT    NOT NULL REFERENCES player_dragons(dragon_uid) ON DELETE CASCADE,
+    slot_index  INTEGER NOT NULL CHECK (slot_index BETWEEN 0 AND 3),
+    skill_id    TEXT    NOT NULL,
+    skill_level INTEGER NOT NULL DEFAULT 1 CHECK (skill_level BETWEEN 1 AND 5),
+    updated_at  INTEGER NOT NULL,
+    PRIMARY KEY (dragon_uid, slot_index)
+);
+CREATE INDEX IF NOT EXISTS idx_dragon_custom_skills_uid ON dragon_custom_skills(dragon_uid);
+
+CREATE TABLE IF NOT EXISTS skill_training_slots (
+    training_id     INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id         INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
+    dragon_uid      TEXT    NOT NULL REFERENCES player_dragons(dragon_uid) ON DELETE CASCADE,
+    slot_index      INTEGER NOT NULL CHECK (slot_index BETWEEN 0 AND 3),
+    action_type     TEXT    NOT NULL DEFAULT 'UPGRADE' CHECK (action_type IN ('UPGRADE', 'LEARN')),
+    target_skill_id TEXT    NOT NULL,
+    target_level    INTEGER NOT NULL CHECK (target_level BETWEEN 1 AND 5),
+    started_at      INTEGER NOT NULL,
+    finish_at       INTEGER NOT NULL,
+    claimed         INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_skill_training_active ON skill_training_slots(user_id, claimed);
+CREATE INDEX IF NOT EXISTS idx_skill_training_dragon ON skill_training_slots(dragon_uid, claimed);
 """
 
 

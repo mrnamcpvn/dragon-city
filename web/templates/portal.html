@@ -360,8 +360,13 @@ async function openDemoChest() {
 async function loadLive() {
   const data = await fetch('/api/portal/live').then(r => r.json());
   const eloHtml = data.players.length ? `
-    <table><thead><tr><th>#</th><th>Người Chơi</th><th>🏆 ELO</th><th>🐉 Rồng</th></tr></thead><tbody>
-      ${data.players.map((p, i) => `<tr><td>#${i+1}</td><td>${p.username || p.user_id}</td><td style="color:#fde047;font-weight:800;">${p.arena_elo}</td><td>${p.dragon_count}</td></tr>`).join('')}
+    <table><thead><tr><th>#</th><th>Người Chơi</th><th>🏆 ELO</th><th>🐉 Rồng</th><th>🛡️ Đội Hình 3v3</th></tr></thead><tbody>
+      ${data.players.map((p, i) => {
+        const teamTxt = (p.custom_team && p.custom_team.length)
+          ? p.custom_team.map(t => `S${t.slot}: ${t.name_vi} (Lv.${t.level})`).join(' → ')
+          : '<span style="color:#64748b;">Auto Top 3</span>';
+        return `<tr><td>#${i+1}</td><td>${p.username || p.user_id}</td><td style="color:#fde047;font-weight:800;">${p.arena_elo}</td><td>${p.dragon_count}</td><td style="font-size:12px;">${teamTxt}</td></tr>`;
+      }).join('')}
     </tbody></table>` : '<p style="color:#94a3b8;">Chưa có người chơi nào khởi tạo đảo.</p>';
   document.getElementById('elo-box').innerHTML = eloHtml;
 

@@ -110,8 +110,13 @@
     border-color: rgba(255,215,0,0.45);
   }
   .skill-box.locked { opacity: 0.45; }
-  .sk-head { display: flex; justify-content: space-between; align-items: center; font-size: 12.5px; font-weight: 800; }
-  .sk-meta { font-size: 10.5px; color: #cbd5e1; font-weight: 700; }
+  .sk-head { display: flex; justify-content: space-between; align-items: center; font-size: 12.5px; font-weight: 800; gap: 4px; }
+  .sk-meta { font-size: 10.5px; color: #cbd5e1; font-weight: 700; white-space: nowrap; }
+  .sk-lv {
+    display: inline-block; margin-left: 4px; padding: 1px 5px; border-radius: 6px;
+    font-size: 9.5px; font-weight: 900; background: rgba(250,204,21,0.22);
+    border: 1px solid rgba(250,204,21,0.65); color: #fde047;
+  }
   .sk-desc { font-size: 10.8px; color: #94a3b8; line-height: 1.28; }
 
   /* Passive Box */
@@ -195,7 +200,7 @@
       {% for sk in skills %}
       <div class="skill-box {% if sk.is_signature %}sig{% endif %} {% if not sk.unlocked %}locked{% endif %}" style="--el-col:{{ sk.element_color }}">
         <div class="sk-head">
-          <span>{{ sk.element_emoji }} {{ sk.name_vi }}</span>
+          <span>{{ sk.element_emoji }} {{ sk.name_vi }}{% if sk.skill_level > 1 %}<span class="sk-lv">Lv.{{ sk.skill_level }}</span>{% endif %}</span>
           <span class="sk-meta">{% if sk.unlocked %}P{{ sk.power }} • CD{{ sk.cooldown }}{% else %}🔒 Lv{{ sk.unlock_lv }}{% endif %}</span>
         </div>
         <div class="sk-desc">{{ sk.description_vi }}</div>

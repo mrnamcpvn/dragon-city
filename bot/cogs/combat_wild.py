@@ -22,11 +22,18 @@ from bot.engine.battle_engine import (
     run_auto_battle,
     settle_arena_match,
 )
-from bot.engine.dragon_engine import list_player_dragons
+from bot.engine.dragon_engine import list_player_dragons, resolve_player_dragon
 from bot.engine.economy import ensure_player
 from bot.engine.race_engine import format_race_credit_note, record_race_action
+from bot.engine.team_engine import (
+    get_player_team,
+    pick_auto_team_for_rule,
+    resolve_battle_team,
+    set_team_slot,
+)
 from bot.engine.wild_spawn import spawn_wild_dragon
 from bot.views.m2_views import ArenaRefillView, Battle3v3View, WildSpawnView
+from bot.views.team_training_views import TeamBuilderView, TeamQuickFixView, build_team_embed
 
 if TYPE_CHECKING:
     from bot.main import DragonRealmBot
@@ -41,33 +48,22 @@ class CombatWildCog(commands.Cog):
 
     def _build_valid_team(self, dragons: list[dict], rule) -> list[dict]:
         """Pick top up to 3 dragons complying with the current Weekly Arena Rule."""
-        eligible = []
+        return pick_auto_team_for_rule(self.bot.catalog, dragons, rule)
+
+    async def _dragon_autocomplete(
+        self, interaction: discord.Interaction, current: str
+    ) -> list[app_commands.Choice[str]]:
+        dragons = await list_player_dragons(self.bot.db, self.bot.catalog, interaction.user.id)
+        q = (current or "").strip().lower().lstrip("#")
+        choices: list[app_commands.Choice[str]] = []
         for d in dragons:
-            sp = self.bot.catalog.dragons[d["species_id"]]
-            if sp.rarity in rule.banned_rarities:
-                continue
-            if any(el in rule.banned_elements for el in sp.elements):
-                continue
-            eligible.append(d)
-        if not eligible:
-            return []
-        # Always pick the player's strongest eligible dragons for Arena regardless of stable ID roster order
-        eligible.sort(
-            key=lambda d: (d["level"], d["stars"], d["stats"]["atk"] + d["stats"]["hp"]),
-            reverse=True,
-        )
-        team: list[dict] = []
-        mythics = 0
-        for d in eligible:
-            sp = self.bot.catalog.dragons[d["species_id"]]
-            if sp.rarity == "M" and rule.max_mythics is not None and mythics >= rule.max_mythics:
-                continue
-            if sp.rarity == "M":
-                mythics += 1
-            team.append(d)
-            if len(team) == 3:
+            star_txt = f" {d['stars']}★" if d["stars"] else ""
+            label = f"#{d['species_id']} {d['name_vi']} (Lv.{d['level']}{star_txt} • {d['rarity']})"
+            if not q or q in label.lower() or q in d["species_id"]:
+                choices.append(app_commands.Choice(name=label[:100], value=d["dragon_uid"]))
+            if len(choices) >= 25:
                 break
-        return team
+        return choices
 
     def _generate_bot_opponent(self, avg_level: int, rule) -> list[dict]:
         pool = [
@@ -144,21 +140,82 @@ class CombatWildCog(commands.Cog):
             energy_line = f"⚡ Thể Lực Đấu Trường của bạn: **{en['energy']}/{en['max_energy']}** *(hồi +1 sau {mins}p {secs:02d}s)*"
         else:
             energy_line = f"⚡ Thể Lực Đấu Trường của bạn: **{en['energy']}/{en['max_energy']}** *(đầy)*"
+        team_info = await get_player_team(self.bot.db, self.bot.catalog, interaction.user.id)
+        if team_info["has_custom_team"]:
+            slot_str = " → ".join(
+                f"S{idx}: **{team_info['slots'][idx]['name_vi']}** (Lv.{team_info['slots'][idx]['level']})"
+                for idx in (1, 2, 3)
+                if team_info["slots"].get(idx) is not None
+            )
+            team_line = f"🛡️ Đội hình tự chọn (Công & Thủ): {slot_str}"
+        else:
+            team_line = "🛡️ Đội hình: *Chưa tự gán (tự lấy Top 3 mạnh nhất — dùng `/doihinh` để build team Slot 1→3)*"
         emb = discord.Embed(
             title=f"⚔️ Đấu Trường Tuần {week_id} — {rule.name_vi}",
             description=(
                 f"**Luật tuần này:** {rule.description_vi}\n"
                 f"{energy_line}\n"
+                f"{team_line}\n"
                 f"*(Tối đa {ARENA_MAX_ENERGY} lượt • Hồi 1 lượt/{ARENA_REGEN_SEC // 60}p • Chờ {ARENA_COOLDOWN_SEC}s/trận • Tái đấu cùng 1 người cách 30p)*\n\n"
                 f"**🏆 Bảng Xếp Hạng ELO Server:**\n{lb}"
             ),
             color=discord.Color.gold(),
         )
-        emb.set_footer(text=f"Dùng /dau để giao chiến 3v3 • Hết lượt có thể nạp đầy {ARENA_MAX_ENERGY} lượt bằng {ARENA_REFILL_GEMS} Gems!")
-        if en["energy"] < en["max_energy"]:
-            await interaction.followup.send(embed=emb, view=ArenaRefillView(self.bot, interaction.user.id))
-        else:
-            await interaction.followup.send(embed=emb)
+        emb.set_footer(text=f"Dùng /doihinh để xếp team 1→3 • /dau để chiến 3v3 • Hết lượt nạp {ARENA_MAX_ENERGY} lượt bằng {ARENA_REFILL_GEMS} Gems!")
+        await interaction.followup.send(
+            embed=emb,
+            view=ArenaRefillView(
+                self.bot,
+                interaction.user.id,
+                username=interaction.user.display_name,
+                show_refill=(en["energy"] < en["max_energy"]),
+            ),
+        )
+
+    @app_commands.command(
+        name="doihinh",
+        description="Tự xây đội hình Đấu Trường 3v3 (gán Slot 1 → Slot 3, dùng cho cả Công & Thủ PvP).",
+    )
+    @app_commands.describe(
+        slot_1="Gán nhanh rồng vào Slot 1 (Tiên Phong — tùy chọn)",
+        slot_2="Gán nhanh rồng vào Slot 2 (Trung Quân — tùy chọn)",
+        slot_3="Gán nhanh rồng vào Slot 3 (Hậu Vệ — tùy chọn)",
+    )
+    @app_commands.autocomplete(slot_1=_dragon_autocomplete, slot_2=_dragon_autocomplete, slot_3=_dragon_autocomplete)
+    async def cmd_team(
+        self,
+        interaction: discord.Interaction,
+        slot_1: str | None = None,
+        slot_2: str | None = None,
+        slot_3: str | None = None,
+    ) -> None:
+        await interaction.response.defer()
+        await ensure_player(self.bot.db, interaction.user.id, interaction.user.display_name)
+        dragons = await list_player_dragons(self.bot.db, self.bot.catalog, interaction.user.id)
+        if not dragons:
+            await interaction.followup.send("Bạn chưa sở hữu con rồng nào để xếp đội hình!")
+            return
+
+        notes: list[str] = []
+        for idx, query in ((1, slot_1), (2, slot_2), (3, slot_3)):
+            if not query:
+                continue
+            d = resolve_player_dragon(dragons, query)
+            if d is None:
+                await interaction.followup.send(
+                    f"⚠️ Không tìm thấy rồng khớp `{query}` cho Slot {idx}. Hãy chọn từ danh sách gợi ý!",
+                    ephemeral=True,
+                )
+                return
+            res = await set_team_slot(self.bot.db, self.bot.catalog, interaction.user.id, idx, d["dragon_uid"])
+            notes.append(f"Slot {idx} → **{res['dragon_name']}**")
+
+        week_id, rule = get_current_week_info()
+        team_info = await get_player_team(self.bot.db, self.bot.catalog, interaction.user.id)
+        emb = build_team_embed(self.bot.catalog, interaction.user.display_name, team_info, week_id, rule)
+        view = TeamBuilderView(self.bot, interaction.user.id, interaction.user.display_name, dragons, team_info, rule)
+        content = f"✅ Đã cập nhật đội hình: {' • '.join(notes)}" if notes else None
+        await interaction.followup.send(content=content, embed=emb, view=view)
 
     @app_commands.command(name="dau", description="Đấu Trường 3v3 theo Luật Tuần (tốn 1 Thể Lực Đấu Trường, tối đa 6/6, hồi 1 lượt/30p).")
     @app_commands.describe(doi_thu="Thách đấu đồng đội trong team (bỏ trống để đánh Bot Arena)", danh_nhanh="Bật True để Auto đánh xong ngay trong 1 giây")
@@ -171,19 +228,29 @@ class CombatWildCog(commands.Cog):
         await interaction.response.defer()
         await ensure_player(self.bot.db, interaction.user.id, interaction.user.display_name)
         week_id, rule = get_current_week_info()
-        p1_all = await list_player_dragons(self.bot.db, self.bot.catalog, interaction.user.id)
-        p1_team = self._build_valid_team(p1_all, rule)
-        ok, err = validate_team_for_rule(self.bot.catalog, rule, [d["species_id"] for d in p1_team])
-        if not ok:
-            await interaction.followup.send(f"⚠️ Đội hình của bạn chưa hợp lệ cho luật tuần này: {err}", ephemeral=True)
+        p1_res = await resolve_battle_team(self.bot.db, self.bot.catalog, interaction.user.id, rule, for_defense=False)
+        if not p1_res["ok"]:
+            if p1_res["source"] == "CUSTOM":
+                await interaction.followup.send(
+                    f"⚠️ **Đội hình tự chọn của bạn chưa hợp lệ cho Luật Tuần `{week_id}` ({rule.name_vi}):**\n"
+                    f"👉 {p1_res['error']}\n"
+                    "Bấm nút bên dưới để **Auto Xếp Hợp Luật 1 Click** hoặc mở `/doihinh` chỉnh lại nhé!",
+                    view=TeamQuickFixView(self.bot, interaction.user.id, interaction.user.display_name),
+                    ephemeral=True,
+                )
+            else:
+                await interaction.followup.send(f"⚠️ Đội hình của bạn chưa hợp lệ cho luật tuần này: {p1_res['error']}", ephemeral=True)
             return
+        p1_team = p1_res["team"]
 
         target_pvp_id = doi_thu.id if (doi_thu and not doi_thu.bot and doi_thu.id != interaction.user.id) else None
         energy_res = await consume_arena_energy(self.bot.db, interaction.user.id, target_user_id=target_pvp_id)
         if not energy_res["ok"]:
             if energy_res.get("reason") == "NO_ENERGY":
                 await interaction.followup.send(
-                    energy_res["message"], view=ArenaRefillView(self.bot, interaction.user.id), ephemeral=True
+                    energy_res["message"],
+                    view=ArenaRefillView(self.bot, interaction.user.id, username=interaction.user.display_name),
+                    ephemeral=True,
                 )
             else:
                 await interaction.followup.send(energy_res["message"], ephemeral=True)
@@ -193,8 +260,8 @@ class CombatWildCog(commands.Cog):
         p2_id: int | None = None
         if doi_thu and not doi_thu.bot and doi_thu.id != interaction.user.id:
             await ensure_player(self.bot.db, doi_thu.id, doi_thu.display_name)
-            p2_all = await list_player_dragons(self.bot.db, self.bot.catalog, doi_thu.id)
-            p2_team = self._build_valid_team(p2_all, rule)
+            p2_res = await resolve_battle_team(self.bot.db, self.bot.catalog, doi_thu.id, rule, for_defense=True)
+            p2_team = p2_res["team"] if p2_res["ok"] else []
             p2_name = doi_thu.display_name
             p2_id = doi_thu.id
             if not p2_team:

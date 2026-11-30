@@ -128,12 +128,15 @@ class Battle3v3View(discord.ui.View):
             cd = u.cooldowns.get(sk_id, 0)
             is_locked = sk_id not in unlocked
             disabled = is_locked or cd > 0
-            suffix = "🔒" if is_locked else (f"CD{cd}" if cd > 0 else f"P{sk.power}")
+            sk_lv = u.skill_level(sk_id)
+            eff_p = u.effective_skill_power(self.bot.catalog, sk_id)
+            lv_tag = f" Lv{sk_lv}" if sk_lv > 1 else ""
+            suffix = "🔒" if is_locked else (f"CD{cd}" if cd > 0 else f"P{eff_p}")
             self.add_item(
                 SkillButton(
                     self.bot,
                     skill_id=sk_id,
-                    label=f"{sk.name_vi} ({suffix})"[:80],
+                    label=f"{sk.name_vi}{lv_tag} ({suffix})"[:80],
                     emoji=el.emoji,
                     disabled=disabled,
                     row=0 if idx < 2 else 1,
@@ -201,10 +204,13 @@ class Battle3v3View(discord.ui.View):
 
 
 class ArenaRefillView(discord.ui.View):
-    def __init__(self, bot: "DragonRealmBot", owner_id: int) -> None:
+    def __init__(self, bot: "DragonRealmBot", owner_id: int, username: str = "", show_refill: bool = True) -> None:
         super().__init__(timeout=180.0)
         self.bot = bot
         self.owner_id = owner_id
+        self.username = username
+        if not show_refill:
+            self.remove_item(self.btn_refill)
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id != self.owner_id:
@@ -225,3 +231,19 @@ class ArenaRefillView(discord.ui.View):
             )
         except (ValueError, InsufficientFundsError) as exc:
             await interaction.followup.send(f"⚠️ {exc}", ephemeral=True)
+
+    @discord.ui.button(label="Chỉnh Đội Hình 3v3", emoji="🛡️", style=discord.ButtonStyle.primary)
+    async def btn_team_builder(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        from bot.engine.arena_rules import get_current_week_info
+        from bot.engine.dragon_engine import list_player_dragons
+        from bot.engine.team_engine import get_player_team
+        from bot.views.team_training_views import TeamBuilderView, build_team_embed
+
+        await interaction.response.defer(ephemeral=True)
+        week_id, rule = get_current_week_info()
+        uname = self.username or interaction.user.display_name
+        dragons = await list_player_dragons(self.bot.db, self.bot.catalog, self.owner_id)
+        team_info = await get_player_team(self.bot.db, self.bot.catalog, self.owner_id)
+        emb = build_team_embed(self.bot.catalog, uname, team_info, week_id, rule)
+        view = TeamBuilderView(self.bot, self.owner_id, uname, dragons, team_info, rule)
+        await interaction.followup.send(embed=emb, view=view, ephemeral=True)

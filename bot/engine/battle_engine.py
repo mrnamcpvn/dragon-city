@@ -12,6 +12,7 @@ import aiosqlite
 from bot.engine.arena_rules import ArenaRule, RULES_BY_ID, calc_elo_change
 from bot.engine.catalog import ElementCode, GameCatalog, calc_stats
 from bot.engine.economy import mutate_currency_in_tx
+from bot.engine.skill_engine import SKILL_LEVEL_POWER_BONUS, calc_effective_skill_power
 
 
 @dataclass
@@ -29,6 +30,7 @@ class CombatUnit:
     atk: int
     spd: int
     skills: list[str]
+    skill_levels: dict[str, int] = field(default_factory=dict)
     passive_id: str | None = None
     shield: int = 0
     titan_shield_active: bool = False
@@ -54,6 +56,12 @@ class CombatUnit:
 
     def available_skills(self) -> list[str]:
         return [sk for sk in self.unlocked_skills() if self.cooldowns.get(sk, 0) <= 0]
+
+    def skill_level(self, skill_id: str) -> int:
+        return max(1, int(self.skill_levels.get(skill_id, 1)))
+
+    def effective_skill_power(self, catalog: GameCatalog, skill_id: str) -> int:
+        return calc_effective_skill_power(catalog.skills[skill_id].power, self.skill_level(skill_id))
 
 
 @dataclass
@@ -102,6 +110,17 @@ def build_combat_unit(
         if pa.hook in ("titan_shield", "corrupted_hybrid") and pa.params.get("blocks_first_hit"):
             titan_on = True
 
+    custom_skills = list(dragon_record.get("skills") or sp.skills)
+    raw_levels = dragon_record.get("skill_levels")
+    sk_lv_map: dict[str, int] = {}
+    if isinstance(raw_levels, dict):
+        sk_lv_map = {str(k): max(1, int(v)) for k, v in raw_levels.items()}
+    elif isinstance(raw_levels, (list, tuple)):
+        for sk_id, sk_lv in zip(custom_skills, raw_levels):
+            sk_lv_map[str(sk_id)] = max(1, int(sk_lv))
+    for sk_id in custom_skills:
+        sk_lv_map.setdefault(str(sk_id), 1)
+
     return CombatUnit(
         uid=str(dragon_record.get("dragon_uid") or uuid.uuid4().hex),
         species_id=sp.id,
@@ -115,7 +134,8 @@ def build_combat_unit(
         hp=hp,
         atk=atk,
         spd=spd,
-        skills=list(sp.skills),
+        skills=custom_skills,
+        skill_levels=sk_lv_map,
         passive_id=sp.passive_id,
         titan_shield_active=titan_on,
     )
@@ -292,7 +312,7 @@ def choose_ai_action(catalog: GameCatalog, state: BattleState, side: int) -> dic
     for sk_id in avail:
         sk = catalog.skills[sk_id]
         mult = catalog.get_element_multiplier(sk.element, defender.primary_element)
-        score = sk.power * mult
+        score = attacker.effective_skill_power(catalog, sk_id) * mult
         if attacker.hp / max(1, attacker.max_hp) < 0.45:
             if any(e.get("type") in ("heal_self", "heal_team", "lifesteal") for e in sk.effects):
                 score += 45.0
@@ -391,11 +411,12 @@ def _execute_single_attack(
         if dpa.hook == "crit_dampen":
             elem_mult *= 1.0 - float(dpa.params.get("crit_reduction", 0.20))
 
-    power_eff = float(sk.power)
+    sk_lv = attacker.skill_level(skill_id)
+    power_eff = float(attacker.effective_skill_power(catalog, skill_id))
     for eff in sk.effects:
         if eff.get("type") == "multi_hit":
             hits = rng.randint(int(eff["min_hits"]), int(eff["max_hits"]))
-            power_eff = 42.0 * hits
+            power_eff = 42.0 * hits * (1.0 + SKILL_LEVEL_POWER_BONUS * (sk_lv - 1))
 
     dmg = eff_atk * (power_eff / 100.0) * elem_mult * rule.global_damage_mult * rng.uniform(0.95, 1.05)
 

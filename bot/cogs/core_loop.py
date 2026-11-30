@@ -17,6 +17,7 @@ from bot.engine.dragon_engine import (
 from bot.engine.economy import InsufficientFundsError, ensure_player
 from bot.engine.island_engine import get_farms_status, get_island_snapshot
 from bot.engine.race_engine import format_race_credit_note, record_race_action
+from bot.engine.skill_engine import get_active_training, get_dragon_effective_skills
 from bot.views.m1_views import (
     BreedingView,
     DragonDetailView,
@@ -24,6 +25,7 @@ from bot.views.m1_views import (
     IslandView,
     build_farm_embed,
 )
+from bot.views.team_training_views import SkillTrainingView, build_training_embed
 
 if TYPE_CHECKING:
     from bot.main import DragonRealmBot
@@ -104,7 +106,13 @@ class CoreLoopCog(commands.Cog):
             )
             return
         png = await self.bot.renderer.render_dragon_card(
-            d["species_id"], level=d["level"], stars=d["stars"], is_shiny=d["is_shiny"], nickname=d["nickname"]
+            d["species_id"],
+            level=d["level"],
+            stars=d["stars"],
+            is_shiny=d["is_shiny"],
+            nickname=d["nickname"],
+            custom_skills=d["skills"],
+            skill_levels=d["skill_levels"],
         )
         roster_line = " • ".join(
             f"`#{x['species_id']}` {'📦' if x['habitat_id'] is None else '🏝️'}{x['name_vi']} (Lv.{x['level']})"
@@ -188,6 +196,56 @@ class CoreLoopCog(commands.Cog):
             content=f"🥚 Hang Lai & Nhà Ấp của **{interaction.user.display_name}** • Pity: **{state['pity_breed']}/10**",
             file=discord.File(io.BytesIO(png), filename="breeding.png"),
             view=BreedingView(self.bot, interaction.user.id, interaction.user.display_name),
+        )
+
+    @app_commands.command(
+        name="renluyen",
+        description="Trung Tâm Rèn Luyện Kỹ Năng (Dragon City): đổi chiêu thức theo hệ & rèn tăng cấp Lv.1→Lv.5.",
+    )
+    @app_commands.describe(rong="Chọn rồng từ danh sách (hoặc bỏ trống để chọn trên bảng)")
+    @app_commands.autocomplete(rong=_dragon_autocomplete)
+    async def cmd_training(self, interaction: discord.Interaction, rong: str | None = None) -> None:
+        await interaction.response.defer()
+        p = await ensure_player(self.bot.db, interaction.user.id, interaction.user.display_name)
+        dragons = await list_player_dragons(self.bot.db, self.bot.catalog, interaction.user.id)
+        if not dragons:
+            await interaction.followup.send("Bạn chưa sở hữu con rồng nào để rèn luyện!")
+            return
+        d = resolve_player_dragon(dragons, rong)
+        if d is None:
+            await interaction.followup.send(
+                f"⚠️ Không tìm thấy rồng khớp `{rong}`. Hãy chọn trực tiếp từ danh sách gợi ý!",
+                ephemeral=True,
+            )
+            return
+        skills_detail = await get_dragon_effective_skills(
+            self.bot.db, self.bot.catalog, d["dragon_uid"], d["species_id"], d["level"]
+        )
+        active = await get_active_training(self.bot.db, self.bot.catalog, interaction.user.id)
+        emb = build_training_embed(
+            self.bot.catalog,
+            interaction.user.display_name,
+            d,
+            skills_detail,
+            active,
+            int(p["gold"]),
+            int(p["gems"]),
+        )
+        card = await self.bot.renderer.render_dragon_card(
+            d["species_id"],
+            level=d["level"],
+            stars=d["stars"],
+            is_shiny=d["is_shiny"],
+            nickname=d["nickname"],
+            custom_skills=d["skills"],
+            skill_levels=d["skill_levels"],
+        )
+        emb.set_image(url="attachment://dragon_training.png")
+        view = SkillTrainingView(self.bot, interaction.user.id, interaction.user.display_name, d["dragon_uid"], dragons)
+        await interaction.followup.send(
+            embed=emb,
+            file=discord.File(io.BytesIO(card), filename="dragon_training.png"),
+            view=view,
         )
 
 
