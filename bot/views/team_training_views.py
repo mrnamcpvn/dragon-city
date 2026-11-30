@@ -135,8 +135,18 @@ class _TeamSlotSelect(discord.ui.Select):
         rule: ArenaRule,
     ) -> None:
         self.slot_index = slot_index
+        ranked = sorted(
+            dragons,
+            key=lambda d: (
+                1 if d["dragon_uid"] == current_uid else 0,
+                calc_dragon_power(d["stats"]),
+                int(d["level"]),
+                int(d["stars"]),
+            ),
+            reverse=True,
+        )
         options: list[discord.SelectOption] = []
-        for d in dragons[:25]:
+        for d in ranked[:25]:
             sp = catalog.dragons[d["species_id"]]
             banned = (sp.rarity in rule.banned_rarities) or any(el in rule.banned_elements for el in sp.elements)
             cp = calc_dragon_power(d["stats"])

@@ -140,3 +140,26 @@ async def test_vip_donation_backfill_and_all_tier_perks(tmp_path: Path):
             assert res["attacks_left"] == 3 - hit_i
     finally:
         await db.close()
+
+
+@pytest.mark.asyncio
+async def test_serialized_tx_connection_handles_concurrent_transactions(tmp_path: Path):
+    """Regression test: 20 simultaneous BEGIN IMMEDIATE transactions on one shared DB never raise OperationalError."""
+    import asyncio
+
+    db = await open_db(tmp_path / "concurrent.db")
+    t0 = 1_796_200_000
+    try:
+        await ensure_player(db, 9601, "ConcurrentUser", now=t0)
+        start_gold = int((await (await db.execute("SELECT gold FROM players WHERE user_id = 9601")).fetchone())[0])
+
+        async def _tx(i: int) -> int:
+            return await apply_currency_delta(db, 9601, "gold", 100, reason=f"conc:{i}", now=t0 + i)
+
+        results = await asyncio.gather(*[_tx(i) for i in range(20)])
+        assert len(results) == 20
+        end_gold = int((await (await db.execute("SELECT gold FROM players WHERE user_id = 9601")).fetchone())[0])
+        assert end_gold == start_gold + 20 * 100
+    finally:
+        await db.close()
+

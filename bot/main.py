@@ -40,6 +40,7 @@ class DragonRealmBot(commands.Bot):
         await self.load_extension("bot.cogs.combat_wild")
         await self.load_extension("bot.cogs.social_events")
         await self.load_extension("bot.cogs.exploration")
+        self.tree.on_error = self._on_app_command_error
         if settings.discord_guild_id:
             guild = discord.Object(id=settings.discord_guild_id)
             self.tree.copy_global_to(guild=guild)
@@ -82,6 +83,27 @@ class DragonRealmBot(commands.Bot):
                     await self._sync_guild_commands(guild)
                 except Exception as exc:
                     log.error("[SLASH] Failed to sync guild %s (%s): %s", guild.name, guild.id, exc)
+
+    async def _on_app_command_error(
+        self,
+        interaction: discord.Interaction,
+        error: discord.app_commands.AppCommandError,
+    ) -> None:
+        orig = getattr(error, "original", error)
+        cmd_name = interaction.command.name if interaction.command else "unknown"
+        log.error("[CMD ERROR] /%s by %s: %r", cmd_name, getattr(interaction.user, "id", 0), orig, exc_info=orig)
+        msg = (
+            "⚠️ Discord API vừa bị chập chờn tạm thời — bạn thử gõ lại lệnh sau vài giây nhé!"
+            if isinstance(orig, discord.DiscordServerError)
+            else "⚠️ Lệnh vừa gặp trục trặc tạm thời — bạn thử lại sau 2 giây nhé!"
+        )
+        try:
+            if interaction.response.is_done():
+                await interaction.followup.send(msg, ephemeral=True)
+            else:
+                await interaction.response.send_message(msg, ephemeral=True)
+        except Exception:
+            pass
 
     async def on_guild_join(self, guild: discord.Guild) -> None:
         try:

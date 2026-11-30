@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
+from typing import Any
 import aiosqlite
 
 SCHEMA_SQL = """
@@ -331,10 +333,94 @@ CREATE TABLE IF NOT EXISTS player_vip_stats (
 """
 
 
-async def open_db(db_path: Path | str) -> aiosqlite.Connection:
+class SerializedTxConnection:
+    """
+    Asyncio-safe wrapper around a shared aiosqlite.Connection.
+    Serializes explicit BEGIN ... COMMIT/ROLLBACK transactions via an asyncio.Lock so concurrent
+    Discord interactions NEVER collide with `sqlite3.OperationalError: cannot start a transaction within a transaction`
+    or read uncommitted state from another coroutine.
+    """
+
+    def __init__(self, conn: aiosqlite.Connection) -> None:
+        self._conn = conn
+        self._tx_lock = asyncio.Lock()
+        self._tx_owner: asyncio.Task | None = None
+
+    @property
+    def in_transaction(self) -> bool:
+        return bool(self._conn.in_transaction) and (self._tx_owner is asyncio.current_task())
+
+    @property
+    def row_factory(self) -> Any:
+        return self._conn.row_factory
+
+    @row_factory.setter
+    def row_factory(self, val: Any) -> None:
+        self._conn.row_factory = val
+
+    async def execute(self, sql: str, parameters: Any = ()) -> aiosqlite.Cursor:
+        head = sql.lstrip().split(None, 1)[0].upper() if sql.strip() else ""
+        cur_task = asyncio.current_task()
+
+        if head == "BEGIN":
+            await self._tx_lock.acquire()
+            self._tx_owner = cur_task
+            try:
+                return await self._conn.execute(sql, parameters)
+            except Exception:
+                self._tx_owner = None
+                self._tx_lock.release()
+                raise
+
+        if head in ("COMMIT", "ROLLBACK"):
+            try:
+                return await self._conn.execute(sql, parameters)
+            finally:
+                if self._tx_owner is cur_task and self._tx_lock.locked():
+                    self._tx_owner = None
+                    self._tx_lock.release()
+
+        # Inside the owning task's active transaction -> run directly without re-acquiring lock
+        if self._tx_owner is cur_task:
+            return await self._conn.execute(sql, parameters)
+
+        # Standalone read/write outside a transaction -> wait briefly if another task holds an active tx
+        async with self._tx_lock:
+            return await self._conn.execute(sql, parameters)
+
+    async def executescript(self, sql_script: str) -> aiosqlite.Cursor:
+        async with self._tx_lock:
+            return await self._conn.executescript(sql_script)
+
+    async def commit(self) -> None:
+        cur_task = asyncio.current_task()
+        try:
+            await self._conn.commit()
+        finally:
+            if self._tx_owner is cur_task and self._tx_lock.locked():
+                self._tx_owner = None
+                self._tx_lock.release()
+
+    async def rollback(self) -> None:
+        cur_task = asyncio.current_task()
+        try:
+            await self._conn.rollback()
+        finally:
+            if self._tx_owner is cur_task and self._tx_lock.locked():
+                self._tx_owner = None
+                self._tx_lock.release()
+
+    async def close(self) -> None:
+        await self._conn.close()
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._conn, name)
+
+
+async def open_db(db_path: Path | str) -> SerializedTxConnection:
     path = Path(db_path)
     path.parent.mkdir(parents=True, exist_ok=True)
     conn = await aiosqlite.connect(str(path), isolation_level=None)
     conn.row_factory = aiosqlite.Row
     await conn.executescript(SCHEMA_SQL)
-    return conn
+    return SerializedTxConnection(conn)
