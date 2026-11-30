@@ -469,3 +469,37 @@ async def test_dragon_leaderboards_ranking(tmp_path: Path):
         assert bxh["top_collectors"][0]["unique_species"] == 4
     finally:
         await db.close()
+
+
+@pytest.mark.asyncio
+async def test_pity_caps_at_10_on_low_tier_breeding_and_displays_clamped(tmp_path: Path):
+    """Pity must never climb past 10/10 on C/R/VR recipes, and legacy >10 DB rows display clamped at 10."""
+    catalog = load_catalog(ROOT / "data", active_phase=1)
+    db = await open_db(tmp_path / "pity_cap.db")
+    t0 = 1_700_000_000
+    try:
+        await ensure_player(db, 2201, "PityCapUser", now=t0)
+        # Simulate legacy player who already reached 16/10 in DB before this fix
+        await db.execute("UPDATE players SET pity_breed = 16 WHERE user_id = 2201")
+        await db.execute(
+            """
+            INSERT INTO player_dragons (dragon_uid, user_id, species_id, level, stars, is_shiny, status, created_at)
+            VALUES ('p_dark', 2201, '008', 7, 0, 0, 'IDLE', ?),
+                   ('p_ice', 2201, '006', 4, 0, 0, 'IDLE', ?)
+            """,
+            (t0 + 1, t0 + 2),
+        )
+        await db.commit()
+
+        st_before = await get_breeding_and_hatchery_state(db, catalog, 2201, now=t0 + 5)
+        assert st_before["pity_breed"] == 10
+
+        # Breeding #008 + #006 (max VR) must keep pity capped at 10 (not 17)
+        res = await start_breeding(db, catalog, 2201, "p_dark", "p_ice", now=t0 + 10, rng=random.Random(1))
+        assert res["triggered_pity"] is False
+        assert res["pity_after"] == 10
+
+        st_after = await get_breeding_and_hatchery_state(db, catalog, 2201, now=t0 + 15)
+        assert st_after["pity_breed"] == 10
+    finally:
+        await db.close()

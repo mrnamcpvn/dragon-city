@@ -199,10 +199,15 @@ class CoreLoopCog(commands.Cog):
             png = await self.bot.renderer.render_breeding_hatchery(interaction.user.display_name, state)
             hrs = res["duration_sec"] // 3600
             mins = (res["duration_sec"] % 3600) // 60
+            pity_txt = (
+                "✨ **Pity: 10/10 SẴN SÀNG** *(lai cặp có Epic/Legendary sẽ chắc chắn nổ 100%!)*"
+                if res["pity_after"] >= 10
+                else f"Pity: **{res['pity_after']}/10**"
+            )
             hype = (
                 f"🔥🚨 **BÁO ĐỘNG HUYỀN THOẠI!** **{interaction.user.display_name}** vừa lai ra quả trứng bí ẩn thời gian **{hrs} giờ {mins:02d} phút**!! Cả server vào hóng nào!"
                 if res["is_legendary_hype"]
-                else f"❤️ Đã đưa 2 rồng vào Hang Lai! Thời gian bí ẩn: **{hrs}h {mins:02d}p** (Pity: {res['pity_after']}/10)."
+                else f"❤️ Đã đưa 2 rồng vào Hang Lai! Thời gian bí ẩn: **{hrs}h {mins:02d}p** • {pity_txt}."
             ) + race_note
             await interaction.followup.send(
                 content=hype,
@@ -218,8 +223,13 @@ class CoreLoopCog(commands.Cog):
         await ensure_player(self.bot.db, interaction.user.id, interaction.user.display_name)
         state = await get_breeding_and_hatchery_state(self.bot.db, self.bot.catalog, interaction.user.id)
         png = await self.bot.renderer.render_breeding_hatchery(interaction.user.display_name, state)
+        pity_txt = (
+            "✨ **Pity: 10/10 SẴN SÀNG** *(lai cặp có Epic/Legendary để chắc chắn nổ 100%!)*"
+            if state["pity_breed"] >= 10
+            else f"Pity: **{state['pity_breed']}/10**"
+        )
         await interaction.followup.send(
-            content=f"🥚 Hang Lai & Nhà Ấp của **{interaction.user.display_name}** • Pity: **{state['pity_breed']}/10**",
+            content=f"🥚 Hang Lai & Nhà Ấp của **{interaction.user.display_name}** • {pity_txt}",
             file=discord.File(io.BytesIO(png), filename="breeding.png"),
             view=BreedingView(self.bot, interaction.user.id, interaction.user.display_name),
         )

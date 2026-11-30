@@ -495,8 +495,13 @@ class BreedingView(OwnerGuardView):
     async def _refresh(self, interaction: discord.Interaction, note: str = "") -> None:
         state = await get_breeding_and_hatchery_state(self.bot.db, self.bot.catalog, self.owner_id)
         png = await self.bot.renderer.render_breeding_hatchery(self.username, state)
+        pity_txt = (
+            "✨ **Pity: 10/10 SẴN SÀNG** *(lai cặp có Epic/Legendary để chắc chắn nổ 100%!)*"
+            if state["pity_breed"] >= 10
+            else f"Pity: **{state['pity_breed']}/10**"
+        )
         await interaction.edit_original_response(
-            content=note or f"❤️ Hang Lai & Nhà Ấp • Pity: **{state['pity_breed']}/10**",
+            content=note or f"❤️ Hang Lai & Nhà Ấp • {pity_txt}",
             attachments=[_png_file(png, "breeding.png")],
             view=self,
         )

@@ -27,6 +27,10 @@
     background: rgba(30,41,59,0.85); border: 1px solid rgba(255,255,255,0.16);
   }
   .pill.pity { border-color: rgba(250,204,21,0.55); color: #fde047; }
+  .pill.pity.ready {
+    background: linear-gradient(90deg, rgba(250,204,21,0.32), rgba(245,158,11,0.32));
+    border-color: #facc15; color: #fef08a; box-shadow: 0 0 14px rgba(250,204,21,0.45);
+  }
 
   /* Breeding Chamber */
   .breed-section {
@@ -102,7 +106,9 @@
     <div class="hdr-pills">
       <span class="pill">Hang Lai: {{ active_breed_count }}/{{ max_breed_slots }}</span>
       <span class="pill">Nhà Ấp: {{ active_hatch_count }}/{{ max_hatch_slots }}</span>
-      <span class="pill pity">🛡️ Pity Bảo Hiểm: {{ pity_breed }}/10</span>
+      <span class="pill pity {% if pity_breed >= 10 %}ready{% endif %}">
+        {% if pity_breed >= 10 %}✨ Pity: 10/10 SẴN SÀNG{% else %}🛡️ Pity Bảo Hiểm: {{ pity_breed }}/10{% endif %}
+      </span>
     </div>
   </div>
 

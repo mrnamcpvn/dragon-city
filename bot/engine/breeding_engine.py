@@ -179,11 +179,12 @@ async def start_breeding(
             catalog, sp1, sp2, int(r1["level"]), int(r2["level"]), pity, use_breed_stone, rand
         )
 
-        # Update pity counter
+        # Update pity counter (capped cleanly at pity_threshold so UI never shows 16/10)
+        pity_threshold = int(catalog.breeding_config.get("pity_epic_plus_threshold", 10))
         if result_sp.rarity == "L" or triggered_pity:
             new_pity = 0
         else:
-            new_pity = pity + 1
+            new_pity = min(pity_threshold, pity + 1)
 
         if use_breed_stone:
             await db.execute(
@@ -506,10 +507,12 @@ async def get_breeding_and_hatchery_state(
             }
         )
 
+    pity_threshold = int(catalog.breeding_config.get("pity_epic_plus_threshold", 10))
     return {
         "max_breed_slots": int(prow["max_breed_slots"]),
         "max_hatch_slots": int(prow["max_hatch_slots"]),
-        "pity_breed": int(prow["pity_breed"]),
+        "pity_breed": min(pity_threshold, int(prow["pity_breed"])),
+        "pity_threshold": pity_threshold,
         "breeding_slots": breeding_list,
         "hatchery_slots": hatchery_list,
     }
