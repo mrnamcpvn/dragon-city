@@ -12,6 +12,7 @@ from bot.engine.economy import mutate_currency_in_tx
 from bot.engine.empower_engine import grant_orbs_in_tx
 from bot.engine.market_engine import is_dragon_listed, is_dragon_on_expedition
 from bot.engine.skill_engine import is_dragon_training
+from bot.engine.vip_engine import apply_vip_reward, apply_vip_time, get_player_vip_level, get_vip_spec
 
 MAX_ACTIVE_EXPEDITIONS = 2
 
@@ -213,9 +214,11 @@ async def get_expedition_hub(
             if r["habitat_id"] is None:
                 idle_storage += 1
 
+    vip_lv = await get_player_vip_level(db, user_id)
+    max_missions = MAX_ACTIVE_EXPEDITIONS + get_vip_spec(vip_lv).extra_expedition_slots
     return {
         "missions": missions_out,
-        "max_missions": MAX_ACTIVE_EXPEDITIONS,
+        "max_missions": max_missions,
         "ready_count": sum(1 for m in missions_out if m["ready"]),
         "idle_available": idle_total,
         "idle_storage": idle_storage,
@@ -241,17 +244,21 @@ async def start_expedition(
 
     zone = EXPEDITION_ZONES[zone_id]
     ts = int(now if now is not None else time.time())
-    finish_at = ts + int(duration_h) * 3600
 
     await db.execute("BEGIN IMMEDIATE")
     try:
+        vip_lv = await get_player_vip_level(db, user_id)
+        max_missions = MAX_ACTIVE_EXPEDITIONS + get_vip_spec(vip_lv).extra_expedition_slots
+        duration_sec = apply_vip_time(int(duration_h) * 3600, vip_lv)
+        finish_at = ts + duration_sec
+
         cnt_cur = await db.execute(
             "SELECT COUNT(*) FROM expedition_missions WHERE user_id = ? AND claimed = 0",
             (user_id,),
         )
-        if int((await cnt_cur.fetchone())[0]) >= MAX_ACTIVE_EXPEDITIONS:
+        if int((await cnt_cur.fetchone())[0]) >= max_missions:
             raise ValueError(
-                f"Bạn đã có tối đa **{MAX_ACTIVE_EXPEDITIONS}/{MAX_ACTIVE_EXPEDITIONS} chuyến Thám Hiểm** đang chạy! Hãy thu hoạch chuyến xong trước."
+                f"Bạn đã có tối đa **{max_missions}/{max_missions} chuyến Thám Hiểm** đang chạy! Hãy thu hoạch chuyến xong trước."
             )
 
         ph = ",".join("?" for _ in unique_uids)
@@ -354,8 +361,9 @@ async def claim_expedition(
             meta = DURATION_META.get(int(m["duration_h"]), DURATION_META[4])
             mult = float(meta["mult"]) * (1.0 + int(m["bonus_pct"]) / 100.0)
             variance = rand.uniform(0.92, 1.12)
-            gold_gain = int(round(zone.base_gold * mult * variance))
-            food_gain = int(round(zone.base_food * mult * variance))
+            vip_lv = await get_player_vip_level(db, user_id)
+            gold_gain = apply_vip_reward(int(round(zone.base_gold * mult * variance)), vip_lv)
+            food_gain = apply_vip_reward(int(round(zone.base_food * mult * variance)), vip_lv)
 
             ref = f"expedition:{mid}"
             await mutate_currency_in_tx(db, user_id, "gold", gold_gain, reason=ref, ref_id=f"{ref}:g", ts=ts)

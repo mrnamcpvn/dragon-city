@@ -9,6 +9,7 @@ from bot.engine.catalog import EMPOWER_ORB_COSTS, GameCatalog, MAX_STARS
 from bot.engine.economy import mutate_currency_in_tx
 from bot.engine.market_engine import is_dragon_listed, is_dragon_on_expedition
 from bot.engine.skill_engine import is_dragon_training
+from bot.engine.vip_engine import apply_vip_time, get_player_vip_level
 
 SUMMON_ORB_COSTS: dict[str, int] = {
     "C": 40,
@@ -210,7 +211,8 @@ async def summon_dragon_from_orbs(
             raise ValueError(f"Nhà Ấp Trứng đã đầy ({len(used)}/{max_hatch}). Hãy nở bớt trứng trước!")
 
         rem_orbs = await deduct_orbs_in_tx(db, user_id, sp.id, cost_orbs)
-        hatch_sec = max(300, sp.hatch_seconds // 2)
+        vip_lv = await get_player_vip_level(db, user_id)
+        hatch_sec = apply_vip_time(max(300, sp.hatch_seconds // 2), vip_lv)
         ins = await db.execute(
             """
             INSERT INTO hatchery_slots (user_id, slot_index, species_id, is_shiny, source, started_at, finish_at, claimed)

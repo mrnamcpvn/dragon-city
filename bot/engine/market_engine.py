@@ -8,6 +8,7 @@ import aiosqlite
 from bot.engine.catalog import GameCatalog
 from bot.engine.economy import mutate_currency_in_tx
 from bot.engine.skill_engine import is_dragon_training
+from bot.engine.vip_engine import get_player_vip_level, get_vip_spec
 
 MARKET_MAX_OPEN_PER_PLAYER = 5
 MARKET_GOLD_TAX_RATE = 0.05  # 5% Gold market fee (Gems have 0% tax so donated Gems transfer cleanly 1:1)
@@ -73,12 +74,14 @@ async def list_dragon_for_sale(
 
     await db.execute("BEGIN IMMEDIATE")
     try:
+        seller_vip = await get_player_vip_level(db, seller_id)
+        max_open = MARKET_MAX_OPEN_PER_PLAYER + get_vip_spec(seller_vip).extra_market_slots
         open_cur = await db.execute(
             "SELECT COUNT(*) FROM market_listings WHERE seller_id = ? AND status = 'OPEN'",
             (seller_id,),
         )
-        if int((await open_cur.fetchone())[0]) >= MARKET_MAX_OPEN_PER_PLAYER:
-            raise ValueError(f"Bạn chỉ được treo tối đa **{MARKET_MAX_OPEN_PER_PLAYER} tin bán** cùng lúc trên Chợ!")
+        if int((await open_cur.fetchone())[0]) >= max_open:
+            raise ValueError(f"Bạn chỉ được treo tối đa **{max_open} tin bán** cùng lúc trên Chợ!")
 
         cnt_cur = await db.execute("SELECT COUNT(*) FROM player_dragons WHERE user_id = ?", (seller_id,))
         if int((await cnt_cur.fetchone())[0]) <= 1:
@@ -150,12 +153,14 @@ async def list_food_for_sale(
 
     await db.execute("BEGIN IMMEDIATE")
     try:
+        seller_vip = await get_player_vip_level(db, seller_id)
+        max_open = MARKET_MAX_OPEN_PER_PLAYER + get_vip_spec(seller_vip).extra_market_slots
         open_cur = await db.execute(
             "SELECT COUNT(*) FROM market_listings WHERE seller_id = ? AND status = 'OPEN'",
             (seller_id,),
         )
-        if int((await open_cur.fetchone())[0]) >= MARKET_MAX_OPEN_PER_PLAYER:
-            raise ValueError(f"Bạn chỉ được treo tối đa **{MARKET_MAX_OPEN_PER_PLAYER} tin bán** cùng lúc trên Chợ!")
+        if int((await open_cur.fetchone())[0]) >= max_open:
+            raise ValueError(f"Bạn chỉ được treo tối đa **{max_open} tin bán** cùng lúc trên Chợ!")
 
         # Escrow seller's food so it cannot be double-spent while listed
         rem_food = await mutate_currency_in_tx(db, seller_id, "food", -amt, reason="market_escrow_food", ts=ts)
@@ -206,7 +211,9 @@ async def buy_market_listing(
         price = int(row["price_amount"])
         ver = int(row["version"])
         item_type = str(row["item_type"])
-        tax = int(price * MARKET_GOLD_TAX_RATE) if curr == "gold" else 0
+        seller_vip = await get_player_vip_level(db, seller_id)
+        tax_free = get_vip_spec(seller_vip).market_gold_tax_free
+        tax = 0 if (curr != "gold" or tax_free) else int(price * MARKET_GOLD_TAX_RATE)
         seller_net = max(1, price - tax)
 
         result_extra: dict[str, Any] = {}

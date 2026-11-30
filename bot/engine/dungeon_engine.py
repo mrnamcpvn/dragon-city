@@ -11,6 +11,7 @@ from bot.engine.battle_engine import BattleState, create_battle
 from bot.engine.catalog import GameCatalog
 from bot.engine.economy import mutate_currency_in_tx
 from bot.engine.empower_engine import grant_orbs_in_tx
+from bot.engine.vip_engine import apply_vip_reward, get_player_vip_level
 
 
 @dataclass(frozen=True)
@@ -191,11 +192,15 @@ async def claim_dungeon_stage_victory(
             (user_id, week_id, dungeon_id, stage_no, ts),
         )
 
+        vip_lv = await get_player_vip_level(db, user_id)
+        gold_out = apply_vip_reward(stage.gold_reward, vip_lv)
+        food_out = apply_vip_reward(stage.food_reward, vip_lv)
+
         ref_base = f"dungeon:{week_id}:{dungeon_id}:s{stage_no}"
-        if stage.gold_reward > 0:
-            await mutate_currency_in_tx(db, user_id, "gold", stage.gold_reward, reason=ref_base, ref_id=f"{ref_base}:g", ts=ts)
-        if stage.food_reward > 0:
-            await mutate_currency_in_tx(db, user_id, "food", stage.food_reward, reason=ref_base, ref_id=f"{ref_base}:f", ts=ts)
+        if gold_out > 0:
+            await mutate_currency_in_tx(db, user_id, "gold", gold_out, reason=ref_base, ref_id=f"{ref_base}:g", ts=ts)
+        if food_out > 0:
+            await mutate_currency_in_tx(db, user_id, "food", food_out, reason=ref_base, ref_id=f"{ref_base}:f", ts=ts)
         if stage.gems_reward > 0:
             await mutate_currency_in_tx(db, user_id, "gems", stage.gems_reward, reason=ref_base, ref_id=f"{ref_base}:gem", ts=ts)
         orb_name = ""
@@ -221,8 +226,8 @@ async def claim_dungeon_stage_victory(
             "dungeon_name": wing.name_vi,
             "stage_no": stage_no,
             "stage_title": stage.title_vi,
-            "gold_reward": stage.gold_reward,
-            "food_reward": stage.food_reward,
+            "gold_reward": gold_out,
+            "food_reward": food_out,
             "gems_reward": stage.gems_reward,
             "orb_species_id": stage.orb_species_id,
             "orb_name": orb_name,

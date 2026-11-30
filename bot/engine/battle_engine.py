@@ -13,6 +13,7 @@ from bot.engine.arena_rules import ArenaRule, RULES_BY_ID, calc_elo_change
 from bot.engine.catalog import ElementCode, GameCatalog, calc_stats
 from bot.engine.economy import mutate_currency_in_tx
 from bot.engine.skill_engine import SKILL_LEVEL_POWER_BONUS, calc_effective_skill_power
+from bot.engine.vip_engine import apply_vip_reward, get_player_vip_level, get_vip_spec
 
 
 @dataclass
@@ -676,15 +677,20 @@ ARENA_SAME_TARGET_COOLDOWN_SEC = 1800  # 30 phút mới được tái đấu cù
 ARENA_REFILL_GEMS = 15               # 15 Gems nạp đầy 6/6 lượt
 
 
-def _compute_regenerated_energy(energy: int, last_regen_at: int, ts: int) -> tuple[int, int, int]:
+def _compute_regenerated_energy(
+    energy: int,
+    last_regen_at: int,
+    ts: int,
+    max_energy: int = ARENA_MAX_ENERGY,
+) -> tuple[int, int, int]:
     """Return (new_energy, new_last_regen_at, next_regen_in_sec)."""
-    if energy >= ARENA_MAX_ENERGY:
-        return ARENA_MAX_ENERGY, ts, 0
+    if energy >= max_energy:
+        return max_energy, ts, 0
     elapsed = max(0, ts - last_regen_at)
     gained = elapsed // ARENA_REGEN_SEC
-    new_energy = min(ARENA_MAX_ENERGY, energy + gained)
-    if new_energy >= ARENA_MAX_ENERGY:
-        return ARENA_MAX_ENERGY, ts, 0
+    new_energy = min(max_energy, energy + gained)
+    if new_energy >= max_energy:
+        return max_energy, ts, 0
     new_last = last_regen_at + gained * ARENA_REGEN_SEC
     next_in = max(1, ARENA_REGEN_SEC - (ts - new_last))
     return new_energy, new_last, next_in
@@ -695,22 +701,24 @@ async def get_arena_energy(
     user_id: int,
     now: int | None = None,
 ) -> dict[str, Any]:
-    """Read current Arena Energy (with live auto-regen applied) without mutating DB."""
+    """Read current Arena Energy (with live auto-regen & VIP 5+ max-energy applied) without mutating DB."""
     ts = int(now if now is not None else time.time())
+    vip_lv = await get_player_vip_level(db, user_id)
+    max_en = ARENA_MAX_ENERGY + get_vip_spec(vip_lv).extra_arena_energy
     cur = await db.execute("SELECT energy, last_regen_at, last_battle_at FROM arena_energy WHERE user_id = ?", (user_id,))
     row = await cur.fetchone()
     if row is None:
         return {
-            "energy": ARENA_MAX_ENERGY,
-            "max_energy": ARENA_MAX_ENERGY,
+            "energy": max_en,
+            "max_energy": max_en,
             "next_regen_in_sec": 0,
             "cooldown_left_sec": 0,
         }
-    energy, _, next_in = _compute_regenerated_energy(int(row["energy"]), int(row["last_regen_at"]), ts)
+    energy, _, next_in = _compute_regenerated_energy(int(row["energy"]), int(row["last_regen_at"]), ts, max_energy=max_en)
     cd_left = max(0, ARENA_COOLDOWN_SEC - (ts - int(row["last_battle_at"])))
     return {
         "energy": energy,
-        "max_energy": ARENA_MAX_ENERGY,
+        "max_energy": max_en,
         "next_regen_in_sec": next_in,
         "cooldown_left_sec": cd_left,
     }
@@ -729,13 +737,15 @@ async def consume_arena_energy(
     ts = int(now if now is not None else time.time())
     await db.execute("BEGIN IMMEDIATE")
     try:
+        vip_lv = await get_player_vip_level(db, user_id)
+        max_en = ARENA_MAX_ENERGY + get_vip_spec(vip_lv).extra_arena_energy
         cur = await db.execute("SELECT energy, last_regen_at, last_battle_at FROM arena_energy WHERE user_id = ?", (user_id,))
         row = await cur.fetchone()
         if row is None:
-            energy, last_regen, last_battle = ARENA_MAX_ENERGY, ts, 0
+            energy, last_regen, last_battle = max_en, ts, 0
             await db.execute(
                 "INSERT INTO arena_energy (user_id, energy, last_regen_at, last_battle_at) VALUES (?, ?, ?, 0)",
-                (user_id, ARENA_MAX_ENERGY, ts),
+                (user_id, max_en, ts),
             )
         else:
             energy, last_regen, last_battle = int(row["energy"]), int(row["last_regen_at"]), int(row["last_battle_at"])
@@ -777,7 +787,7 @@ async def consume_arena_energy(
                 }
 
         # 3. Regenerate & deduct 1 Arena Energy
-        new_energy, new_last_regen, next_in = _compute_regenerated_energy(energy, last_regen, ts)
+        new_energy, new_last_regen, next_in = _compute_regenerated_energy(energy, last_regen, ts, max_energy=max_en)
         if new_energy < 1:
             mins, secs = divmod(next_in, 60)
             await db.execute(
@@ -789,26 +799,26 @@ async def consume_arena_energy(
                 "ok": False,
                 "reason": "NO_ENERGY",
                 "energy": 0,
-                "max_energy": ARENA_MAX_ENERGY,
+                "max_energy": max_en,
                 "next_regen_in_sec": next_in,
                 "message": (
-                    f"⚡ Bạn đã hết lượt Đấu Trường (**0/{ARENA_MAX_ENERGY}**)! "
-                    f"Tự hồi 1 lượt sau **{mins} phút {secs:02d} giây**, hoặc bấm nút bên dưới để nạp đầy **6/6 lượt ({ARENA_REFILL_GEMS} 💎)**."
+                    f"⚡ Bạn đã hết lượt Đấu Trường (**0/{max_en}**)! "
+                    f"Tự hồi 1 lượt sau **{mins} phút {secs:02d} giây**, hoặc bấm nút bên dưới để nạp đầy **{max_en}/{max_en} lượt ({ARENA_REFILL_GEMS} 💎)**."
                 ),
             }
 
         after_energy = new_energy - 1
-        save_regen_at = ts if new_energy >= ARENA_MAX_ENERGY else new_last_regen
+        save_regen_at = ts if new_energy >= max_en else new_last_regen
         await db.execute(
             "UPDATE arena_energy SET energy = ?, last_regen_at = ?, last_battle_at = ? WHERE user_id = ?",
             (after_energy, save_regen_at, ts, user_id),
         )
         await db.execute("COMMIT")
-        next_after = max(1, ARENA_REGEN_SEC - (ts - save_regen_at)) if after_energy < ARENA_MAX_ENERGY else 0
+        next_after = max(1, ARENA_REGEN_SEC - (ts - save_regen_at)) if after_energy < max_en else 0
         return {
             "ok": True,
             "energy_left": after_energy,
-            "max_energy": ARENA_MAX_ENERGY,
+            "max_energy": max_en,
             "next_regen_in_sec": next_after,
         }
     except Exception:
@@ -822,19 +832,21 @@ async def refill_arena_energy_with_gems(
     user_id: int,
     now: int | None = None,
 ) -> dict[str, Any]:
-    """Refill Arena Energy back to full 6/6 for 15 Gems."""
+    """Refill Arena Energy back to full (6/6 or 7/7 for VIP 5+) for 15 Gems."""
     ts = int(now if now is not None else time.time())
     await db.execute("BEGIN IMMEDIATE")
     try:
+        vip_lv = await get_player_vip_level(db, user_id)
+        max_en = ARENA_MAX_ENERGY + get_vip_spec(vip_lv).extra_arena_energy
         cur = await db.execute("SELECT energy, last_regen_at, last_battle_at FROM arena_energy WHERE user_id = ?", (user_id,))
         row = await cur.fetchone()
         if row is None:
-            cur_energy, last_battle = ARENA_MAX_ENERGY, 0
+            cur_energy, last_battle = max_en, 0
         else:
-            cur_energy, _, _ = _compute_regenerated_energy(int(row["energy"]), int(row["last_regen_at"]), ts)
+            cur_energy, _, _ = _compute_regenerated_energy(int(row["energy"]), int(row["last_regen_at"]), ts, max_energy=max_en)
             last_battle = int(row["last_battle_at"])
-        if cur_energy >= ARENA_MAX_ENERGY:
-            raise ValueError(f"Thể Lực Đấu Trường đã đầy ({ARENA_MAX_ENERGY}/{ARENA_MAX_ENERGY}), không cần nạp thêm!")
+        if cur_energy >= max_en:
+            raise ValueError(f"Thể Lực Đấu Trường đã đầy ({max_en}/{max_en}), không cần nạp thêm!")
 
         new_gems = await mutate_currency_in_tx(
             db, user_id, "gems", -ARENA_REFILL_GEMS, reason="arena_energy_refill", ts=ts
@@ -845,12 +857,12 @@ async def refill_arena_energy_with_gems(
             VALUES (?, ?, ?, ?)
             ON CONFLICT(user_id) DO UPDATE SET energy = excluded.energy, last_regen_at = excluded.last_regen_at
             """,
-            (user_id, ARENA_MAX_ENERGY, ts, last_battle),
+            (user_id, max_en, ts, last_battle),
         )
         await db.execute("COMMIT")
         return {
-            "energy": ARENA_MAX_ENERGY,
-            "max_energy": ARENA_MAX_ENERGY,
+            "energy": max_en,
+            "max_energy": max_en,
             "gems_spent": ARENA_REFILL_GEMS,
             "new_gems_balance": new_gems,
         }
@@ -891,12 +903,15 @@ async def settle_arena_match(
             if p2_row is not None:
                 p2_elo = int(p2_row["arena_elo"])
 
+        vip_lv = await get_player_vip_level(db, p1_id)
         if winner_side == 1:
             new_p1_elo, new_p2_elo = calc_elo_change(p1_elo, p2_elo)
-            gold_reward, food_reward = 600, 350
+            gold_reward = apply_vip_reward(600, vip_lv)
+            food_reward = apply_vip_reward(350, vip_lv)
         else:
             new_p2_elo, new_p1_elo = calc_elo_change(p2_elo, p1_elo)
-            gold_reward, food_reward = 150, 100
+            gold_reward = apply_vip_reward(150, vip_lv)
+            food_reward = apply_vip_reward(100, vip_lv)
 
         await db.execute("UPDATE players SET arena_elo = ?, updated_at = ? WHERE user_id = ?", (new_p1_elo, ts, p1_id))
         if p2_id is not None:

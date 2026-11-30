@@ -29,6 +29,7 @@ from bot.engine.race_engine import (
     settle_heroic_race,
     start_heroic_race,
 )
+from bot.engine.vip_engine import backfill_vip_from_ledger, record_vip_donation
 from bot.engine.world_boss_engine import _vn_day_key
 from web.counter_guide import build_counter_guide_context
 from web.routes.portal import router as portal_router
@@ -108,8 +109,12 @@ async def admin_dashboard(request: Request, msg: str = "", err: str = "", select
     try:
         p_cur = await db.execute(
             """
-            SELECT p.*, (SELECT COUNT(*) FROM player_dragons d WHERE d.user_id = p.user_id) AS dragon_count
-            FROM players p ORDER BY p.arena_elo DESC, p.gems DESC
+            SELECT p.*,
+                   COALESCE(v.donated_gems, 0) AS donated_gems,
+                   (SELECT COUNT(*) FROM player_dragons d WHERE d.user_id = p.user_id) AS dragon_count
+            FROM players p
+            LEFT JOIN player_vip_stats v ON v.user_id = p.user_id
+            ORDER BY p.arena_elo DESC, p.gems DESC
             """
         )
         players = [dict(r) for r in await p_cur.fetchall()]
@@ -177,6 +182,7 @@ async def admin_grant_currency(
     delta: int = Form(...),
     reason: str = Form("admin_donate"),
     bill_ref: str = Form(""),
+    count_vip: int = Form(1),
 ):
     if not _is_authed(request):
         return JSONResponse({"ok": False, "error": "Unauthorized"}, status_code=401)
@@ -190,12 +196,34 @@ async def admin_grant_currency(
         uname = prow.get("username") or str(target_uid)
         ref = bill_ref.strip() or None
         new_bal = await apply_currency_delta(db, target_uid, currency, delta, reason.strip() or "admin_grant", ref_id=ref)
+        vip_msg = ""
+        if currency == "gems" and delta > 0 and count_vip:
+            vres = await record_vip_donation(db, target_uid, delta)
+            if vres["leveled_up"]:
+                vip_msg = f"+|+👑+Lên+VIP+{vres['new_vip_level']}+(Tổng+donate:+{vres['donated_gems']:,}+💎)"
+            else:
+                vip_msg = f"+|+VIP+{vres['new_vip_level']}+(Tổng+donate:+{vres['donated_gems']:,}+💎)"
         return RedirectResponse(
-            url=f"/admin?selected_uid={target_uid}&msg=Đã+cập+nhật+{delta:+d}+{currency}+cho+{uname}+({target_uid})+-+Số+dư:+{new_bal:,}",
+            url=f"/admin?selected_uid={target_uid}&msg=Đã+cập+nhật+{delta:+d}+{currency}+cho+{uname}+({target_uid})+-+Số+dư:+{new_bal:,}{vip_msg}",
             status_code=303,
         )
     except (ValueError, InsufficientFundsError, DuplicateTransactionError) as exc:
         return RedirectResponse(url=f"/admin?selected_uid={target_uid}&err={exc}", status_code=303)
+    finally:
+        await db.close()
+
+
+@app.post("/admin/sync_vip")
+async def admin_sync_vip(request: Request):
+    if not _is_authed(request):
+        return JSONResponse({"ok": False, "error": "Unauthorized"}, status_code=401)
+    db = await open_db(_get_db_path(request))
+    try:
+        synced = await backfill_vip_from_ledger(db)
+        return RedirectResponse(
+            url=f"/admin?msg=Đã+đồng+bộ+VIP+từ+sổ+cái+cho+{len(synced)}+người+chơi+đã+donate!",
+            status_code=303,
+        )
     finally:
         await db.close()
 

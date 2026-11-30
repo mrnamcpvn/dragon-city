@@ -322,6 +322,12 @@ CREATE TABLE IF NOT EXISTS expedition_missions (
     claimed       INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_expeditions_active ON expedition_missions(user_id, claimed);
+
+CREATE TABLE IF NOT EXISTS player_vip_stats (
+    user_id      INTEGER PRIMARY KEY REFERENCES players(user_id) ON DELETE CASCADE,
+    donated_gems INTEGER NOT NULL DEFAULT 0 CHECK (donated_gems >= 0),
+    updated_at   INTEGER NOT NULL DEFAULT 0
+);
 """
 
 

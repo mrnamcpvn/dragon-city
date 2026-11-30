@@ -8,6 +8,7 @@ import aiosqlite
 
 from bot.engine.catalog import ElementCode, GameCatalog, calc_gold_per_min
 from bot.engine.economy import mutate_currency_in_tx
+from bot.engine.vip_engine import apply_vip_time, get_player_vip_level, get_vip_spec
 
 ISLAND_UNLOCK_COSTS: dict[int, dict[str, Any]] = {
     2: {"currency": "gold", "cost": 15_000, "theme": "volcanic", "name_vi": "Đảo Dung Nham"},
@@ -185,11 +186,14 @@ async def collect_all_gold(
     ts = int(now if now is not None else time.time())
     await db.execute("BEGIN IMMEDIATE")
     try:
-        p_cur = await db.execute("SELECT monthly_pass_until FROM players WHERE user_id = ?", (user_id,))
+        p_cur = await db.execute("SELECT monthly_pass_until, vip_level FROM players WHERE user_id = ?", (user_id,))
         prow = await p_cur.fetchone()
         if prow is None:
             raise ValueError(f"Player {user_id} not found")
-        vip_mult = 1.20 if int(prow["monthly_pass_until"]) > ts else 1.0
+        vip_lv = int(prow["vip_level"])
+        vip_spec = get_vip_spec(vip_lv)
+        pass_bonus = 0.20 if int(prow["monthly_pass_until"]) > ts else 0.0
+        vip_mult = 1.0 + pass_bonus + vip_spec.resource_bonus
 
         h_cur = await db.execute("SELECT * FROM habitats WHERE user_id = ?", (user_id,))
         hab_rows = await h_cur.fetchall()
@@ -774,11 +778,13 @@ async def plant_crop(
             if not targets:
                 raise ValueError("Không còn ô trang trại trống nào.")
 
+        vip_lv = await get_player_vip_level(db, user_id)
         total_cost = spec["cost_gold"] * len(targets)
         new_gold = await mutate_currency_in_tx(
             db, user_id, "gold", -total_cost, reason=f"plant_crop:{crop_type}x{len(targets)}", ts=ts
         )
-        finish_at = ts + spec["duration_sec"]
+        duration_sec = apply_vip_time(spec["duration_sec"], vip_lv)
+        finish_at = ts + duration_sec
         for row in targets:
             fid = int(row["farm_id"])
             await db.execute(
@@ -812,11 +818,14 @@ async def harvest_ready_farms(
     ts = int(now if now is not None else time.time())
     await db.execute("BEGIN IMMEDIATE")
     try:
-        p_cur = await db.execute("SELECT monthly_pass_until FROM players WHERE user_id = ?", (user_id,))
+        p_cur = await db.execute("SELECT monthly_pass_until, vip_level FROM players WHERE user_id = ?", (user_id,))
         prow = await p_cur.fetchone()
         if prow is None:
             raise ValueError(f"Player {user_id} not found")
-        vip_mult = 1.20 if int(prow["monthly_pass_until"]) > ts else 1.0
+        vip_lv = int(prow["vip_level"])
+        vip_spec = get_vip_spec(vip_lv)
+        pass_bonus = 0.20 if int(prow["monthly_pass_until"]) > ts else 0.0
+        vip_mult = 1.0 + pass_bonus + vip_spec.resource_bonus
 
         cur = await db.execute(
             "SELECT * FROM farms WHERE user_id = ? AND claimed = 0 AND finish_at <= ?",

@@ -17,6 +17,7 @@ from bot.engine.battle_engine import (
 from bot.engine.catalog import GameCatalog, calc_stats
 from bot.engine.economy import mutate_currency_in_tx
 from bot.engine.empower_engine import grant_orbs_in_tx
+from bot.engine.vip_engine import apply_vip_reward, get_player_vip_level, get_vip_spec
 
 VN_TZ = datetime.timezone(datetime.timedelta(hours=7))
 
@@ -217,6 +218,8 @@ async def get_world_boss_snapshot(
         krow = await k_cur.fetchone()
         killer_name = krow["username"] if krow else f"Player {boss['killer_id']}"
 
+    vip_lv = await get_player_vip_level(db, user_id)
+    max_attempts = WORLD_BOSS_DAILY_ATTEMPTS + get_vip_spec(vip_lv).extra_boss_attempts
     attacks_used = int(me["attacks_used"])
     last_hit = int(me["last_hit_at"])
     cd_left = max(0, WORLD_BOSS_COOLDOWN_SEC - (ts - last_hit)) if last_hit > 0 else 0
@@ -235,8 +238,8 @@ async def get_world_boss_snapshot(
         "leaderboard": lb,
         "my_damage": int(me["total_damage"]),
         "attacks_used": attacks_used,
-        "attacks_max": WORLD_BOSS_DAILY_ATTEMPTS,
-        "attacks_left": max(0, WORLD_BOSS_DAILY_ATTEMPTS - attacks_used),
+        "attacks_max": max_attempts,
+        "attacks_left": max(0, max_attempts - attacks_used),
         "cooldown_left_sec": cd_left,
         "can_claim_clear": can_claim,
         "claimed_clear": bool(me["claimed_clear"]),
@@ -353,8 +356,10 @@ async def attack_world_boss(
         used = int(arow["attacks_used"]) if arow is not None else 0
         last_hit = int(arow["last_hit_at"]) if arow is not None else 0
 
-        if used >= WORLD_BOSS_DAILY_ATTEMPTS:
-            raise ValueError(f"⚔️ Bạn đã dùng hết **{WORLD_BOSS_DAILY_ATTEMPTS}/{WORLD_BOSS_DAILY_ATTEMPTS} lượt đánh Boss hôm nay**!")
+        vip_lv = await get_player_vip_level(db, user_id)
+        max_attempts = WORLD_BOSS_DAILY_ATTEMPTS + get_vip_spec(vip_lv).extra_boss_attempts
+        if used >= max_attempts:
+            raise ValueError(f"⚔️ Bạn đã dùng hết **{max_attempts}/{max_attempts} lượt đánh Boss hôm nay**!")
         if last_hit > 0 and (ts - last_hit) < WORLD_BOSS_COOLDOWN_SEC:
             wait_s = WORLD_BOSS_COOLDOWN_SEC - (ts - last_hit)
             raise ValueError(f"⏳ Chờ **{wait_s} giây** nữa để hồi sức trước lượt đánh Boss kế tiếp!")
@@ -387,9 +392,9 @@ async def attack_world_boss(
                 (hp_after, boss_id),
             )
 
-        # Per-hit rewards proportional to damage dealt
-        hit_gold = min(6_000, max(1_500, int(round(actual_damage * 0.14))))
-        hit_food = min(2_000, max(400, int(round(actual_damage * 0.05))))
+        # Per-hit rewards proportional to damage dealt (+ VIP Gold/Food bonus)
+        hit_gold = apply_vip_reward(min(6_000, max(1_500, int(round(actual_damage * 0.14)))), vip_lv)
+        hit_food = apply_vip_reward(min(2_000, max(400, int(round(actual_damage * 0.05)))), vip_lv)
         await mutate_currency_in_tx(db, user_id, "gold", hit_gold, reason=f"wb_hit:{boss_id}:#{used+1}", ts=ts)
         await mutate_currency_in_tx(db, user_id, "food", hit_food, reason=f"wb_hit:{boss_id}:#{used+1}", ts=ts)
 
@@ -422,7 +427,8 @@ async def attack_world_boss(
             "last_hit_orbs": last_hit_orbs,
             "last_hit_gold": last_hit_gold,
             "last_hit_golden_nets": last_hit_golden_nets,
-            "attacks_left": max(0, WORLD_BOSS_DAILY_ATTEMPTS - (used + 1)),
+            "attacks_left": max(0, max_attempts - (used + 1)),
+            "attacks_max": max_attempts,
             "battle_state": state,
         }
     except Exception:
@@ -472,10 +478,11 @@ async def claim_world_boss_clear_reward(
         if upd.rowcount != 1:
             raise ValueError("Quà hạ Boss đã được nhận trước đó.")
 
+        vip_lv = await get_player_vip_level(db, user_id)
         gems = CLEAR_REWARD_GEMS
         orbs = CLEAR_REWARD_ORBS + rank_bonus["orbs"]
-        food = CLEAR_REWARD_FOOD + rank_bonus["food"]
-        gold = CLEAR_REWARD_GOLD + rank_bonus["gold"]
+        food = apply_vip_reward(CLEAR_REWARD_FOOD + rank_bonus["food"], vip_lv)
+        gold = apply_vip_reward(CLEAR_REWARD_GOLD + rank_bonus["gold"], vip_lv)
         breed_stones = 0
         boss_sid = str(boss["species_id"])
 

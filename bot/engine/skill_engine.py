@@ -8,6 +8,7 @@ import aiosqlite
 
 from bot.engine.catalog import GameCatalog
 from bot.engine.economy import mutate_currency_in_tx
+from bot.engine.vip_engine import apply_vip_time, get_player_vip_level
 
 SKILL_UNLOCK_LEVELS: tuple[int, int, int, int] = (1, 1, 10, 25)
 MAX_SKILL_LEVEL = 5
@@ -397,7 +398,8 @@ async def start_skill_training(
         target_lv = cur_lv + 1
         cfg = SKILL_TRAINING_TABLE[target_lv]
         cost_gold = cfg["cost_gold"]
-        duration_sec = cfg["duration_sec"]
+        vip_lv = await get_player_vip_level(db, user_id)
+        duration_sec = apply_vip_time(cfg["duration_sec"], vip_lv)
 
         new_gold = await mutate_currency_in_tx(
             db,

@@ -19,6 +19,7 @@ from bot.engine.economy import InsufficientFundsError, ensure_player
 from bot.engine.island_engine import get_farms_status, get_island_snapshot
 from bot.engine.race_engine import format_race_credit_note, record_race_action
 from bot.engine.skill_engine import get_active_training, get_dragon_effective_skills
+from bot.engine.vip_engine import get_player_vip_level, vip_badge
 from bot.views.dragon_views import (
     CARD_DROPDOWN_PAGE_SIZE,
     DragonDetailView,
@@ -62,9 +63,11 @@ class CoreLoopCog(commands.Cog):
             (interaction.user.id,),
         )
         in_storage = int((await st_cur.fetchone())[0])
+        vip_lv = await get_player_vip_level(self.bot.db, interaction.user.id)
+        vip_tag = f"{vip_badge(vip_lv)} • " if vip_lv > 0 else ""
         storage_note = f" • 📦 Kho: **{in_storage} rồng** (bấm *Xếp Rồng Từ Kho*)" if in_storage > 0 else ""
         await interaction.followup.send(
-            content=f"🏝️ Đảo #{snap['island_slot']}/{snap['max_islands']} • Chờ thu: **{snap['total_collectable']:,} 🪙**{storage_note}",
+            content=f"{vip_tag}🏝️ Đảo #{snap['island_slot']}/{snap['max_islands']} • Chờ thu: **{snap['total_collectable']:,} 🪙**{storage_note}",
             file=discord.File(io.BytesIO(png), filename="island.png"),
             view=view,
         )

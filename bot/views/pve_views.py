@@ -473,7 +473,7 @@ class WorldBossView(discord.ui.View):
             msg = (
                 f"⚔️ **{uname}** xuất kích gây **{res['damage_dealt']:,} sát thương** lên **{res['boss_name']}**!\n"
                 f"❤️ HP Boss còn lại: **{res['hp_after']:,}/{res['max_hp']:,}** (`{hp_pct}%`) • "
-                f"Lượt còn lại của bạn: **{res['attacks_left']}/3**\n"
+                f"Lượt còn lại của bạn: **{res['attacks_left']}/{res.get('attacks_max', 3)}**\n"
                 f"🎁 Thưởng lượt đánh: **+{res['hit_gold']:,} 🪙**, **+{res['hit_food']:,} 🍖**"
             )
         await interaction.followup.send(content=msg, file=_png(png, "boss_battle.png"))

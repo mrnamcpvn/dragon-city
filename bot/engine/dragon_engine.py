@@ -15,6 +15,7 @@ from bot.engine.catalog import (
 )
 from bot.engine.economy import mutate_currency_in_tx
 from bot.engine.skill_engine import get_dragons_skills_map
+from bot.engine.vip_engine import apply_vip_time, get_player_vip_level
 
 # Starter / Pure-element dragons purchasable with Gold (matching Phase 1 catalog)
 GOLD_SHOP_DRAGONS: dict[str, dict[str, Any]] = {
@@ -377,7 +378,8 @@ async def buy_gold_shop_dragon(
         new_gold = await mutate_currency_in_tx(
             db, user_id, "gold", -shop_cfg["cost_gold"], reason=f"buy_dragon:{species_id}", ts=ts
         )
-        hatch_sec = max(60, sp.hatch_seconds // 2)
+        vip_lv = await get_player_vip_level(db, user_id)
+        hatch_sec = apply_vip_time(max(60, sp.hatch_seconds // 2), vip_lv)
         finish_at = ts + hatch_sec
         cur = await db.execute(
             """

@@ -89,6 +89,11 @@
         <input type="text" name="reason" value="admin_donate_approved">
         <label>Mã Bill Chống Trùng (Tùy chọn)</label>
         <input type="text" name="bill_ref" placeholder="vd: VCB-20261128-001">
+        <label>Tích Điểm Lên Cấp VIP (khi cộng Gems)</label>
+        <select name="count_vip">
+          <option value="1" selected>👑 Có — Cộng dồn tích lũy VIP (Donate)</option>
+          <option value="0">Không — Chỉ cộng Gems thưởng/đền bù</option>
+        </select>
         <button type="submit">Xác Nhận Cập Nhật Sổ Cái</button>
       </form>
     </div>
@@ -180,15 +185,21 @@
   {% include "_counter_section.html" %}
 
   <div class="card" style="margin-bottom:20px;">
-    <h2>👥 Danh Sách Người Chơi ({{ players|length }})</h2>
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:10px;">
+      <h2 style="margin:0;">👥 Danh Sách Người Chơi ({{ players|length }})</h2>
+      <form method="post" action="/admin/sync_vip" style="margin:0;">
+        <button type="submit" class="sec" style="font-size:12px;">👑 Đồng Bộ VIP Từ Sổ Cái</button>
+      </form>
+    </div>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>User ID</th><th>Tên</th><th>🪙 Gold</th><th>🍖 Food</th><th>💎 Gems</th><th>🐉 Số Rồng</th><th>🏆 ELO</th></tr></thead>
+        <thead><tr><th>User ID</th><th>Tên</th><th>👑 VIP</th><th>🪙 Gold</th><th>🍖 Food</th><th>💎 Gems</th><th>🐉 Số Rồng</th><th>🏆 ELO</th></tr></thead>
         <tbody>
           {% for p in players %}
           <tr>
             <td><code>{{ p.user_id }}</code></td>
             <td>{{ p.username }}</td>
+            <td style="color:#fde047; font-weight:800;">VIP {{ p.vip_level }} <span style="color:#94a3b8; font-weight:400; font-size:11.5px;">({{ "{:,}".format(p.donated_gems) }}💎)</span></td>
             <td>{{ "{:,}".format(p.gold) }}</td>
             <td>{{ "{:,}".format(p.food) }}</td>
             <td style="color:#f9a8d4; font-weight:800;">{{ "{:,}".format(p.gems) }}</td>

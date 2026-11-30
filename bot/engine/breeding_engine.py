@@ -13,6 +13,7 @@ from bot.engine.economy import mutate_currency_in_tx
 from bot.engine.island_engine import habitat_max_dragons
 from bot.engine.market_engine import is_dragon_listed, is_dragon_on_expedition
 from bot.engine.skill_engine import is_dragon_training
+from bot.engine.vip_engine import apply_vip_time, get_player_vip_level
 
 RARITY_FREE_WEIGHTS: dict[str, float] = {
     "C": 45.0,
@@ -211,7 +212,9 @@ async def start_breeding(
             (parent1_uid, parent2_uid),
         )
 
-        duration_sec = int(result_sp.hatch_seconds)
+        vip_lv = await get_player_vip_level(db, user_id)
+        base_dur = int(result_sp.hatch_seconds)
+        duration_sec = apply_vip_time(base_dur, vip_lv)
         finish_at = ts + duration_sec
         cur = await db.execute(
             """
@@ -312,8 +315,9 @@ async def claim_breeding_to_hatchery(
         if free_slot is None:
             raise ValueError(f"Nhà Ấp Trứng đã đầy ({len(used)}/{max_hatch}). Hãy nở bớt trứng trước!")
 
+        vip_lv = await get_player_vip_level(db, user_id)
         sp = catalog.dragons[row["result_species_id"]]
-        hatch_sec = max(300, sp.hatch_seconds // 2)
+        hatch_sec = apply_vip_time(max(300, sp.hatch_seconds // 2), vip_lv)
         finish_at = ts + hatch_sec
 
         await db.execute("UPDATE breeding_slots SET claimed = 1 WHERE slot_id = ?", (slot_id,))

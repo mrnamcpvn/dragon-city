@@ -37,6 +37,7 @@ from bot.engine.race_engine import (
 )
 from bot.engine.raid_engine import attempt_farm_raid, get_raid_hub_state
 from bot.engine.shop_engine import SHOP_ITEMS, buy_gem_shop_item
+from bot.engine.vip_engine import VIP_TIERS, get_player_vip_info
 from bot.views.market_views import MarketHubView, build_market_embed
 from bot.views.raid_views import RaidHubView, build_raid_hub_embed, build_raid_outcome_embed
 
@@ -559,6 +560,63 @@ class SocialEventsCog(commands.Cog):
         emb = build_raid_hub_embed(interaction.user.display_name, state)
         view = RaidHubView(self.bot, interaction.user.id, interaction.user.display_name, state)
         await interaction.followup.send(embed=emb, view=view)
+
+    @app_commands.command(
+        name="vip",
+        description="Xem cấp độ VIP tích lũy Donate, tiến độ lên cấp và toàn bộ ưu đãi giảm thời gian / tăng tài nguyên!",
+    )
+    async def cmd_vip(self, interaction: discord.Interaction) -> None:
+        await interaction.response.defer()
+        await ensure_player(self.bot.db, interaction.user.id, interaction.user.display_name)
+        info = await get_player_vip_info(self.bot.db, interaction.user.id)
+        spec = info["spec"]
+        nxt = info["next_spec"]
+        lv = info["vip_level"]
+
+        filled = int(round(info["progress_pct"] / 10))
+        bar = "█" * filled + "░" * (10 - filled)
+        if nxt is not None:
+            prog_line = (
+                f"`[{bar}]` **{info['donated_gems']:,} / {nxt.min_donated_gems:,} 💎** "
+                f"*(còn thiếu **{info['gems_to_next']:,} 💎** để lên **{nxt.emoji} VIP {nxt.level} — {nxt.title_vi}**)*"
+            )
+        else:
+            prog_line = f"`[██████████]` **{info['donated_gems']:,} 💎** — 🏆 **ĐÃ ĐẠT CẤP VIP TỐI ĐA (VIP 6 CHÍ TÔN)!**"
+
+        active_perks = [
+            f"⏱️ Giảm thời gian chờ *(Lai, Ấp, Trồng trọt, Rèn skill, Thám hiểm)*: **-{int(round(spec.time_reduction * 100))}%**",
+            f"🪙 Tăng Vàng & 🍖 Trái Cây thu hoạch *(Đảo, Nông trại, Arena, Phó bản, Boss, Thám hiểm)*: **+{int(round(spec.resource_bonus * 100))}%**",
+        ]
+        if spec.extra_market_slots:
+            active_perks.append(f"🏪 Tin treo Chợ `/trade`: **+{spec.extra_market_slots} tin** *(tối đa {5 + spec.extra_market_slots} tin)*")
+        if spec.market_gold_tax_free:
+            active_perks.append("💸 Thuế sàn Vàng `/trade`: **Miễn phí 0%** *(giảm từ 5%)*")
+        if spec.extra_expedition_slots:
+            active_perks.append(f"🧭 Chuyến Thám Hiểm song song: **+{spec.extra_expedition_slots}** *(tối đa {2 + spec.extra_expedition_slots} chuyến)*")
+        if spec.extra_arena_energy:
+            active_perks.append(f"⚡ Thể Lực Đấu Trường tối đa: **+{spec.extra_arena_energy}** *(7/7 lượt)*")
+        if spec.extra_boss_attempts:
+            active_perks.append(f"🐉 Lượt đánh Boss Thế Giới mỗi ngày: **+{spec.extra_boss_attempts}** *(4/4 lượt)*")
+
+        tier_lines = []
+        for t in VIP_TIERS[1:]:
+            mark = "👉 " if t.level == lv else ("✅ " if t.level < lv else "▫️ ")
+            tier_lines.append(
+                f"{mark}{t.emoji} **VIP {t.level}** (`{t.min_donated_gems:,} 💎`): "
+                f"**-{int(round(t.time_reduction * 100))}%** chờ • **+{int(round(t.resource_bonus * 100))}%** 🪙🍖 • {t.perk_summary_vi}"
+            )
+
+        emb = discord.Embed(
+            title=f"{spec.emoji} HỆ THỐNG VIP — {interaction.user.display_name} ({spec.title_vi} • VIP {lv})",
+            description=(
+                f"**Tổng Gems Donate tích lũy (vĩnh viễn):**\n{prog_line}\n\n"
+                f"**✨ Quyền Lợi Đang Kích Hoạt:**\n" + "\n".join(active_perks)
+            ),
+            color=discord.Color.gold() if lv > 0 else discord.Color.blurple(),
+        )
+        emb.add_field(name="📋 Bảng 6 Cấp VIP Tích Lũy", value="\n".join(tier_lines), inline=False)
+        emb.set_footer(text="VIP tự động tăng khi Admin duyệt nạp Gems • Không cộng chỉ số HP/ATK trong PvP để giữ công bằng!")
+        await interaction.followup.send(embed=emb)
 
 
 async def setup(bot: "DragonRealmBot") -> None:
