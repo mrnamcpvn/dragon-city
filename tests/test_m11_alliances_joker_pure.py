@@ -171,3 +171,40 @@ async def test_pure_primal_elements_assets_and_ranked_card_render(tmp_path: Path
         assert len(png) > 25_000
     finally:
         await pool.close()
+
+
+@pytest.mark.asyncio
+async def test_gem_shop_perks_and_joker_packs(tmp_path: Path):
+    import random
+    from bot.engine.economy import apply_currency_delta
+    from bot.engine.shop_engine import buy_gem_shop_item
+
+    catalog = load_catalog(ROOT / "data", active_phase=1)
+    db = await open_db(tmp_path / "m11_shop.db")
+    try:
+        await ensure_player(db, 4001, "Shopper", now=1700000000)
+        await apply_currency_delta(db, 4001, "gems", 500, "test_topup", ref_id="top:1", now=1700000001)
+
+        r1 = await buy_gem_shop_item(db, catalog, 4001, "perk_chest", now=1700000010, rng=random.Random(1))
+        assert r1["cost_gems"] == 40
+        assert r1["perk_total"] == 1
+
+        r2 = await buy_gem_shop_item(db, catalog, 4001, "perk_phoenix", now=1700000011)
+        assert r2["cost_gems"] == 65
+        assert r2["perk_type"] == "phoenix"
+
+        r3 = await buy_gem_shop_item(db, catalog, 4001, "joker_l_pack", now=1700000012)
+        assert r3["cost_gems"] == 50 and r3["joker_total"] == 25
+
+        r4 = await buy_gem_shop_item(db, catalog, 4001, "joker_m_pack", now=1700000013)
+        assert r4["cost_gems"] == 75 and r4["joker_total"] == 20
+
+        bal = await get_balances(db, 4001)
+        assert bal["gems"] == 30 + 500 - (40 + 65 + 50 + 75)
+        jokers = await get_player_joker_orbs(db, 4001)
+        assert jokers == {"L": 25, "M": 20}
+        perks = await get_player_perks(db, 4001)
+        assert sum(perks.values()) == 2
+        assert perks["phoenix"] >= 1
+    finally:
+        await db.close()

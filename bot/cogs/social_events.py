@@ -527,8 +527,22 @@ class SocialEventsCog(commands.Cog):
         emb = _build_bxh_embed(data, tab)
         await interaction.followup.send(embed=emb, view=LeaderboardView(self.bot))
 
-    @app_commands.command(name="shop", description="Cửa hàng Gems (Hạ tầng VIP, Lưới Hoàng Kim, Rương Mythic Pity 10, Pháo Hoa Đảo).")
-    @app_commands.describe(mua_ma="Mã vật phẩm muốn mua (bỏ trống để xem danh sách)")
+    async def _shop_item_autocomplete(
+        self, interaction: discord.Interaction, current: str
+    ) -> list[app_commands.Choice[str]]:
+        q = (current or "").strip().lower()
+        choices: list[app_commands.Choice[str]] = []
+        for k, v in SHOP_ITEMS.items():
+            label = f"{v['name_vi']} ({v['cost_gems']} 💎) [{k}]"
+            if not q or q in k.lower() or q in v["name_vi"].lower():
+                choices.append(app_commands.Choice(name=label[:100], value=k))
+            if len(choices) >= 25:
+                break
+        return choices
+
+    @app_commands.command(name="shop", description="Cửa hàng Gems (Hạ tầng VIP, Lưới Vàng, Rương Mythic, Ngọc Rồng & Mảnh Vạn Năng).")
+    @app_commands.describe(mua_ma="Chọn vật phẩm muốn mua từ danh sách (bỏ trống để xem toàn bộ cửa hàng)")
+    @app_commands.autocomplete(mua_ma=_shop_item_autocomplete)
     async def cmd_shop(self, interaction: discord.Interaction, mua_ma: str | None = None) -> None:
         await interaction.response.defer()
         p = await ensure_player(self.bot.db, interaction.user.id, interaction.user.display_name)

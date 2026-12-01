@@ -9,6 +9,8 @@ import aiosqlite
 from bot.engine.catalog import GameCatalog
 from bot.engine.economy import mutate_currency_in_tx
 from bot.engine.empower_engine import grant_orbs_in_tx
+from bot.engine.joker_engine import grant_joker_orbs_in_tx
+from bot.engine.perk_rank_engine import PERK_ORDER, PERK_SPECS, grant_perk_in_tx
 
 SHOP_ITEMS: dict[str, dict[str, Any]] = {
     "breed_slot_2": {
@@ -50,6 +52,26 @@ SHOP_ITEMS: dict[str, dict[str, Any]] = {
         "name_vi": "Pháo Hoa Đảo (Party Buff 1 Giờ)",
         "cost_gems": 100,
         "desc": "Kích hoạt x2 Rồng Lạc Hiếm & Shiny cho CẢ 13 NGƯỜI trong 60 phút + tặng chủ tiệc 1 Lưới Hoàng Kim!",
+    },
+    "perk_chest": {
+        "name_vi": "Rương Ngọc Rồng Ngẫu Nhiên (1 Viên)",
+        "cost_gems": 40,
+        "desc": "Mở ngẫu nhiên 1 viên Ngọc Rồng (🔥 Phượng Hoàng / ⚔️ Công Phá / ❤️ Sinh Mệnh / 🥚 Lai Tạo) để khảm tại `/ngoc`.",
+    },
+    "perk_phoenix": {
+        "name_vi": "Ngọc Phượng Hoàng (Chọn Thẳng 1 Viên)",
+        "cost_gems": 65,
+        "desc": "Nhận thẳng 1 viên 🔥 Ngọc Phượng Hoàng (hồi sinh 1 lần/trận khi bị hạ gục) để khảm hoặc nâng cấp tại `/ngoc`.",
+    },
+    "joker_l_pack": {
+        "name_vi": "Gói 25 Mảnh Vạn Năng Huyền Thoại (L)",
+        "cost_gems": 50,
+        "desc": "Nhận ngay +25 🃏 Mảnh Vạn Năng bậc L để bù khi `/nangsao` hoặc `/trieuhoi` rồng Huyền Thoại (Cuối tuần Happy Hour dùng tới 99!).",
+    },
+    "joker_m_pack": {
+        "name_vi": "Gói 20 Mảnh Vạn Năng Thần Thoại (M)",
+        "cost_gems": 75,
+        "desc": "Nhận ngay +20 🃏 Mảnh Vạn Năng bậc M để bù khi `/nangsao` hoặc `/trieuhoi` rồng Thần Thoại (Mythic).",
     },
 }
 
@@ -136,6 +158,45 @@ async def buy_gem_shop_item(
             party_until = ts + 3600
             reward_summary = "🎆 Đã bắn **Pháo Hoa Đảo** (x2 Rồng Lạc Hiếm & Shiny cho cả server trong 60 phút) + tặng bạn **+1 Lưới Hoàng Kim**!"
             extra["party_buff_until"] = party_until
+
+        elif item_id == "perk_chest":
+            new_gems = await mutate_currency_in_tx(db, user_id, "gems", -cost, "shop:perk_chest", ts=ts)
+            picked = rand.choice(PERK_ORDER)
+            sp_perk = PERK_SPECS[picked]
+            total_stones = await grant_perk_in_tx(db, user_id, picked, 1)
+            reward_summary = (
+                f"💎 Mở **Rương Ngọc Rồng** nhận được **+1 {sp_perk.emoji} {sp_perk.name_vi}** "
+                f"(Hiện có: **{total_stones}** viên — dùng `/ngoc` để khảm hoặc nâng cấp)!"
+            )
+            extra.update({"perk_type": picked, "perk_total": total_stones})
+
+        elif item_id == "perk_phoenix":
+            new_gems = await mutate_currency_in_tx(db, user_id, "gems", -cost, "shop:perk_phoenix", ts=ts)
+            sp_perk = PERK_SPECS["phoenix"]
+            total_stones = await grant_perk_in_tx(db, user_id, "phoenix", 1)
+            reward_summary = (
+                f"🔥 Nhận thẳng **+1 {sp_perk.emoji} {sp_perk.name_vi}** "
+                f"(Hiện có: **{total_stones}** viên — dùng `/ngoc` để khảm hoặc nâng cấp)!"
+            )
+            extra.update({"perk_type": "phoenix", "perk_total": total_stones})
+
+        elif item_id == "joker_l_pack":
+            new_gems = await mutate_currency_in_tx(db, user_id, "gems", -cost, "shop:joker_l_pack", ts=ts)
+            total_jk = await grant_joker_orbs_in_tx(db, user_id, "L", 25)
+            reward_summary = (
+                f"🃏 Nhận ngay **+25 Mảnh Vạn Năng Huyền Thoại (L)** "
+                f"(Tổng hiện có: **{total_jk}** mảnh L — xem tại `/manh`)!"
+            )
+            extra.update({"joker_rarity": "L", "joker_added": 25, "joker_total": total_jk})
+
+        elif item_id == "joker_m_pack":
+            new_gems = await mutate_currency_in_tx(db, user_id, "gems", -cost, "shop:joker_m_pack", ts=ts)
+            total_jk = await grant_joker_orbs_in_tx(db, user_id, "M", 20)
+            reward_summary = (
+                f"🃏 Nhận ngay **+20 Mảnh Vạn Năng Thần Thoại (M)** "
+                f"(Tổng hiện có: **{total_jk}** mảnh M — xem tại `/manh`)!"
+            )
+            extra.update({"joker_rarity": "M", "joker_added": 20, "joker_total": total_jk})
 
         elif item_id == "mythic_chest":
             new_gems = await mutate_currency_in_tx(db, user_id, "gems", -cost, "shop:mythic_chest", ts=ts)
