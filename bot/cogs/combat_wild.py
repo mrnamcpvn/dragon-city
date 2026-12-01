@@ -146,10 +146,18 @@ class CombatWildCog(commands.Cog):
         if interaction.channel is not None:
             await self._handle_wild_channel_activity(interaction.channel)
 
-    async def _trigger_wild_spawn(self, channel: discord.abc.Messageable) -> None:
+    async def _trigger_wild_spawn(
+        self,
+        channel: discord.abc.Messageable,
+        forced_rarity: str | None = None,
+    ) -> dict:
         party_on = int(time.time()) < self.party_buff_until
         sp = await spawn_wild_dragon(
-            self.bot.db, self.bot.catalog, getattr(channel, "id", 0), party_buff_active=party_on
+            self.bot.db,
+            self.bot.catalog,
+            getattr(channel, "id", 0),
+            party_buff_active=party_on,
+            forced_rarity=forced_rarity,
         )
         png = await self.bot.renderer.render_wild_spawn(
             sp["species_id"], is_shiny=sp["is_shiny"], party_buff_active=party_on
@@ -160,10 +168,25 @@ class CombatWildCog(commands.Cog):
             file=discord.File(io.BytesIO(png), filename="wild_spawn.png"),
             view=view,
         )
+        return sp
 
-    @app_commands.command(name="ronglac", description="[Admin] Thả ngay 1 con Rồng Lạc sự kiện trên kênh hiện tại.")
+    @app_commands.command(name="ronglac", description="[Admin] Thả ngay 1 con Rồng Lạc sự kiện trên kênh (tùy chọn C/R/VR/E/L).")
+    @app_commands.describe(do_hiem="Chọn độ hiếm Rồng Lạc muốn thả (bỏ trống để ngẫu nhiên theo tỷ lệ chuẩn)")
+    @app_commands.choices(
+        do_hiem=[
+            app_commands.Choice(name="⚪ Common (C)", value="C"),
+            app_commands.Choice(name="🔵 Rare (R)", value="R"),
+            app_commands.Choice(name="🟣 Very Rare (VR)", value="VR"),
+            app_commands.Choice(name="🟠 Epic (E)", value="E"),
+            app_commands.Choice(name="🟡 Legendary (L)", value="L"),
+        ]
+    )
     @app_commands.default_permissions(administrator=True)
-    async def cmd_spawn_wild(self, interaction: discord.Interaction) -> None:
+    async def cmd_spawn_wild(
+        self,
+        interaction: discord.Interaction,
+        do_hiem: str | None = None,
+    ) -> None:
         perms = getattr(interaction.user, "guild_permissions", None)
         if not interaction.guild or not perms or not perms.administrator:
             await interaction.response.send_message(
@@ -172,8 +195,16 @@ class CombatWildCog(commands.Cog):
             )
             return
         await interaction.response.defer(ephemeral=True)
-        await self._trigger_wild_spawn(interaction.channel)
-        await interaction.followup.send("✅ Đã thả Rồng Lạc sự kiện lên kênh!", ephemeral=True)
+        try:
+            sp = await self._trigger_wild_spawn(interaction.channel, forced_rarity=do_hiem)
+        except ValueError as exc:
+            await interaction.followup.send(f"⚠️ {exc}", ephemeral=True)
+            return
+        shiny_tag = " ✨ Shiny" if sp["is_shiny"] else ""
+        await interaction.followup.send(
+            f"✅ Đã thả Rồng Lạc sự kiện **#{sp['species_id']} {sp['name_vi']} ({sp['rarity']}{shiny_tag})** lên kênh!",
+            ephemeral=True,
+        )
 
     @app_commands.command(name="arena", description="Xem Luật Đấu Trường tuần này và Bảng Xếp Hạng ELO 13 người.")
     async def cmd_arena(self, interaction: discord.Interaction) -> None:

@@ -91,7 +91,7 @@ COMMAND_GROUPS: list[dict[str, Any]] = [
         "commands": [
             ("/shop [mua_ma]", "Cửa hàng Gems: Mở ô Lai/Ấp, Lưới Hoàng Kim, Đá Bảo Toàn, Thẻ Tháng, Rương Mythic, Ngọc Rồng & Mảnh Vạn Năng."),
             ("/vip", "Xem cấp VIP tích lũy (VIP 1→6), bảng đặc quyền giảm thời gian chờ, tăng % Vàng/Food & thêm lượt Arena/Boss."),
-            ("/ronglac", "[Admin] Thả sự kiện Rồng Lạc ngay trên kênh (bình thường Rồng Lạc tự xuất hiện khi chat trong kênh)."),
+            ("/ronglac [do_hiem]", "[Admin] Thả sự kiện Rồng Lạc ngay trên kênh, tùy chọn độ hiếm C / R / VR / E / L (bỏ trống để ngẫu nhiên)."),
         ],
     },
 ]

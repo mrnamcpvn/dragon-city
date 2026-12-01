@@ -118,6 +118,7 @@ async def spawn_wild_dragon(
     ttl_seconds: int = 300,
     now: int | None = None,
     rng: random.Random | None = None,
+    forced_rarity: str | None = None,
 ) -> dict[str, Any]:
     """Spawn a mysterious wild dragon silhouette in a Discord channel with 4 shuffled element choices."""
     ts = int(now if now is not None else time.time())
@@ -128,12 +129,18 @@ async def spawn_wild_dragon(
         if d.rarity in WILD_RARITY_WEIGHTS:
             by_rarity.setdefault(d.rarity, []).append(d)
 
-    available_rarities = [r for r in WILD_RARITY_WEIGHTS if by_rarity.get(r)]
-    tier_weights = [
-        WILD_RARITY_WEIGHTS[r] * (2.0 if party_buff_active and r in ("VR", "E", "L") else 1.0)
-        for r in available_rarities
-    ]
-    picked_rarity = rand.choices(available_rarities, weights=tier_weights, k=1)[0]
+    if forced_rarity is not None:
+        fr = forced_rarity.strip().upper()
+        if fr not in WILD_RARITY_WEIGHTS or not by_rarity.get(fr):
+            raise ValueError(f"Độ hiếm không hợp lệ cho Rồng Lạc: {forced_rarity} (chỉ hỗ trợ C, R, VR, E, L).")
+        picked_rarity = fr
+    else:
+        available_rarities = [r for r in WILD_RARITY_WEIGHTS if by_rarity.get(r)]
+        tier_weights = [
+            WILD_RARITY_WEIGHTS[r] * (2.0 if party_buff_active and r in ("VR", "E", "L") else 1.0)
+            for r in available_rarities
+        ]
+        picked_rarity = rand.choices(available_rarities, weights=tier_weights, k=1)[0]
     chosen = rand.choice(by_rarity[picked_rarity])
     base_shiny = float(catalog.breeding_config.get("shiny_base_chance", 1 / 64))
     is_shiny = rand.random() < (base_shiny * (2.0 if party_buff_active else 1.0))
@@ -165,6 +172,7 @@ async def spawn_wild_dragon(
         "spawn_id": spawn_id,
         "channel_id": channel_id,
         "species_id": chosen.id,
+        "name_vi": chosen.name_vi,
         "rarity": chosen.rarity,
         "is_shiny": is_shiny,
         "answer_element": answer_el,

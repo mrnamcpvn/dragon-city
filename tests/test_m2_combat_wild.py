@@ -241,6 +241,23 @@ def test_ronglac_command_requires_administrator_permission():
 
 
 @pytest.mark.asyncio
+async def test_admin_spawn_wild_forced_rarity_choices(tmp_path: Path):
+    catalog = load_catalog(ROOT / "data", active_phase=1)
+    db = await open_db(tmp_path / "forced_wild.db")
+    try:
+        for r in ("C", "R", "VR", "E", "L"):
+            sp = await spawn_wild_dragon(db, catalog, channel_id=1, forced_rarity=r, now=1_700_000_000)
+            assert sp["rarity"] == r
+            assert catalog.dragons[sp["species_id"]].rarity == r
+            assert sp["name_vi"] == catalog.dragons[sp["species_id"]].name_vi
+
+        with pytest.raises(ValueError, match="Độ hiếm không hợp lệ"):
+            await spawn_wild_dragon(db, catalog, channel_id=1, forced_rarity="H", now=1_700_000_001)
+    finally:
+        await db.close()
+
+
+@pytest.mark.asyncio
 async def test_wild_spawn_rarity_tier_distribution(tmp_path: Path):
     """Rarity tier must be picked BEFORE species so C (~35%) >= R (~32%) > VR (~18%) > E (~11%) > L (~4%)."""
     catalog = load_catalog(ROOT / "data", active_phase=1)
