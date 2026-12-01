@@ -18,6 +18,7 @@ from bot.engine.empower_engine import list_open_trades
 from bot.engine.race_engine import enroll_all_players_in_race, get_active_race, get_race_leaderboard
 from bot.engine.world_boss_engine import _vn_day_key
 from web.counter_guide import build_counter_guide_context
+from web.wiki_builder import build_wiki_context
 
 router = APIRouter()
 WEB_DIR = Path(__file__).resolve().parent.parent
@@ -58,6 +59,13 @@ async def portal_home(request: Request) -> HTMLResponse:
             "counter": counter_ctx,
         },
     )
+
+
+@router.get("/wiki", response_class=HTMLResponse)
+async def wiki_page(request: Request) -> HTMLResponse:
+    catalog = load_catalog(settings.data_dir, active_phase=4)
+    wiki_ctx = build_wiki_context(catalog)
+    return templates.TemplateResponse(request, "wiki.html", {"wiki": wiki_ctx})
 
 
 @router.get("/api/portal/dragons")

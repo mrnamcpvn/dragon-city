@@ -128,3 +128,11 @@ def test_web_portal_endpoints_120_dragons(tmp_path: Path):
         r_gacha = client.post("/api/portal/demo_gacha")
         assert r_gacha.status_code == 200
         assert r_gacha.json()["tier"] in ("HEROIC", "MYTHIC", "LEGENDARY")
+
+        r_wiki = client.get("/wiki")
+        assert r_wiki.status_code == 200
+        assert "DRAGON REALM — WIKI" in r_wiki.text
+        assert "Hỏa Diệm Hội" in r_wiki.text
+        assert "Thuần Khiết Long" in r_wiki.text
+        assert "Ngọc Phượng Hoàng" in r_wiki.text
+        assert "Happy Hour" in r_wiki.text

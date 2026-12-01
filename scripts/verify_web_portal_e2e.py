@@ -108,7 +108,24 @@ async def run_e2e() -> None:
         await page.wait_for_selector(".reveal-img", timeout=4000)
         await page.screenshot(path=str(out_dir / "portal_gacha_reveal.png"))
 
-        # 4. Login to Web Admin -> Verify zero horizontal overflow (CSS Resilience!)
+        # 4. Open /wiki -> Verify search filter, 0 horizontal overflow on Desktop & Mobile!
+        await page.goto(f"{base_url}/wiki", wait_until="networkidle")
+        await page.wait_for_selector("#wiki-search")
+        wiki_overflow = await page.evaluate("() => document.documentElement.scrollWidth > document.documentElement.clientWidth")
+        assert wiki_overflow is False, "Wiki desktop page has horizontal overflow!"
+        await page.screenshot(path=str(out_dir / "wiki_page_desktop.png"))
+        await page.fill("#wiki-search", "banghoi")
+        await page.wait_for_timeout(120)
+        visible_cmds = await page.locator(".cmd-item:not(.hidden)").count()
+        assert visible_cmds >= 1, "Wiki search failed to match /banghoi!"
+        await page.fill("#wiki-search", "")
+        await page.set_viewport_size({"width": 390, "height": 844})
+        await page.wait_for_timeout(120)
+        wiki_mob_overflow = await page.evaluate("() => document.documentElement.scrollWidth > document.documentElement.clientWidth")
+        assert wiki_mob_overflow is False, "Wiki mobile page has horizontal overflow!"
+        await page.set_viewport_size({"width": 1366, "height": 840})
+
+        # 5. Login to Web Admin -> Verify zero horizontal overflow (CSS Resilience!)
         await page.goto(f"{base_url}/login", wait_until="networkidle")
         await page.fill("input[name='password']", "admin-e2e-pass")
         await page.click("button[type='submit']")

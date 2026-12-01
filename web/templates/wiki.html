@@ -1,0 +1,767 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dragon Realm — Wiki &amp; Bách Khoa Toàn Thư Chính Thức</title>
+<style>
+  :root {
+    --bg-0: #070b19;
+    --bg-1: #0e1429;
+    --bg-2: #151e3b;
+    --border: rgba(255,255,255,0.11);
+    --gold: #fde047;
+    --amber: #f59e0b;
+    --cyan: #38bdf8;
+    --emerald: #4ade80;
+    --rose: #fb7185;
+    --text: #f8fafc;
+    --muted: #94a3b8;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { scroll-behavior: smooth; }
+  body {
+    background: radial-gradient(circle at 18% 0%, #1a244d 0%, var(--bg-1) 48%, var(--bg-0) 100%);
+    color: var(--text);
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    line-height: 1.55;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* Sticky Top Navigation */
+  .topbar {
+    position: sticky; top: 0; z-index: 40;
+    background: rgba(8, 12, 26, 0.92); backdrop-filter: blur(14px);
+    border-bottom: 1px solid var(--border);
+    padding: 12px 24px;
+    display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; text-decoration: none; color: inherit; }
+  .brand h1 { font-size: 18px; font-weight: 900; color: var(--gold); letter-spacing: 0.3px; }
+  .brand span { font-size: 11.5px; color: var(--muted); display: block; }
+  .search-wrap { flex: 1; max-width: 380px; min-width: 190px; position: relative; }
+  .search-wrap input {
+    width: 100%; padding: 8px 34px 8px 13px; border-radius: 999px;
+    background: #0b1022; border: 1px solid #334155; color: var(--text); font-size: 13px;
+    outline: none; transition: border-color 0.18s;
+  }
+  .search-wrap input:focus { border-color: var(--amber); }
+  .search-kbd {
+    position: absolute; right: 11px; top: 50%; transform: translateY(-50%);
+    font-size: 11px; color: var(--muted); background: rgba(255,255,255,0.07);
+    padding: 1px 6px; border-radius: 5px; pointer-events: none;
+  }
+  .nav-links { display: flex; gap: 8px; flex-wrap: wrap; }
+  .nav-btn {
+    padding: 7px 13px; border-radius: 999px; font-size: 12.5px; font-weight: 800;
+    text-decoration: none; color: #e2e8f0; background: rgba(30,41,59,0.75);
+    border: 1px solid var(--border); transition: all 0.16s; white-space: nowrap;
+  }
+  .nav-btn:hover { border-color: var(--gold); color: var(--gold); }
+  .nav-btn.active { background: linear-gradient(90deg, var(--amber), #eab308); color: #090d1a; border-color: transparent; }
+
+  /* 2-Column Wiki Shell */
+  .shell {
+    max-width: 1380px; margin: 0 auto; padding: 22px 20px 72px;
+    display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 24px; align-items: start;
+  }
+  .sidebar {
+    position: sticky; top: 74px;
+    background: rgba(16, 23, 46, 0.85); border: 1px solid var(--border);
+    border-radius: 16px; padding: 14px;
+    max-height: calc(100vh - 94px); overflow-y: auto;
+  }
+  .toc-title {
+    font-size: 11px; font-weight: 900; letter-spacing: 0.9px; text-transform: uppercase;
+    color: var(--muted); padding: 4px 10px 8px;
+  }
+  .toc-link {
+    display: flex; align-items: center; gap: 8px; padding: 7px 10px; margin: 2px 0;
+    border-radius: 10px; color: #cbd5e1; text-decoration: none; font-size: 13px; font-weight: 700;
+    transition: all 0.15s;
+  }
+  .toc-link:hover { background: rgba(255,255,255,0.06); color: #fff; }
+  .toc-link.active { background: rgba(245,158,11,0.18); color: var(--gold); border-left: 3px solid var(--amber); }
+
+  @media (max-width: 960px) {
+    .shell { grid-template-columns: 1fr; padding: 14px 14px 56px; }
+    .sidebar {
+      position: static; max-height: none; display: flex; flex-wrap: nowrap;
+      overflow-x: auto; gap: 6px; padding: 10px;
+    }
+    .toc-title { display: none; }
+    .toc-link { white-space: nowrap; flex-shrink: 0; border-left: none !important; }
+  }
+
+  /* Hero */
+  .hero {
+    background: linear-gradient(135deg, rgba(245,158,11,0.16) 0%, rgba(14,20,41,0.92) 55%, rgba(14,165,233,0.16) 100%);
+    border: 1px solid rgba(250,204,21,0.35); border-radius: 20px; padding: 26px 26px 22px; margin-bottom: 22px;
+  }
+  .hero-badge {
+    display: inline-block; padding: 4px 11px; border-radius: 999px; font-size: 11.5px; font-weight: 900;
+    background: rgba(250,204,21,0.18); border: 1px solid rgba(250,204,21,0.5); color: var(--gold); margin-bottom: 10px;
+  }
+  .hero h2 { font-size: 28px; font-weight: 900; line-height: 1.2; margin-bottom: 8px; }
+  .hero p { color: #cbd5e1; font-size: 14.5px; max-width: 780px; }
+  .kpi-row {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: 10px; margin-top: 18px;
+  }
+  .kpi {
+    background: rgba(9, 13, 28, 0.72); border: 1px solid var(--border);
+    border-radius: 12px; padding: 11px 13px;
+  }
+  .kpi .num { font-size: 20px; font-weight: 900; color: var(--gold); }
+  .kpi .lbl { font-size: 11.5px; color: var(--muted); }
+
+  /* Sections & Cards */
+  main, .sec, .two-col > *, .mini-card, .cmd-item, .pp-card, .step-card { min-width: 0; max-width: 100%; }
+  .sec {
+    background: rgba(18, 25, 50, 0.82); border: 1px solid var(--border);
+    border-radius: 18px; padding: 22px; margin-bottom: 20px; scroll-margin-top: 76px;
+  }
+  .sec.hidden { display: none; }
+  .sec-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+  .sec h3 { font-size: 20px; font-weight: 900; color: var(--gold); display: flex; align-items: center; gap: 8px; }
+  .sec-tag {
+    font-size: 11.5px; font-weight: 800; padding: 3px 9px; border-radius: 999px;
+    background: rgba(56,189,248,0.15); border: 1px solid rgba(56,189,248,0.35); color: #7dd3fc;
+  }
+  .lead { color: #cbd5e1; font-size: 13.8px; margin-bottom: 14px; }
+
+  .callout {
+    background: rgba(56,189,248,0.10); border-left: 4px solid var(--cyan);
+    border-radius: 10px; padding: 11px 14px; font-size: 13px; color: #e0f2fe; margin: 12px 0;
+  }
+  .callout.warn { background: rgba(245,158,11,0.12); border-left-color: var(--amber); color: #fef3c7; }
+  .callout.ok { background: rgba(34,197,94,0.11); border-left-color: var(--emerald); color: #dcfce7; }
+
+  /* Roadmap Steps */
+  .steps-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 11px; }
+  @media (max-width: 1120px) { .steps-grid { grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); } }
+  .step-card {
+    background: rgba(10, 15, 34, 0.78); border: 1px solid var(--border);
+    border-radius: 13px; padding: 14px; position: relative;
+  }
+  .step-num {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 24px; height: 24px; border-radius: 999px; background: var(--amber); color: #090d1a;
+    font-weight: 900; font-size: 12px; margin-bottom: 7px;
+  }
+  .step-card h4 { font-size: 14px; font-weight: 800; color: #fff; margin-bottom: 4px; }
+  .step-card p { font-size: 12.5px; color: var(--muted); }
+
+  /* Command Directory */
+  .cmd-group { margin-bottom: 16px; }
+  .cmd-group h4 { font-size: 14.5px; font-weight: 800; color: #93c5fd; margin-bottom: 8px; }
+  .cmd-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(290px, 100%), 1fr)); gap: 9px; }
+  .cmd-item {
+    background: rgba(9, 13, 28, 0.78); border: 1px solid var(--border);
+    border-radius: 11px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px;
+    transition: border-color 0.15s;
+  }
+  .cmd-item:hover { border-color: rgba(250,204,21,0.45); }
+  .cmd-item.hidden { display: none; }
+  .cmd-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .cmd-code {
+    font-family: Consolas, "Cascadia Code", monospace; font-size: 12.5px; font-weight: 800;
+    color: var(--gold); background: rgba(250,204,21,0.11); padding: 2px 8px; border-radius: 7px;
+    word-break: break-word;
+  }
+  .copy-btn {
+    border: 1px solid rgba(255,255,255,0.16); background: rgba(30,41,59,0.8); color: #cbd5e1;
+    border-radius: 7px; padding: 2px 7px; font-size: 11px; font-weight: 700; cursor: pointer;
+  }
+  .copy-btn:hover { background: var(--amber); color: #090d1a; border-color: transparent; }
+  .cmd-desc { font-size: 12.5px; color: #cbd5e1; }
+
+  /* Tables */
+  .tbl-wrap { overflow-x: auto; max-width: 100%; border-radius: 12px; border: 1px solid var(--border); margin: 10px 0; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  thead th {
+    background: rgba(9, 13, 28, 0.92); color: #e2e8f0; text-align: left;
+    padding: 10px 12px; font-size: 12px; font-weight: 800; white-space: nowrap;
+    border-bottom: 1px solid var(--border);
+  }
+  tbody td { padding: 9px 12px; border-bottom: 1px solid rgba(255,255,255,0.06); vertical-align: middle; }
+  tbody tr:last-child td { border-bottom: none; }
+  tbody tr:hover { background: rgba(255,255,255,0.03); }
+  .pill {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 800; color: #fff; white-space: nowrap;
+  }
+  .pill-soft {
+    display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 8px;
+    font-size: 11.5px; font-weight: 700; background: rgba(255,255,255,0.08); color: #e2e8f0;
+  }
+
+  /* Pure/Primal Showcase Cards */
+  .pp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr)); gap: 12px; margin-top: 12px; }
+  .pp-card {
+    background: linear-gradient(155deg, #121b3b, #0c1125); border: 1px solid rgba(56,189,248,0.35);
+    border-radius: 14px; padding: 13px; display: flex; flex-direction: column; gap: 8px;
+  }
+  .pp-head { display: flex; align-items: center; gap: 12px; }
+  .pp-head img { width: 78px; height: 78px; object-fit: contain; filter: drop-shadow(0 6px 10px rgba(0,0,0,0.65)); flex-shrink: 0; }
+  .pp-meta { font-size: 12px; color: #cbd5e1; }
+  .pp-meta strong { color: #fff; }
+
+  /* Two-Column Mini Grid */
+  .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  @media (max-width: 760px) { .two-col { grid-template-columns: 1fr; } }
+  .mini-card {
+    background: rgba(10, 15, 34, 0.78); border: 1px solid var(--border);
+    border-radius: 13px; padding: 14px;
+  }
+  .mini-card h4 { font-size: 15px; font-weight: 800; color: var(--gold); margin-bottom: 6px; }
+  .mini-card p, .mini-card li { font-size: 12.8px; color: #cbd5e1; }
+  .mini-card ul { padding-left: 18px; margin-top: 6px; }
+
+  /* Toast */
+  #toast {
+    position: fixed; bottom: 22px; right: 22px; z-index: 90;
+    background: #16a34a; color: #fff; font-size: 13px; font-weight: 800;
+    padding: 9px 16px; border-radius: 10px; box-shadow: 0 10px 25px rgba(0,0,0,0.45);
+    opacity: 0; pointer-events: none; transform: translateY(10px); transition: all 0.2s;
+  }
+  #toast.show { opacity: 1; transform: translateY(0); }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="/wiki">
+    <div style="font-size:24px;">📚</div>
+    <div>
+      <h1>DRAGON REALM — WIKI</h1>
+      <span>Bách khoa toàn thư hướng dẫn mọi tính năng • Cập nhật trực tiếp từ Server</span>
+    </div>
+  </a>
+  <div class="search-wrap">
+    <input id="wiki-search" type="text" placeholder="🔍 Tìm nhanh lệnh (/banghoi, /ngoc, Pure, VIP...)" oninput="filterWiki()">
+    <span class="search-kbd">/</span>
+  </div>
+  <nav class="nav-links">
+    <a class="nav-btn" href="/">📖 Dragon Book ({{ wiki.stats.total_dragons }})</a>
+    <a class="nav-btn active" href="/wiki">📚 Wiki Hướng Dẫn</a>
+    <a class="nav-btn" href="/admin">⚙️ Admin</a>
+  </nav>
+</header>
+
+<div class="shell">
+  <aside class="sidebar" id="toc">
+    <div class="toc-title">Mục Lục Tra Cứu</div>
+    <a class="toc-link active" href="#quickstart">🚀 Lộ Trình Tân Thủ</a>
+    <a class="toc-link" href="#commands">⌨️ Toàn Bộ {{ wiki.stats.commands_count }} Lệnh</a>
+    <a class="toc-link" href="#elements">🔥 12 Hệ &amp; Pure / Primal</a>
+    <a class="toc-link" href="#rank-perks">🏅 Hạng &amp; Ngọc Rồng</a>
+    <a class="toc-link" href="#empower-joker">⭐ Nâng Sao &amp; Vạn Năng</a>
+    <a class="toc-link" href="#alliance">⚔️ Đại Chiến 2 Bang Hội</a>
+    <a class="toc-link" href="#collections">📚 Bộ Sưu Tập &amp; Shiny</a>
+    <a class="toc-link" href="#pve-world">🏰 Phó Bản, Boss &amp; Chợ</a>
+    <a class="toc-link" href="#vip-shop">👑 Hệ Thống VIP &amp; Shop</a>
+  </aside>
+
+  <main>
+    <!-- HERO -->
+    <div class="hero">
+      <span class="hero-badge">✦ WIKI CHÍNH THỨC • PHASE {{ wiki.stats.active_phase }} ĐANG MỞ LIVE</span>
+      <h2>Toàn Tập Hướng Dẫn Chơi Dragon Realm</h2>
+      <p>
+        Mọi cơ chế, công thức, bảng chỉ số và toàn bộ <strong>{{ wiki.stats.commands_count }} lệnh Discord</strong> đều được đồng bộ tự động trực tiếp từ mã nguồn server — luôn chính xác 100%, hỗ trợ tìm kiếm nhanh &amp; copy lệnh chỉ với 1 click.
+      </p>
+      <div class="kpi-row">
+        <div class="kpi"><div class="num">{{ wiki.stats.active_dragons }} / {{ wiki.stats.total_dragons }}</div><div class="lbl">Loài Rồng (Live / Tổng)</div></div>
+        <div class="kpi"><div class="num">{{ wiki.stats.elements_count }} Hệ</div><div class="lbl">Gồm Pure &amp; Primal</div></div>
+        <div class="kpi"><div class="num">{{ wiki.stats.commands_count }} Lệnh</div><div class="lbl">Slash Commands Discord</div></div>
+        <div class="kpi"><div class="num">{{ wiki.stats.collections_count }} Bộ</div><div class="lbl">Gồm 4 Bộ Sưu Tập Shiny</div></div>
+        <div class="kpi"><div class="num">2 Bang</div><div class="lbl">Hỏa Diệm vs Băng Nguyệt</div></div>
+      </div>
+    </div>
+
+    <!-- 1. QUICK START -->
+    <section class="sec" id="quickstart" data-search="tân thủ hướng dẫn bắt đầu nhanh dao nongtrai lai doihinh banghoi">
+      <div class="sec-head">
+        <h3>🚀 1. Lộ Trình Tân Thủ 5 Bước</h3>
+        <span class="sec-tag">Dành cho người mới</span>
+      </div>
+      <div class="steps-grid">
+        <div class="step-card">
+          <div class="step-num">1</div>
+          <h4>Mở Đảo &amp; Nuôi Kinh Tế</h4>
+          <p>Gõ <code>/dao</code> để nhận 2 rồng khởi đầu (Hỏa Long &amp; Thổ Long), xây chuồng, thu Vàng và trồng Trái Cây ở <code>/nongtrai</code>.</p>
+        </div>
+        <div class="step-card">
+          <div class="step-num">2</div>
+          <h4>Cho Ăn Tiến Hóa &amp; Lai Tạo</h4>
+          <p>Dùng <code>/rong</code> cho rồng ăn lên <strong>Lv.4</strong> để mở khóa lai tạo (<code>/lai</code>). Mốc tiến hóa: <strong>Lv.10 Chiến Binh</strong>, <strong>Lv.25 Chúa Tể</strong>.</p>
+        </div>
+        <div class="step-card">
+          <div class="step-num">3</div>
+          <h4>Xếp Team 3v3 &amp; Cày Hạng</h4>
+          <p>Vào <code>/doihinh</code> gán 3 con mạnh nhất, rồi chiến <code>/dau</code>, vượt <code>/phoban</code> &amp; đánh <code>/boss</code> để cày <strong>Hạng Chiến Đấu (+35%)</strong>.</p>
+        </div>
+        <div class="step-card">
+          <div class="step-num">4</div>
+          <h4>Gia Nhập 1 Trong 2 Bang</h4>
+          <p>Mở <code>/banghoi</code> chọn <strong>🔥 Hỏa Diệm Hội</strong> hoặc <strong>❄️ Băng Nguyệt Hội</strong> để cày Rương 3 Ngày săn Ngọc Rồng &amp; Mảnh Vạn Năng!</p>
+        </div>
+        <div class="step-card">
+          <div class="step-num">5</div>
+          <h4>Nhận Bộ Sưu Tập &amp; Khảm Ngọc</h4>
+          <p>Gõ <code>/bosuutap</code> nhận quà đủ bộ (gồm cả bộ Shiny), sau đó mở <code>/ngoc</code> khảm Ngọc Phượng Hoàng / Công Phá cho rồng chủ lực.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. COMMAND DIRECTORY -->
+    <section class="sec" id="commands" data-search="lệnh command slash discord tra cứu toàn bộ">
+      <div class="sec-head">
+        <h3>⌨️ 2. Danh Bạ Toàn Bộ {{ wiki.stats.commands_count }} Lệnh Discord</h3>
+        <span class="sec-tag">Click Copy để dán vào Discord</span>
+      </div>
+      <p class="lead">Gõ từ khóa vào ô tìm kiếm phía trên cùng để lọc nhanh đúng lệnh bạn cần.</p>
+      {% for grp in wiki.command_groups %}
+      <div class="cmd-group">
+        <h4>{{ grp.group }}</h4>
+        <div class="cmd-grid">
+          {% for cmd, desc in grp.commands %}
+          {% set base_cmd = cmd.split(' ')[0] %}
+          <div class="cmd-item" data-cmd="{{ cmd|lower }} {{ desc|lower }}">
+            <div class="cmd-top">
+              <span class="cmd-code">{{ cmd }}</span>
+              <button class="copy-btn" onclick="copyCmd('{{ base_cmd }}')">📋 Copy</button>
+            </div>
+            <div class="cmd-desc">{{ desc }}</div>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+      {% endfor %}
+    </section>
+
+    <!-- 3. 12 ELEMENTS + PURE & PRIMAL -->
+    <section class="sec" id="elements" data-search="nguyên tố khắc chế 12 hệ pure thuần khiết primal nguyên thủy công thức lai">
+      <div class="sec-head">
+        <h3>🔥 3. Hệ Thống 12 Nguyên Tố &amp; Dòng Rồng Pure / Primal</h3>
+        <span class="sec-tag">Cân bằng đối xứng 2 khắc • 2 yếu</span>
+      </div>
+      <p class="lead">
+        Trong giao tranh 3v3 &amp; Boss Thế Giới, khắc chế luôn tính từ <strong>Hệ của Chiêu Thức</strong> đánh vào <strong>Nguyên Tố Chính (hệ đầu tiên)</strong> của mục tiêu: đánh trúng hệ khắc gây <strong style="color:var(--emerald);">CRIT x2.0</strong>, đánh cùng hệ chính bị giảm <strong style="color:var(--rose);">x0.5</strong>.
+      </p>
+      <div class="tbl-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Nguyên Tố</th>
+              <th>Bậc</th>
+              <th>Gây CRIT x2.0 Lên</th>
+              <th>Bị Khắc x2.0 Bởi</th>
+              <th>Giá Chuồng</th>
+              <th>Sức Chứa Vàng (Lv.1)</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for el in wiki.elements %}
+            <tr>
+              <td><span class="pill" style="background:{{ el.color }};">{{ el.emoji }} {{ el.name_vi }} ({{ el.code }})</span></td>
+              <td><span class="pill-soft">{{ el.tier }}</span></td>
+              <td>{% for s in el.strong %}<span class="pill" style="background:{{ s.color }};">{{ s.emoji }} {{ s.name_vi }}</span> {% endfor %}</td>
+              <td>{% for w in el.weak %}<span class="pill" style="background:{{ w.color }};">{{ w.emoji }} {{ w.name_vi }}</span> {% endfor %}</td>
+              <td>{{ "{:,}".format(el.hab_cost) }} 🪙</td>
+              <td>{{ "{:,}".format(el.hab_cap) }} 🪙</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout ok">
+        <strong>✨ Cách Săn Rồng Hệ Thuần Khiết (Pure) &amp; Nguyên Thủy (Primal):</strong>
+        Lai theo các công thức đích danh bên dưới (hoặc ghép 2 rồng <strong>Epic / Legendary</strong> bất kỳ có gắn <strong>🥚 Ngọc Lai Tạo</strong> để mở khóa đột biến ra <code>#121 Thuần Khiết Long</code> &amp; <code>#125 Nguyên Thủy Long</code>!). Riêng <code>#126 Bá Vương Nguyên Thủy (Mythic)</code> có trong <strong>Rương Mythic</strong> (<code>/shop</code>) và triệu hồi bằng Mảnh!
+      </div>
+
+      <div class="pp-grid">
+        {% for d in wiki.pure_primal_dragons %}
+        <div class="pp-card">
+          <div class="pp-head">
+            <img src="{{ d.sprite }}" alt="{{ d.name_vi }}">
+            <div>
+              <div style="font-weight:900; font-size:15px;">#{{ d.id }} {{ d.name_vi }}</div>
+              <div style="font-size:11.5px; color:var(--muted); margin-bottom:5px;">{{ d.name_en }} • <span style="color:{{ d.rarity_color }}; font-weight:900;">Rarity {{ d.rarity }}</span></div>
+              <div>{% for e in d.elements %}<span class="pill" style="background:{{ e.color }};">{{ e.emoji }} {{ e.name_vi }}</span> {% endfor %}</div>
+            </div>
+          </div>
+          <div class="pp-meta"><strong>✦ Nội tại:</strong> {{ d.passive }} — {{ d.passive_desc }}</div>
+          {% if d.recipes %}
+          <div class="pp-meta"><strong>🥚 Công thức lai:</strong><br>{% for r in d.recipes %}• {{ r }}<br>{% endfor %}</div>
+          {% else %}
+          <div class="pp-meta"><strong>🎁 Cách sở hữu:</strong> Rương Thần Thoại Mythic (<code>/shop</code>) &amp; Triệu hồi Mảnh.</div>
+          {% endif %}
+        </div>
+        {% endfor %}
+      </div>
+    </section>
+
+    <!-- 4. COMBAT RANK & DRAGON PERKS -->
+    <section class="sec" id="rank-perks" data-search="hạng chiến đấu đồng bạc vàng bạch kim ngọc rồng perks phượng hoàng công phá sinh mệnh lai tạo">
+      <div class="sec-head">
+        <h3>🏅 4. Hạng Chiến Đấu &amp; Ngọc Rồng (Dragon Perks)</h3>
+        <span class="sec-tag">/ngoc</span>
+      </div>
+      <div class="two-col">
+        <div>
+          <h4 style="color:#fde047; margin-bottom:8px;">🏅 Hạng Chiến Đấu Riêng Từng Rồng</h4>
+          <p class="lead" style="margin-bottom:8px;">Mỗi lần thắng <code>/dau</code>, vượt ải <code>/phoban</code> hoặc đánh <code>/boss</code>, cả 3 rồng trong đội hình đều được +1 điểm hạ gục để thăng hạng vĩnh viễn:</p>
+          <div class="tbl-wrap">
+            <table>
+              <thead><tr><th>Hạng</th><th>Hạ gục cần</th><th>Thưởng HP &amp; ATK</th></tr></thead>
+              <tbody>
+                {% for r in wiki.ranks %}
+                <tr>
+                  <td><strong>{{ r.emoji }} {{ r.name_vi }}</strong></td>
+                  <td>{{ r.min_kills }}+ trận</td>
+                  <td style="color:var(--emerald); font-weight:800;">+{{ r.bonus_pct }}%</td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div>
+          <h4 style="color:#c084fc; margin-bottom:8px;">💎 4 Loại Ngọc Rồng (2 Ô / Rồng • Tối đa Lv.3)</h4>
+          <p class="lead" style="margin-bottom:8px;">
+            Chi phí nâng cấp cùng loại: <strong>Lv.1 = 1 viên</strong> • <strong>Lv.2 = +1 viên</strong> (tổng 2) • <strong>Lv.3 MAX = +2 viên</strong> (tổng 4 viên). Tháo Ngọc được hoàn lại 1 viên!
+          </p>
+          <div class="tbl-wrap">
+            <table>
+              <thead><tr><th>Loại Ngọc</th><th>Lv.1 / Lv.2 / Lv.3</th><th>Tác Dụng</th></tr></thead>
+              <tbody>
+                {% for p in wiki.perks %}
+                <tr>
+                  <td><strong>{{ p.emoji }} {{ p.name_vi }}</strong></td>
+                  <td style="color:var(--gold); font-weight:800; white-space:nowrap;">{{ p.lv1 }}% / {{ p.lv2 }}% / {{ p.lv3 }}%</td>
+                  <td style="font-size:12px;">{{ p.desc }}</td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+      <div class="callout">
+        <strong>🔍 Kiếm &amp; Mua Ngọc Rồng ở đâu?</strong> Cày miễn phí tại <strong>📚 Bộ Sưu Tập (<code>/bosuutap</code>)</strong> &amp; <strong>⚔️ Rương Bang Hội 3 Ngày (<code>/banghoi</code>)</strong>, hoặc mua nhanh trong <strong>💎 <code>/shop</code></strong> (<code>perk_chest</code> 40💎, <code>perk_phoenix</code> 65💎).
+      </div>
+    </section>
+
+    <!-- 5. EMPOWER & JOKER ORBS -->
+    <section class="sec" id="empower-joker" data-search="nâng sao empower triệu hồi summon mảnh vạn năng joker orbs happy hour cuối tuần">
+      <div class="sec-head">
+        <h3>⭐ 5. Nâng Sao (0★→5★), Triệu Hồi &amp; 🃏 Mảnh Vạn Năng</h3>
+        <span class="sec-tag">/manh • /nangsao • /trieuhoi</span>
+      </div>
+      <div class="callout warn">
+        <strong>🎉 Happy Hour Cuối Tuần (Thứ 7 &amp; Chủ Nhật theo giờ VN):</strong>
+        Ngày thường (T2–T6) chỉ dùng tối đa <strong>20% Mảnh Vạn Năng</strong> cùng bậc hiếm. Vào <strong>Thứ 7 &amp; Chủ Nhật</strong>, bạn được dùng tối đa tới <strong>99 🃏 Mảnh Vạn Năng</strong> cho cả <code>/nangsao</code> lẫn <code>/trieuhoi</code> (điều kiện duy nhất: phải có <strong>≥ 1 mảnh thật</strong> của loài rồng đó)!
+      </div>
+      <div class="two-col">
+        <div>
+          <h4 style="color:#fde047; margin-bottom:6px;">⭐ Chi Phí Nâng Sao (Empower)</h4>
+          <div class="tbl-wrap">
+            <table>
+              <thead><tr><th>Mốc Sao</th><th>Mảnh Cần</th><th>Tăng HP/ATK</th><th>Joker (Thường / T7-CN)</th></tr></thead>
+              <tbody>
+                {% for e in wiki.empower_rows %}
+                <tr>
+                  <td><strong>{{ "★" * e.star }} ({{ e.star }}★)</strong></td>
+                  <td>{{ e.cost }} mảnh</td>
+                  <td style="color:var(--emerald); font-weight:800;">+{{ e.mult_pct }}%</td>
+                  <td>{{ e.weekday_joker }} / <strong style="color:var(--gold);">{{ e.happy_joker }}</strong></td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div>
+          <h4 style="color:#7dd3fc; margin-bottom:6px;">🥚 Chi Phí Triệu Hồi (Summon)</h4>
+          <div class="tbl-wrap">
+            <table>
+              <thead><tr><th>Bậc Hiếm</th><th>Mảnh Cần</th><th>Joker (Thường / T7-CN)</th></tr></thead>
+              <tbody>
+                {% for s in wiki.summon_rows %}
+                <tr>
+                  <td><span class="pill" style="background:{{ s.color }}; color:#090d1a;">{{ s.name_vi }} ({{ s.rarity }})</span></td>
+                  <td><strong>{{ s.cost }}</strong> mảnh</td>
+                  <td>{{ s.weekday_joker }} / <strong style="color:var(--gold);">{{ s.happy_joker }}</strong></td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6. 2-ALLIANCE RIVALRY -->
+    <section class="sec" id="alliance" data-search="bang hội hỏa diệm hội băng nguyệt hội bang chủ bang phó trưởng lão rương 3 ngày đại chiến">
+      <div class="sec-head">
+        <h3>⚔️ 6. Đại Chiến 2 Bang Hội &amp; Rương 3 Ngày</h3>
+        <span class="sec-tag">/banghoi • 0 Gems Fairplay</span>
+      </div>
+      <div class="two-col" style="margin-bottom:12px;">
+        {% for a in wiki.alliances %}
+        <div class="mini-card">
+          <h4>{{ a.emoji }} {{ a.name_vi }}</h4>
+          <p><em>"{{ a.motto_vi }}"</em></p>
+          <p style="margin-top:6px;">Có Đại Bản Doanh riêng, Cấp Bang <code>Lv.1 → Lv.{{ wiki.alliance_max_level }}</code>, Thông Báo riêng &amp; bảng xếp hạng đóng góp nội bộ.</p>
+        </div>
+        {% endfor %}
+      </div>
+
+      <div class="two-col">
+        <div>
+          <h4 style="color:#fde047; margin-bottom:6px;">👑 Cơ Cấu 4 Chức Vụ &amp; Quyền Hạn</h4>
+          <div class="tbl-wrap">
+            <table>
+              <thead><tr><th>Chức Vụ</th><th>Số Lượng</th><th>Quyền Quản Lý</th></tr></thead>
+              <tbody>
+                <tr><td><strong>👑 Bang Chủ</strong></td><td>1 / bang</td><td>Toàn quyền: Thăng/Giáng mọi cấp, Nhường Ngôi, Sửa Thông Báo &amp; Mời rời bang.</td></tr>
+                <tr><td><strong>⚔️ Bang Phó</strong></td><td>Tối đa 2</td><td>Thăng/Giáng Trưởng Lão ↔ Thành Viên, Sửa Thông Báo, Mời Thành Viên thường rời bang.</td></tr>
+                <tr><td><strong>🛡️ Trưởng Lão</strong></td><td>Tối đa 2</td><td>Huy hiệu trụ cột danh dự hiển thị riêng tại Đại Bản Doanh.</td></tr>
+                <tr><td><strong>🐉 Thành Viên</strong></td><td>Không giới hạn</td><td>Cày điểm Rương 3 Ngày, nhận thưởng Bang &amp; tự do rời bang khi cần.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div>
+          <h4 style="color:#7dd3fc; margin-bottom:6px;">🔄 4 Chủ Đề Cày Điểm (Xoay Vòng 3 Ngày)</h4>
+          <div class="tbl-wrap">
+            <table>
+              <thead><tr><th>Chủ Đề</th><th>Cách Kiếm Điểm</th></tr></thead>
+              <tbody>
+                {% for th in wiki.alliance_themes %}
+                <tr>
+                  <td style="white-space:nowrap;"><strong>{{ th.emoji }} {{ th.name_vi }}</strong></td>
+                  <td style="font-size:12.2px;">{{ th.rule_vi | replace('**', '') | replace('*', '') | replace('`', '') }}</td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="callout warn">
+        <strong>⚖️ Luật Fairplay &amp; Chống Farm Điểm:</strong>
+        (1) 2 Bang lệch tối đa <strong>1 thành viên</strong>; đổi bang chờ <strong>7 ngày</strong> chống nhảy kèo phút chót.
+        (2) Cần đóng góp tối thiểu <strong>{{ wiki.alliance_min_pts }} điểm/chu kỳ</strong> để nhận Rương.
+        (3) Đánh đồng đội <strong>CÙNG BANG</strong> trong <code>/dau</code> vẫn tính ELO nhưng <strong>KHÔNG cộng điểm Bang</strong> — đánh thắng <strong>BANG ĐỐI THỦ</strong> được thưởng nóng <strong>+18 điểm (+50%)</strong>!
+      </div>
+
+      <h4 style="color:#4ade80; margin:12px 0 6px;">📦 6 Mốc Rương Bang Hội (+ 🏆 Quà Thắng Bang)</h4>
+      <div class="tbl-wrap">
+        <table>
+          <thead><tr><th>Cấp Rương</th><th>Điểm Bang Cần</th><th>Vàng</th><th>Trái Cây</th><th>🃏 Mảnh Vạn Năng</th><th>💎 Ngọc Rồng</th></tr></thead>
+          <tbody>
+            {% for ch in wiki.alliance_chests %}
+            <tr>
+              <td><strong>Rương Cấp {{ ch.tier }}</strong></td>
+              <td>{{ ch.points }}đ</td>
+              <td>+{{ "{:,}".format(ch.gold) }} 🪙</td>
+              <td>+{{ "{:,}".format(ch.food) }} 🍖</td>
+              <td>{{ ch.jokers }}</td>
+              <td>{{ ch.perks }}</td>
+            </tr>
+            {% endfor %}
+            <tr style="background:rgba(245,158,11,0.13);">
+              <td><strong>🏆 Quà Thắng Bang</strong></td>
+              <td>Nhiều điểm hơn</td>
+              <td><strong>+{{ "{:,}".format(wiki.alliance_victory_gold) }} 🪙</strong></td>
+              <td><strong>+{{ "{:,}".format(wiki.alliance_victory_food) }} 🍖</strong></td>
+              <td><strong>+15 🃏(L)</strong></td>
+              <td><strong>+1 🔥 Ngọc Phượng Hoàng</strong></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 7. COLLECTIONS & SHINY -->
+    <section class="sec" id="collections" data-search="bộ sưu tập collections shiny đột biến quà thưởng">
+      <div class="sec-head">
+        <h3>📚 7. Sổ Bộ Sưu Tập Rồng &amp; 4 Mốc Shiny ({{ wiki.collections|length }} Bộ)</h3>
+        <span class="sec-tag">/bosuutap</span>
+      </div>
+      <div class="tbl-wrap">
+        <table>
+          <thead><tr><th>Bộ Sưu Tập</th><th>Loại</th><th>Điều Kiện Hoàn Thành</th><th>Phần Thưởng (0 Gems)</th></tr></thead>
+          <tbody>
+            {% for c in wiki.collections %}
+            <tr>
+              <td style="white-space:nowrap;"><strong>{{ c.emoji }} {{ c.name_vi }}</strong></td>
+              <td>
+                {% if c.kind == 'SHINY' %}
+                <span class="pill" style="background:linear-gradient(90deg,#ec4899,#8b5cf6);">✨ SHINY</span>
+                {% else %}
+                <span class="pill-soft">🐉 Loài</span>
+                {% endif %}
+              </td>
+              <td style="font-size:12px; color:#cbd5e1;">{{ c.req_txt }}</td>
+              <td style="font-size:12.2px; color:var(--gold); font-weight:700;">{{ c.rewards }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 8. PVE, BOSS, EXPEDITIONS, MARKET, FARM RAID -->
+    <section class="sec" id="pve-world" data-search="phó bản boss thế giới thám hiểm chợ giao dịch trade trộm vườn farm raid">
+      <div class="sec-head">
+        <h3>🏰 8. Phó Bản Tuần, Boss Thế Giới, Thám Hiểm, Chợ &amp; Trộm Vườn</h3>
+        <span class="sec-tag">/phoban • /boss • /thamhiem • /trade • /trom</span>
+      </div>
+      <div class="two-col">
+        <div class="mini-card">
+          <h4>🏰 Phó Bản Vượt Ải Tuần (<code>/phoban</code>)</h4>
+          <p>Reset <strong>00:00 Thứ 2</strong> hàng tuần, gồm 3 nhánh × 6 ải. Thua trận không mất lượt — thoải mái chỉnh team khắc hệ!</p>
+          <ul>
+            {% for d in wiki.dungeons %}
+            <li><strong>{{ d.emoji }} {{ d.name_vi }}:</strong> {{ d.desc }} *(Ải 6: +{{ "{:,}".format(d.boss_gold) }}🪙, +{{ "{:,}".format(d.boss_food) }}🍖)*</li>
+            {% endfor %}
+          </ul>
+        </div>
+        <div class="mini-card">
+          <h4>🐉 Boss Thế Giới Co-op (<code>/boss</code>)</h4>
+          <p>Mỗi ngày 00:00 xuất hiện 1 Boss chung toàn server (3 lượt/ngày, VIP 6 được 4 lượt), <strong>HP &amp; Level tự động scale theo lực chiến server</strong>.</p>
+          <ul>
+            <li><strong>Quà hạ Boss (mọi người có đánh):</strong> +{{ wiki.boss_clear.orbs }} Mảnh Boss, +{{ "{:,}".format(wiki.boss_clear.gold) }}🪙, +{{ "{:,}".format(wiki.boss_clear.food) }}🍖.</li>
+            <li><strong>Thưởng Hạng Sát Thương (chống KS!):</strong> Top 1 (+{{ wiki.boss_clear.ranks[1].orbs }} Mảnh, +15k🪙), Top 2 (+{{ wiki.boss_clear.ranks[2].orbs }} Mảnh, +10k🪙), Top 3 (+{{ wiki.boss_clear.ranks[3].orbs }} Mảnh, +6k🪙).</li>
+          </ul>
+        </div>
+        <div class="mini-card">
+          <h4>🧭 Thám Hiểm Kho Rồng (<code>/thamhiem</code>)</h4>
+          <p>Cử 1–3 rồng rảnh đi thám hiểm <strong>4h / 8h / 12h</strong> (đúng hệ yêu cầu thưởng thêm <strong>+25% → +75%</strong>):</p>
+          <ul>
+            {% for z in wiki.expeditions %}
+            <li><strong>{{ z.emoji }} {{ z.name_vi }}:</strong> Ưu tiên hệ {% for e in z.bonus_elements %}{{ e.emoji }}{{ e.name_vi }} {% endfor %}</li>
+            {% endfor %}
+          </ul>
+        </div>
+        <div class="mini-card">
+          <h4>🏪 Chợ Giao Dịch (<code>/trade</code>) &amp; 🕵️ Trộm Vườn (<code>/trom</code>)</h4>
+          <ul>
+            <li><strong>Chợ 3 tab (<code>/trade</code>):</strong> Đăng bán <strong>Rồng</strong> hoặc <strong>Trái Cây</strong> lấy Vàng (thuế 5%) hoặc Gems (thuế 0%), và đổi <strong>Mảnh Rồng</strong> 1-1.</li>
+            <li><strong>Trộm Vườn (<code>/trom</code>):</strong> Lẻn vặt tối đa 40% Trái Cây quả chín (tối đa 3 lần/ngày), có thể <strong>🔥 Báo Thù x1.5</strong> hoặc mua <strong>🛡️ Khiên 12h (5,000🪙)</strong> bảo vệ vườn!</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- 9. VIP & GEM SHOP -->
+    <section class="sec" id="vip-shop" data-search="vip donate gems shop cửa hàng lưới hoàng kim đá bảo toàn rương mythic thẻ tháng">
+      <div class="sec-head">
+        <h3>👑 9. Hệ Thống VIP Tích Lũy (VIP 1–6) &amp; Cửa Hàng Gems</h3>
+        <span class="sec-tag">/vip • /shop</span>
+      </div>
+      <div class="callout ok">
+        <strong>🛡️ Cam Kết Cân Bằng 100%:</strong> VIP chỉ tăng tốc tiện ích (giảm thời gian chờ, tăng % Vàng/Food, thêm lượt hoạt động) — <strong>TUYỆT ĐỐI KHÔNG cộng chỉ số HP/ATK ẩn trong PvP</strong>! Tổng Gems Donate tích lũy vĩnh viễn không bao giờ tụt cấp.
+      </div>
+      <h4 style="color:#fde047; margin:10px 0 6px;">👑 Bảng Đặc Quyền VIP 1 → VIP 6</h4>
+      <div class="tbl-wrap">
+        <table>
+          <thead><tr><th>Cấp VIP</th><th>Tổng Gems Nạp</th><th>Giảm Thời Gian Chờ</th><th>Tăng % Vàng &amp; Food</th><th>Đặc Quyền Thêm</th></tr></thead>
+          <tbody>
+            {% for v in wiki.vip_rows %}
+            <tr>
+              <td><strong>{{ v.emoji }} VIP {{ v.level }} — {{ v.name_vi }}</strong></td>
+              <td>{{ "{:,}".format(v.min_gems) }} 💎</td>
+              <td style="color:var(--cyan); font-weight:800;">-{{ v.time_pct }}%</td>
+              <td style="color:var(--emerald); font-weight:800;">+{{ v.res_pct }}%</td>
+              <td style="font-size:12px;">{{ v.perk_summary }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      <h4 style="color:#f472b6; margin:14px 0 6px;">💎 Danh Mục Cửa Hàng Gems (<code>/shop</code>)</h4>
+      <div class="tbl-wrap">
+        <table>
+          <thead><tr><th>Mã Vật Phẩm</th><th>Tên Vật Phẩm</th><th>Giá</th><th>Công Dụng</th></tr></thead>
+          <tbody>
+            {% for s in wiki.shop_rows %}
+            <tr>
+              <td><span class="cmd-code">{{ s.code }}</span></td>
+              <td><strong>{{ s.name_vi }}</strong></td>
+              <td style="color:#f472b6; font-weight:900; white-space:nowrap;">💎 {{ s.cost_gems }}</td>
+              <td style="font-size:12.5px; color:#cbd5e1;">{{ s.desc }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div id="toast">📋 Đã copy lệnh!</div>
+
+<script>
+function copyCmd(cmd) {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(cmd).catch(() => {});
+  }
+  const t = document.getElementById('toast');
+  t.textContent = '📋 Đã copy: ' + cmd;
+  t.classList.add('show');
+  clearTimeout(window.__toastTimer);
+  window.__toastTimer = setTimeout(() => t.classList.remove('show'), 1800);
+}
+
+function filterWiki() {
+  const q = (document.getElementById('wiki-search').value || '').trim().toLowerCase();
+  const sections = document.querySelectorAll('main > section.sec');
+  const cmdItems = document.querySelectorAll('.cmd-item');
+
+  cmdItems.forEach(item => {
+    const txt = (item.dataset.cmd || '') + ' ' + item.textContent.toLowerCase();
+    item.classList.toggle('hidden', q !== '' && !txt.includes(q));
+  });
+
+  sections.forEach(sec => {
+    if (!q) {
+      sec.classList.remove('hidden');
+      return;
+    }
+    const hay = ((sec.dataset.search || '') + ' ' + sec.textContent).toLowerCase();
+    sec.classList.toggle('hidden', !hay.includes(q));
+  });
+}
+
+// Keyboard shortcut '/' focuses search bar
+document.addEventListener('keydown', e => {
+  if (e.key === '/' && document.activeElement.tagName !== 'INPUT') {
+    e.preventDefault();
+    document.getElementById('wiki-search').focus();
+  }
+});
+
+// Active TOC highlight on scroll
+const tocLinks = Array.from(document.querySelectorAll('.toc-link'));
+const secs = Array.from(document.querySelectorAll('main > section.sec'));
+window.addEventListener('scroll', () => {
+  let current = secs[0]?.id || '';
+  for (const s of secs) {
+    if (s.classList.contains('hidden')) continue;
+    const rect = s.getBoundingClientRect();
+    if (rect.top <= 130) current = s.id;
+  }
+  tocLinks.forEach(a => a.classList.toggle('active', a.getAttribute('href') === '#' + current));
+}, { passive: true });
+</script>
+</body>
+</html>
