@@ -121,7 +121,7 @@ class ProgressionCog(commands.Cog):
 
     @app_commands.command(
         name="tui",
-        description="Mở Túi Đồ & Hành Trang 4 tab: Tài nguyên, Lưới Vàng/Đá Lai, toàn bộ Kho Mảnh, Ngọc Rồng, Mảnh Vạn Năng & VIP!",
+        description="Mở Túi Đồ 4 tab: Tài nguyên, Lưới Vàng, Kho Mảnh Rồng, Ngọc Rồng, Mảnh Vạn Năng & VIP!",
     )
     @app_commands.describe(nguoi_choi="Xem hành trang công khai của đồng đội (bỏ trống để xem túi của bạn)")
     async def cmd_inventory(self, interaction: discord.Interaction, nguoi_choi: discord.Member | None = None) -> None:
