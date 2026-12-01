@@ -266,8 +266,15 @@ class CombatWildCog(commands.Cog):
 
         week_id, rule = get_current_week_info()
         team_info = await get_player_team(self.bot.db, self.bot.catalog, interaction.user.id)
-        emb = build_team_embed(self.bot.catalog, interaction.user.display_name, team_info, week_id, rule)
         view = TeamBuilderView(self.bot, interaction.user.id, interaction.user.display_name, dragons, team_info, rule)
+        emb = build_team_embed(
+            self.bot.catalog,
+            interaction.user.display_name,
+            team_info,
+            week_id,
+            rule,
+            active_slot=view.active_slot,
+        )
         if notes:
             await interaction.followup.send(
                 content=f"✅ Đã cập nhật đội hình: {' • '.join(notes)}", embed=emb, view=view

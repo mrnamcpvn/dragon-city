@@ -71,6 +71,7 @@ def build_team_embed(
     team_info: dict[str, Any],
     week_id: str,
     rule: ArenaRule,
+    active_slot: int | None = None,
 ) -> discord.Embed:
     slots = team_info["slots"]
     has_custom = team_info["has_custom_team"]
@@ -88,7 +89,7 @@ def build_team_embed(
     else:
         status_line = f"🤖 Chưa gán thủ công — `/dau` sẽ tạm lấy **Top 3 rồng mạnh nhất hợp Luật Tuần** (*{rule.name_vi}*)."
         color = discord.Color.blurple()
-        mode_line = "💡 Hãy chọn rồng vào **Slot 1 → Slot 3** bên dưới hoặc bấm **⚡ Auto Xếp Hợp Luật**!"
+        mode_line = "💡 Bấm chọn **Slot 1 / 2 / 3** rồi chọn rồng ở menu bên dưới, hoặc bấm **⚡ Auto Xếp Hợp Luật**!"
 
     emb = discord.Embed(
         title=f"🛡️ Đội Hình Đấu Trường 3v3 của {username}",
@@ -98,8 +99,13 @@ def build_team_embed(
 
     for idx in (1, 2, 3):
         d = slots.get(idx)
+        active_mark = "  👈 Đang chọn" if active_slot == idx else ""
         if d is None:
-            emb.add_field(name=role_names[idx], value="⬜ *Trống — chọn rồng ở menu bên dưới*", inline=False)
+            emb.add_field(
+                name=f"{role_names[idx]}{active_mark}",
+                value="⬜ *Trống — chọn rồng ở menu bên dưới*",
+                inline=False,
+            )
             continue
         sp = catalog.dragons[d["species_id"]]
         els = "".join(catalog.elements[e].emoji for e in sp.elements)
@@ -112,7 +118,7 @@ def build_team_embed(
             lv_badge = f" Lv.{sk_lv}" if sk_lv > 1 else ""
             sk_parts.append(f"{catalog.elements[sk.element].emoji}{sk.name_vi}{lv_badge}")
         emb.add_field(
-            name=f"{role_names[idx]} — `#{d['species_id']}` {d['name_vi']}{shiny_txt} ({d['rarity']})",
+            name=f"{role_names[idx]} — `#{d['species_id']}` {d['name_vi']}{shiny_txt} ({d['rarity']}){active_mark}",
             value=(
                 f"{els} **Lv.{d['level']}{star_txt}** • 💪 `{cp:,} CP` "
                 f"(❤️{d['stats']['hp']:,} ⚔️{d['stats']['atk']:,} ⚡{d['stats']['spd']})\n"
@@ -121,8 +127,69 @@ def build_team_embed(
             inline=False,
         )
 
-    emb.set_footer(text="Mẹo: Chọn con rồng đang nằm ở slot khác sẽ tự động hoán đổi vị trí 2 slot! Dùng /renluyen để đổi & nâng cấp skill.")
+    emb.set_footer(text="Mẹo: Chọn rồng đang ở slot khác sẽ tự hoán đổi 2 slot • Dùng nút Trang Trước/Sau để chọn mọi con rồng!")
     return emb
+
+
+_TEAM_DRAGONS_PER_PAGE = 15
+
+
+def _is_dragon_banned_by_rule(catalog: GameCatalog, species_id: str, rule: ArenaRule) -> bool:
+    sp = catalog.dragons[species_id]
+    return (sp.rarity in rule.banned_rarities) or any(el in rule.banned_elements for el in sp.elements)
+
+
+class _TeamSlotButton(discord.ui.Button):
+    def __init__(self, slot_index: int, is_active: bool, has_dragon: bool) -> None:
+        icons = {1: "⚔️", 2: "🛡️", 3: "🔥"}
+        label = f"Slot {slot_index}" + (" ✓" if has_dragon else "")
+        super().__init__(
+            label=label,
+            emoji=icons[slot_index],
+            style=discord.ButtonStyle.primary if is_active else discord.ButtonStyle.secondary,
+            row=0,
+        )
+        self.slot_index = slot_index
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        view: TeamBuilderView = self.view
+        await interaction.response.defer()
+        view.active_slot = self.slot_index
+        await view.refresh(interaction)
+
+
+class _TeamFilterButton(discord.ui.Button):
+    def __init__(self, only_legal: bool) -> None:
+        super().__init__(
+            label="Chỉ Hợp Luật" if only_legal else "Lọc Hợp Luật",
+            emoji="🎯" if only_legal else "🔍",
+            style=discord.ButtonStyle.success if only_legal else discord.ButtonStyle.secondary,
+            row=0,
+        )
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        view: TeamBuilderView = self.view
+        await interaction.response.defer()
+        view.only_legal = not view.only_legal
+        view.page = 0
+        await view.refresh(interaction)
+
+
+class _TeamPageButton(discord.ui.Button):
+    def __init__(self, delta: int, label: str, disabled: bool) -> None:
+        super().__init__(
+            label=label,
+            style=discord.ButtonStyle.secondary,
+            disabled=disabled,
+            row=2,
+        )
+        self.delta = delta
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        view: TeamBuilderView = self.view
+        await interaction.response.defer()
+        view.page = max(0, view.page + self.delta)
+        await view.refresh(interaction)
 
 
 class _TeamSlotSelect(discord.ui.Select):
@@ -130,42 +197,38 @@ class _TeamSlotSelect(discord.ui.Select):
         self,
         catalog: GameCatalog,
         slot_index: int,
-        dragons: list[dict[str, Any]],
+        page_dragons: list[dict[str, Any]],
+        slot_by_uid: dict[str, int],
         current_uid: str | None,
         rule: ArenaRule,
+        page: int,
+        total_pages: int,
     ) -> None:
         self.slot_index = slot_index
-        ranked = sorted(
-            dragons,
-            key=lambda d: (
-                1 if d["dragon_uid"] == current_uid else 0,
-                calc_dragon_power(d["stats"]),
-                int(d["level"]),
-                int(d["stars"]),
-            ),
-            reverse=True,
-        )
         options: list[discord.SelectOption] = []
-        for d in ranked[:25]:
+        for d in page_dragons[:_TEAM_DRAGONS_PER_PAGE]:
             sp = catalog.dragons[d["species_id"]]
-            banned = (sp.rarity in rule.banned_rarities) or any(el in rule.banned_elements for el in sp.elements)
+            banned = _is_dragon_banned_by_rule(catalog, d["species_id"], rule)
             cp = calc_dragon_power(d["stats"])
             star_txt = f" {d['stars']}★" if d["stars"] else ""
+            assigned = slot_by_uid.get(d["dragon_uid"])
+            slot_tag = f" [S{assigned}]" if assigned else ""
             prefix = "🚫" if banned else "✅"
             els = "/".join(catalog.elements[e].name_vi for e in sp.elements)
             options.append(
                 discord.SelectOption(
-                    label=f"#{d['species_id']} {d['name_vi']} (Lv.{d['level']}{star_txt} • {d['rarity']})"[:100],
+                    label=f"#{d['species_id']} {d['name_vi']} (Lv.{d['level']}{star_txt} • {d['rarity']}){slot_tag}"[:100],
                     value=d["dragon_uid"],
                     emoji=prefix,
                     description=f"{cp:,} CP • {els}"[:100],
                     default=(d["dragon_uid"] == current_uid),
                 )
             )
+        page_suffix = f" (Trang {page + 1}/{total_pages})" if total_pages > 1 else ""
         super().__init__(
-            placeholder=f"Gán Rồng vào Slot {slot_index}...",
+            placeholder=f"Chọn Rồng cho Slot {slot_index}{page_suffix}...",
             options=options,
-            row=slot_index - 1,
+            row=1,
         )
 
     async def callback(self, interaction: discord.Interaction) -> None:
@@ -176,6 +239,12 @@ class _TeamSlotSelect(discord.ui.Select):
                 view.bot.db, view.bot.catalog, view.owner_id, self.slot_index, self.values[0]
             )
             swap_note = f" (tự hoán đổi với Slot {res['swapped_with_slot']})" if res["swapped_with_slot"] else ""
+            # Auto-advance active_slot to the next empty slot for fast 3-click setup
+            next_team = await get_player_team(view.bot.db, view.bot.catalog, view.owner_id)
+            for candidate in (1, 2, 3):
+                if next_team["slots"].get(candidate) is None:
+                    view.active_slot = candidate
+                    break
             await view.refresh(
                 interaction,
                 note=f"✅ Đã xếp **{res['dragon_name']}** vào **Slot {self.slot_index}**{swap_note}!",
@@ -184,7 +253,38 @@ class _TeamSlotSelect(discord.ui.Select):
             await interaction.followup.send(f"⚠️ {exc}", ephemeral=True)
 
 
+class _TeamActionButton(discord.ui.Button):
+    def __init__(self, action: str, label: str, emoji: str, style: discord.ButtonStyle, row: int) -> None:
+        super().__init__(label=label, emoji=emoji, style=style, row=row)
+        self.action = action
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        view: TeamBuilderView = self.view
+        await interaction.response.defer()
+        if self.action == "auto_fill":
+            _, rule = get_current_week_info()
+            try:
+                await auto_fill_team_for_rule(view.bot.db, view.bot.catalog, view.owner_id, rule)
+                await view.refresh(
+                    interaction,
+                    note=f"⚡ Đã tự động xếp Top 3 rồng hợp Luật Tuần **{rule.name_vi}**!",
+                )
+            except ValueError as exc:
+                await interaction.followup.send(f"⚠️ {exc}", ephemeral=True)
+        elif self.action == "clear":
+            await clear_player_team(view.bot.db, view.bot.catalog, view.owner_id)
+            view.active_slot = 1
+            await view.refresh(
+                interaction,
+                note="🗑️ Đã xóa đội hình thủ công — `/dau` sẽ tự chọn Top 3 mạnh nhất.",
+            )
+        else:
+            await view.refresh(interaction)
+
+
 class TeamBuilderView(_OwnerGuardView):
+    """Single-select paginated team builder (keeps Discord component payload < 4 KB for any roster size)."""
+
     def __init__(
         self,
         bot: "DragonRealmBot",
@@ -193,63 +293,114 @@ class TeamBuilderView(_OwnerGuardView):
         dragons: list[dict[str, Any]],
         team_info: dict[str, Any],
         rule: ArenaRule,
+        active_slot: int | None = None,
     ) -> None:
         super().__init__(bot, owner_id)
         self.username = username
-        self._selects: list[_TeamSlotSelect] = []
-        self._rebuild_selects(dragons, team_info, rule)
+        if active_slot in (1, 2, 3):
+            self.active_slot = active_slot
+        else:
+            self.active_slot = next(
+                (i for i in (1, 2, 3) if team_info["slots"].get(i) is None),
+                1,
+            )
+        self.page = 0
+        self.only_legal = False
+        self._rebuild_ui(dragons, team_info, rule)
 
-    def _rebuild_selects(
+    def _filtered_sorted_dragons(
+        self, dragons: list[dict[str, Any]], rule: ArenaRule
+    ) -> list[dict[str, Any]]:
+        pool = dragons
+        if self.only_legal:
+            legal = [d for d in dragons if not _is_dragon_banned_by_rule(self.bot.catalog, d["species_id"], rule)]
+            if legal:
+                pool = legal
+        return sorted(
+            pool,
+            key=lambda d: (
+                calc_dragon_power(d["stats"]),
+                int(d["level"]),
+                int(d["stars"]),
+            ),
+            reverse=True,
+        )
+
+    def _rebuild_ui(
         self,
         dragons: list[dict[str, Any]],
         team_info: dict[str, Any],
         rule: ArenaRule,
     ) -> None:
-        for sel in self._selects:
-            self.remove_item(sel)
-        self._selects.clear()
-        if not dragons:
-            return
+        self.clear_items()
+        slots = team_info["slots"]
+        slot_by_uid = {
+            d["dragon_uid"]: idx
+            for idx, d in slots.items()
+            if d is not None
+        }
+
+        # Row 0: Slot switcher (Slot 1 / 2 / 3) + Legal filter toggle
         for idx in (1, 2, 3):
-            cur_d = team_info["slots"].get(idx)
-            sel = _TeamSlotSelect(
-                self.bot.catalog,
-                slot_index=idx,
-                dragons=dragons,
-                current_uid=cur_d["dragon_uid"] if cur_d else None,
-                rule=rule,
+            self.add_item(
+                _TeamSlotButton(
+                    slot_index=idx,
+                    is_active=(idx == self.active_slot),
+                    has_dragon=(slots.get(idx) is not None),
+                )
             )
-            self._selects.append(sel)
-            self.add_item(sel)
+        self.add_item(_TeamFilterButton(only_legal=self.only_legal))
+
+        # Row 1: Single paginated dragon selector (max 15 options -> ~3.4 KB total JSON!)
+        ranked = self._filtered_sorted_dragons(dragons, rule)
+        total_pages = max(1, (len(ranked) + _TEAM_DRAGONS_PER_PAGE - 1) // _TEAM_DRAGONS_PER_PAGE)
+        self.page = max(0, min(self.page, total_pages - 1))
+        start = self.page * _TEAM_DRAGONS_PER_PAGE
+        page_dragons = ranked[start : start + _TEAM_DRAGONS_PER_PAGE]
+        cur_d = slots.get(self.active_slot)
+        if page_dragons:
+            self.add_item(
+                _TeamSlotSelect(
+                    self.bot.catalog,
+                    slot_index=self.active_slot,
+                    page_dragons=page_dragons,
+                    slot_by_uid=slot_by_uid,
+                    current_uid=cur_d["dragon_uid"] if cur_d else None,
+                    rule=rule,
+                    page=self.page,
+                    total_pages=total_pages,
+                )
+            )
+
+        # Row 2: Pagination controls (when > 15 dragons)
+        action_row = 2
+        if total_pages > 1:
+            self.add_item(_TeamPageButton(-1, "◀️ Trang Trước", disabled=(self.page <= 0)))
+            self.add_item(
+                discord.ui.Button(
+                    label=f"Trang {self.page + 1}/{total_pages} ({len(ranked)} rồng)",
+                    style=discord.ButtonStyle.secondary,
+                    disabled=True,
+                    row=2,
+                )
+            )
+            self.add_item(_TeamPageButton(1, "Trang Sau ▶️", disabled=(self.page >= total_pages - 1)))
+            action_row = 3
+
+        # Row 2/3: Quick actions
+        self.add_item(_TeamActionButton("auto_fill", "Auto Xếp Hợp Luật Tuần", "⚡", discord.ButtonStyle.success, row=action_row))
+        self.add_item(_TeamActionButton("clear", "Xóa Đội Hình (Về Auto)", "🗑️", discord.ButtonStyle.danger, row=action_row))
+        self.add_item(_TeamActionButton("refresh", "Làm Mới", "🔄", discord.ButtonStyle.secondary, row=action_row))
 
     async def refresh(self, interaction: discord.Interaction, note: str = "") -> None:
         week_id, rule = get_current_week_info()
         dragons = await list_player_dragons(self.bot.db, self.bot.catalog, self.owner_id)
         team_info = await get_player_team(self.bot.db, self.bot.catalog, self.owner_id)
-        self._rebuild_selects(dragons, team_info, rule)
-        emb = build_team_embed(self.bot.catalog, self.username, team_info, week_id, rule)
-        await interaction.edit_original_response(content=note or None, embed=emb, view=self)
-
-    @discord.ui.button(label="Auto Xếp Hợp Luật Tuần", emoji="⚡", style=discord.ButtonStyle.success, row=3)
-    async def btn_auto_fill(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
-        await interaction.response.defer()
-        _, rule = get_current_week_info()
-        try:
-            await auto_fill_team_for_rule(self.bot.db, self.bot.catalog, self.owner_id, rule)
-            await self.refresh(interaction, note=f"⚡ Đã tự động xếp Top 3 rồng hợp Luật Tuần **{rule.name_vi}**!")
-        except ValueError as exc:
-            await interaction.followup.send(f"⚠️ {exc}", ephemeral=True)
-
-    @discord.ui.button(label="Xóa Đội Hình (Về Auto)", emoji="🗑️", style=discord.ButtonStyle.danger, row=3)
-    async def btn_clear(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
-        await interaction.response.defer()
-        await clear_player_team(self.bot.db, self.bot.catalog, self.owner_id)
-        await self.refresh(interaction, note="🗑️ Đã xóa đội hình thủ công — `/dau` sẽ tự chọn Top 3 mạnh nhất.")
-
-    @discord.ui.button(label="Làm Mới", emoji="🔄", style=discord.ButtonStyle.secondary, row=3)
-    async def btn_refresh(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
-        await interaction.response.defer()
-        await self.refresh(interaction)
+        self._rebuild_ui(dragons, team_info, rule)
+        emb = build_team_embed(
+            self.bot.catalog, self.username, team_info, week_id, rule, active_slot=self.active_slot
+        )
+        await interaction.edit_original_response(content=note or "", embed=emb, view=self)
 
 
 class TeamQuickFixView(_OwnerGuardView):
@@ -280,8 +431,10 @@ class TeamQuickFixView(_OwnerGuardView):
         week_id, rule = get_current_week_info()
         dragons = await list_player_dragons(self.bot.db, self.bot.catalog, self.owner_id)
         team_info = await get_player_team(self.bot.db, self.bot.catalog, self.owner_id)
-        emb = build_team_embed(self.bot.catalog, self.username, team_info, week_id, rule)
         view = TeamBuilderView(self.bot, self.owner_id, self.username, dragons, team_info, rule)
+        emb = build_team_embed(
+            self.bot.catalog, self.username, team_info, week_id, rule, active_slot=view.active_slot
+        )
         await interaction.followup.send(embed=emb, view=view, ephemeral=True)
 
 

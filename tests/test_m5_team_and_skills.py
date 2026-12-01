@@ -351,3 +351,49 @@ async def test_dragon_collection_card_and_paginated_roster_ui(tmp_path: Path):
         assert len(dupes) == 4
     finally:
         await db.close()
+
+
+@pytest.mark.asyncio
+async def test_team_builder_view_payload_stays_compact_for_50_dragons(tmp_path: Path):
+    """Regression: 3x25 selects exceeded Discord's 16KB component ceiling (HTTP 500) once players hit >=25 dragons."""
+    import discord
+    from bot.views.team_training_views import TeamBuilderView, build_team_embed
+
+    catalog = load_catalog(DATA_DIR, active_phase=1)
+    db = await open_db(tmp_path / "team_view_50.db")
+    try:
+        await ensure_player(db, 9001, "Kien", now=1000)
+        species_ids = list(catalog.dragons.keys())[:48]
+        for idx, sid in enumerate(species_ids):
+            await _grant_dragon(db, 9001, sid, level=5 + (idx % 20), stars=idx % 3)
+
+        dragons = await list_player_dragons(db, catalog, 9001)
+        assert len(dragons) == 50  # 2 starters + 48 granted
+
+        await set_team_slot(db, catalog, 9001, 1, dragons[0]["dragon_uid"], now=1001)
+        team_info = await get_player_team(db, catalog, 9001)
+        rule = RULES_BY_ID["pure_academy"]
+
+        class _FakeBot:
+            def __init__(self, db_ref, cat_ref):
+                self.db = db_ref
+                self.catalog = cat_ref
+
+        view = TeamBuilderView(_FakeBot(db, catalog), 9001, "Kien", dragons, team_info, rule)
+        # Slot 1 is filled, Slot 2 is empty -> auto-selects Slot 2!
+        assert view.active_slot == 2
+
+        comps = view.to_components()
+        raw_bytes = len(discord.utils._to_json(comps).encode("utf-8"))
+        # Must stay well below Discord's 16KB internal component threshold
+        assert raw_bytes < 6_000, f"TeamBuilderView components too large: {raw_bytes} bytes"
+        assert len(comps) == 4  # Row 0 slots+filter, Row 1 select, Row 2 pagination, Row 3 actions
+
+        selects = [c for row in comps for c in row["components"] if c["type"] == 3]
+        assert len(selects) == 1
+        assert len(selects[0]["options"]) == 15
+
+        emb = build_team_embed(catalog, "Kien", team_info, "2026-W49", rule, active_slot=view.active_slot)
+        assert "Đang chọn" in emb.fields[1].name
+    finally:
+        await db.close()
