@@ -118,8 +118,28 @@ async def recall_dragon(
         if await is_dragon_on_expedition(db, dragon_uid):
             raise ValueError("Rồng đang đi Thám Hiểm (`/thamhiem`), không thể phân rã.")
 
+        # Protect equipped Dragon Perks from accidental permanent loss on CASCADE delete
+        pk_cur = await db.execute(
+            "SELECT COUNT(*) FROM dragon_perks WHERE dragon_uid = ?",
+            (dragon_uid,),
+        )
+        if int((await pk_cur.fetchone())[0]) > 0:
+            raise ValueError("💎 Rồng đang khảm Ngọc Rồng (`/ngoc`), hãy tháo Ngọc trước khi phân rã để tránh mất Ngọc!")
+
+        # Belt-and-suspenders: ensure not in an active breeding slot, then clean finished historical rows (FK guard)
+        ab_cur = await db.execute(
+            "SELECT 1 FROM breeding_slots WHERE claimed = 0 AND (parent1_uid = ? OR parent2_uid = ?) LIMIT 1",
+            (dragon_uid, dragon_uid),
+        )
+        if await ab_cur.fetchone() is not None:
+            raise ValueError("Rồng đang trong Chuồng Lai (`/lai`), không thể phân rã.")
+
         sp = catalog.dragons[row["species_id"]]
         orbs = calc_recall_orbs(int(row["level"]))
+        await db.execute(
+            "DELETE FROM breeding_slots WHERE claimed = 1 AND (parent1_uid = ? OR parent2_uid = ?)",
+            (dragon_uid, dragon_uid),
+        )
         await db.execute("DELETE FROM player_dragons WHERE dragon_uid = ?", (dragon_uid,))
         total_orbs = await grant_orbs_in_tx(db, user_id, sp.id, orbs)
         await db.execute("COMMIT")

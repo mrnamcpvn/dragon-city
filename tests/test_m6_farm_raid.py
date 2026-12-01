@@ -124,10 +124,12 @@ async def test_raid_anti_griefing_shields_guard_penalty_and_revenge(tmp_path: Pa
         with pytest.raises(ValueError, match=f"{RAID_DAILY_VICTIM_LIMIT}/{RAID_DAILY_VICTIM_LIMIT}"):
             await attempt_farm_raid(db, catalog, 6005, 6004, now=t_after_rec2, rng=_FixedRng(0.10))
 
-        # 6. Target gets Revenge (+15%) against A2!
+        # 6. Target gets Revenge (+15% prob AND x1.5 loot = up to 3,000 Vault cap!) against A2!
         rev = await attempt_farm_raid(db, catalog, 6004, 6002, now=t0 + 200, rng=_FixedRng(0.10))
         assert rev["outcome"] == "SUCCESS" and rev["is_revenge"] is True
         assert rev["success_prob"] >= 75
+        assert rev["food_stolen"] == 3_000  # 1.5x of VAULT_STEAL_CAP (2,000) on 50k vault!
+        assert rev["revenge_bonus"] == 1_000
 
         # 7. Active Shield (8h Gem = 5 Gems, non-stackable) blocks raids 100%!
         gems_before_sh = (await get_balances(db, 6006))["gems"]
@@ -170,6 +172,7 @@ async def test_raid_anti_griefing_shields_guard_penalty_and_revenge(tmp_path: Pa
         emb_caught = build_raid_outcome_embed("A1", caught)
         assert "Radar" in emb_hub.fields[0].name
         assert "BÁO THÙ" in emb_ok.description
+        assert "Báo Thù x1.5" in emb_ok.fields[0].value
         assert "BẮT QUẢ TANG" in emb_caught.title
     finally:
         await db.close()

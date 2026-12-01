@@ -51,7 +51,7 @@ def build_raid_hub_embed(username: str, state: dict[str, Any]) -> discord.Embed:
     if targets:
         lines: list[str] = []
         for t in targets[:10]:
-            rev_tag = " 🔥**BÁO THÙ +15%**" if t["is_revenge"] else ""
+            rev_tag = " 🔥**BÁO THÙ (+15% • x1.5)**" if t["is_revenge"] else ""
             icon = "🎯" if t["can_raid"] else "🔒"
             lines.append(f"{icon} **{t['username']}** — {t['status_note']}{rev_tag}")
         emb.add_field(name="🔭 Radar Vườn Quanh Đảo", value="\n".join(lines), inline=False)
@@ -84,27 +84,32 @@ def build_raid_hub_embed(username: str, state: dict[str, Any]) -> discord.Embed:
 
 
 def build_raid_outcome_embed(attacker_name: str, res: dict[str, Any]) -> discord.Embed:
-    revenge_banner = "🔥 **BÁO THÙ NGỌT NGÀO!** " if res["is_revenge"] else ""
+    revenge_banner = "🔥 **BÁO THÙ NGỌT NGÀO (x1.5)!** " if res["is_revenge"] else ""
+    rev_bonus = int(res.get("revenge_bonus", 0) or 0)
+    rev_note = f" *(gồm +{rev_bonus:,} 🍖 thưởng Báo Thù x1.5)*" if rev_bonus > 0 else ""
     if res["outcome"] == "SUCCESS":
         if res["source"] == "FARM":
             desc = (
                 f"{revenge_banner}Lợi dụng lúc Rồng Gác Vườn **{res['guard_dragon_name']}** đang ngủ gật, "
                 f"**{attacker_name}** đã lẻn vào trang trại **{res['target_name']}** vặt trộm thành công "
-                f"**`+{res['food_stolen']:,} 🍖 Trái Cây`** chín mọng!"
+                f"**`+{res['food_stolen']:,} 🍖 Trái Cây`** chín mọng!{rev_note}"
             )
             title = "🥷 Vặt Trộm Quả Chín Thành Công!"
         else:
             desc = (
                 f"{revenge_banner}Qua mặt được Rồng Gác Vườn **{res['guard_dragon_name']}**, "
                 f"**{attacker_name}** đã lẻn vào kho nhà **{res['target_name']}** cuỗm gọn "
-                f"**`+{res['food_stolen']:,} 🍖 Trái Cây`**!"
+                f"**`+{res['food_stolen']:,} 🍖 Trái Cây`**!{rev_note}"
             )
             title = "🥷 Đột Nhập Kho Trái Cây Thành Công!"
         emb = discord.Embed(title=title, description=desc, color=discord.Color.green())
-        emb.add_field(name="🍖 Chiến Lợi Phẩm", value=f"**+{res['food_stolen']:,} 🍖**", inline=True)
+        loot_val = f"**+{res['food_stolen']:,} 🍖**"
+        if rev_bonus > 0:
+            loot_val += f"\n🔥 *(+{rev_bonus:,} Báo Thù x1.5)*"
+        emb.add_field(name="🍖 Chiến Lợi Phẩm", value=loot_val, inline=True)
         emb.add_field(name="🛡️ Hồi Sức Nạn Nhân", value="Tự bật Khiên **2 giờ**", inline=True)
         emb.add_field(name="🥷 Lượt Còn Hôm Nay", value=f"**{res['attacks_left_today']}/{RAID_DAILY_ATTACK_LIMIT}**", inline=True)
-        emb.set_footer(text=f"Tỷ lệ thành công pha này: {res['success_prob']}% • {res['target_name']} có thể dùng /trom để 🔥 Báo Thù (+15%) hoặc mua 🛡️ Khiên!")
+        emb.set_footer(text=f"Tỷ lệ thành công pha này: {res['success_prob']}% • {res['target_name']} có thể dùng /trom để 🔥 Báo Thù (+15% • x1.5) hoặc mua 🛡️ Khiên!")
         return emb
 
     fine_txt = (
@@ -131,7 +136,7 @@ class _RaidTargetSelect(discord.ui.Select):
     def __init__(self, open_targets: list[dict[str, Any]]) -> None:
         options: list[discord.SelectOption] = []
         for t in open_targets[:25]:
-            rev = "🔥 [BÁO THÙ +15%] " if t["is_revenge"] else ""
+            rev = "🔥 [BÁO THÙ x1.5] " if t["is_revenge"] else ""
             emoji = "🔥" if t["is_revenge"] else ("🌾" if t["ready_farm_food"] > 0 else "🍖")
             options.append(
                 discord.SelectOption(

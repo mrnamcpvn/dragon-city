@@ -92,6 +92,27 @@ async def test_recall_empower_summon_and_13_player_orb_trade(tmp_path: Path):
         assert (await get_player_orbs(db, 5001))["049"] == 20
         await cancel_trade_offer(db, offer2["trade_id"], 5001)
         assert (await get_player_orbs(db, 5001))["049"] == 30
+
+        # Regression: recalling a dragon that previously completed breeding (breeding_slots.claimed=1) MUST NOT fail FK!
+        from bot.engine.breeding_engine import claim_breeding_to_hatchery, start_breeding
+        from bot.engine.perk_rank_engine import equip_or_upgrade_perk, grant_perk_in_tx, unequip_dragon_perk
+
+        bob_dragons = await list_player_dragons(db, catalog, 5002)
+        b1, b2 = bob_dragons[0], bob_dragons[1]
+        br = await start_breeding(db, catalog, 5002, b1["dragon_uid"], b2["dragon_uid"], now=t0)
+        await claim_breeding_to_hatchery(db, catalog, 5002, br["slot_id"], now=br["finish_at"] + 1)
+
+        # Also protect dragons with equipped Perks from accidental dismantling!
+        await db.execute("BEGIN IMMEDIATE")
+        await grant_perk_in_tx(db, 5002, "damage", 1)
+        await db.execute("COMMIT")
+        await equip_or_upgrade_perk(db, catalog, 5002, b1["dragon_uid"], "damage")
+        with pytest.raises(ValueError, match="Ngọc Rồng"):
+            await recall_dragon(db, catalog, 5002, b1["dragon_uid"])
+        await unequip_dragon_perk(db, catalog, 5002, b1["dragon_uid"], 1)
+
+        rec_bred = await recall_dragon(db, catalog, 5002, b1["dragon_uid"])
+        assert rec_bred["orbs_gained"] >= 40
     finally:
         await db.close()
 

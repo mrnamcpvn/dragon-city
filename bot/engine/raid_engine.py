@@ -32,6 +32,8 @@ VAULT_STEAL_CAP = 2_000              # Trần tối đa 2,000 Food / 1 lần l�
 
 BASE_SUCCESS_RATE = 0.65             # 65% cơ bản, điều chỉnh theo Rồng Gác Vườn (kẹp [45%..80%])
 REVENGE_SUCCESS_BONUS = 0.15         # +15% tỷ lệ thành công khi Báo Thù kẻ vừa trộm mình
+REVENGE_LOOT_MULTIPLIER = 1.5        # x1.5 chiến lợi phẩm (+50% thưởng) khi Báo Thù thành công
+REVENGE_FARM_SLOT_MAX_PCT = 0.50     # Báo Thù có thể vặt tối đa 50% ô quả chín (vẫn giữ >= 50% cho nạn nhân)
 CAUGHT_PENALTY_GOLD = 500            # Bị Rồng Gác Vườn bắt quả tang -> phạt 500 Vàng trả cho chủ vườn
 
 SHIELD_PACKAGES: dict[str, dict[str, Any]] = {
@@ -420,9 +422,19 @@ async def attempt_farm_raid(
         ripe_rows = []
         for fr in await fm_cur.fetchall():
             gross = FARM_CROPS[str(fr["crop_type"])]["yield_food"]
-            room = max(0, int(gross * FARM_SLOT_MAX_STOLEN_PCT) - int(fr["stolen_food"]))
+            already_stolen = int(fr["stolen_food"])
+            room = max(0, int(gross * FARM_SLOT_MAX_STOLEN_PCT) - already_stolen)
+            rev_room = max(0, int(gross * REVENGE_FARM_SLOT_MAX_PCT) - already_stolen)
             if room > 0:
-                ripe_rows.append({"farm_id": int(fr["farm_id"]), "gross": gross, "room": room, "crop": str(fr["crop_type"])})
+                ripe_rows.append(
+                    {
+                        "farm_id": int(fr["farm_id"]),
+                        "gross": gross,
+                        "room": room,
+                        "rev_room": rev_room,
+                        "crop": str(fr["crop_type"]),
+                    }
+                )
 
         vault_food = int(target["food"])
         if ripe_rows:
@@ -451,17 +463,23 @@ async def attempt_farm_raid(
         succeeded = rand.random() < success_prob
 
         if succeeded:
+            loot_mult = REVENGE_LOOT_MULTIPLIER if is_revenge else 1.0
+            revenge_bonus = 0
             if source == "FARM":
                 total_gross = sum(r["gross"] for r in ripe_rows)
-                total_room = sum(r["room"] for r in ripe_rows)
+                total_room_base = sum(r["room"] for r in ripe_rows)
+                total_room = sum(r["rev_room"] if is_revenge else r["room"] for r in ripe_rows)
                 pct = rand.uniform(FARM_STEAL_MIN_PCT, FARM_STEAL_MAX_PCT)
-                want = max(25, min(FARM_STEAL_CAP, int(round(total_gross * pct)), total_room))
+                base_want = max(25, min(FARM_STEAL_CAP, int(round(total_gross * pct)), total_room_base))
+                eff_cap = int(round(FARM_STEAL_CAP * loot_mult))
+                want = max(25, min(eff_cap, int(round(total_gross * pct * loot_mult)), total_room))
                 # Distribute deduction proportionally across ripe farm slots
                 left = want
                 for r in ripe_rows:
                     if left <= 0:
                         break
-                    take = min(r["room"], left)
+                    slot_room = r["rev_room"] if is_revenge else r["room"]
+                    take = min(slot_room, left)
                     await db.execute(
                         """
                         INSERT INTO farm_stolen_pool (farm_id, stolen_food) VALUES (?, ?)
@@ -471,13 +489,17 @@ async def attempt_farm_raid(
                     )
                     left -= take
                 stolen_amt = want - left
+                revenge_bonus = max(0, stolen_amt - base_want) if is_revenge else 0
                 new_att_food = await mutate_currency_in_tx(
                     db, attacker_id, "food", stolen_amt, reason=f"raid_farm_gain:from_{target_id}", ts=ts
                 )
             else:
                 pct = rand.uniform(VAULT_STEAL_MIN_PCT, VAULT_STEAL_MAX_PCT)
                 max_safe = max(0, vault_food - VAULT_FLOOR_FOOD)
-                stolen_amt = max(50, min(VAULT_STEAL_CAP, max_safe, int(round(vault_food * pct))))
+                base_amt = max(50, min(VAULT_STEAL_CAP, max_safe, int(round(vault_food * pct))))
+                eff_cap = int(round(VAULT_STEAL_CAP * loot_mult))
+                stolen_amt = max(50, min(eff_cap, max_safe, int(round(vault_food * pct * loot_mult))))
+                revenge_bonus = max(0, stolen_amt - base_amt) if is_revenge else 0
                 await mutate_currency_in_tx(
                     db, target_id, "food", -stolen_amt, reason=f"raid_vault_loss:by_{attacker_id}", ts=ts
                 )
@@ -510,6 +532,7 @@ async def attempt_farm_raid(
                 "outcome": "SUCCESS",
                 "source": source,
                 "is_revenge": is_revenge,
+                "revenge_bonus": revenge_bonus,
                 "success_prob": round(success_prob * 100),
                 "food_stolen": stolen_amt,
                 "penalty_gold": 0,
