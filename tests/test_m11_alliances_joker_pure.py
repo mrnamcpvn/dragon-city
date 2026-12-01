@@ -283,3 +283,43 @@ async def test_alliance_roles_hierarchy_rbac_notice_and_succession(tmp_path: Pat
         assert (await get_member_role(db, 2)) == ("solar_vanguard", "co_leader")
     finally:
         await db.close()
+
+
+@pytest.mark.asyncio
+async def test_same_alliance_arena_spar_gives_zero_alliance_points_and_rival_gives_bonus(tmp_path: Path):
+    db = await open_db(tmp_path / "m11_spar.db")
+    try:
+        # Pick a timestamp whose 3-day cycle theme is `arena_win`
+        base = datetime.datetime(2026, 6, 1, 10, 0, 0, tzinfo=VN_TZ)
+        arena_ts = None
+        for d in range(15):
+            cand = int((base + datetime.timedelta(days=d)).timestamp())
+            cyc = await ensure_alliances_and_cycle(db, now=cand)
+            if cyc["theme"].theme_id == "arena_win":
+                arena_ts = cand
+                break
+        assert arena_ts is not None
+
+        for uid, name in ((10, "S1"), (11, "S2"), (12, "F1")):
+            await ensure_player(db, uid, name, now=arena_ts)
+        await join_or_switch_alliance(db, 10, "solar_vanguard", now=arena_ts)
+        await join_or_switch_alliance(db, 12, "frost_legion", now=arena_ts)
+        await join_or_switch_alliance(db, 11, "solar_vanguard", now=arena_ts)
+
+        # 1. Same-alliance PvP spar -> ZERO alliance points!
+        r_same = await record_alliance_action(db, 10, "arena_win", amount=1, opponent_user_id=11, now=arena_ts + 10)
+        assert r_same["credited"] is False
+        assert r_same["points_added"] == 0
+        assert r_same.get("same_alliance_spar") is True
+
+        # 2. Bot Arena win -> +12 pts
+        r_bot = await record_alliance_action(db, 10, "arena_win", amount=1, opponent_user_id=None, now=arena_ts + 20)
+        assert r_bot["credited"] is True and r_bot["points_added"] == 12
+        assert r_bot.get("rival_bonus") is False
+
+        # 3. Rival-alliance PvP win -> +18 pts (+50% rivalry bonus!)
+        r_rival = await record_alliance_action(db, 10, "arena_win", amount=1, opponent_user_id=12, now=arena_ts + 30)
+        assert r_rival["credited"] is True and r_rival["points_added"] == 18
+        assert r_rival.get("rival_bonus") is True
+    finally:
+        await db.close()

@@ -190,7 +190,9 @@ class Battle3v3View(discord.ui.View):
                     race_note = ""
                     if self.state.winner_side == 1:
                         r_res = await record_race_action(self.bot.db, self.owner_id, "win_arena", amount=1)
-                        a_res = await record_alliance_action(self.bot.db, self.owner_id, "arena_win", amount=1)
+                        a_res = await record_alliance_action(
+                            self.bot.db, self.owner_id, "arena_win", amount=1, opponent_user_id=self.p2_id
+                        )
                         rk_ups = await record_dragon_kills(self.bot.db, [u.uid for u in self.state.p1_team], kills_delta=1)
                         rk_note = " • 🏅 **Thăng Hạng Chiến Đấu!**" if rk_ups else ""
                         race_note = format_race_credit_note(r_res) + format_alliance_credit_note(a_res) + rk_note

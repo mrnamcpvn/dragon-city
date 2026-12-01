@@ -345,7 +345,9 @@ class CombatWildCog(commands.Cog):
             race_note = ""
             if state.winner_side == 1 and not settled.get("already_settled"):
                 r_res = await record_race_action(self.bot.db, interaction.user.id, "win_arena", amount=1)
-                a_res = await record_alliance_action(self.bot.db, interaction.user.id, "arena_win", amount=1)
+                a_res = await record_alliance_action(
+                    self.bot.db, interaction.user.id, "arena_win", amount=1, opponent_user_id=p2_id
+                )
                 rk_ups = await record_dragon_kills(self.bot.db, [u.uid for u in state.p1_team], kills_delta=1)
                 rk_note = (
                     " • 🏅 **Thăng Hạng Chiến Đấu!**" if rk_ups else ""
