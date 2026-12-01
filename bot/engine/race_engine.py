@@ -467,12 +467,12 @@ async def settle_heroic_race(
     rng: random.Random | None = None,
 ) -> dict[str, Any]:
     """
-    Idempotently settle Heroic Race and distribute strictly tiered rewards:
-    - Top 1 (ONLY 1 winner, Lap >= 5): Exclusive Heroic (H) dragon + 100k Gold + 50k Food + 50 Gems + Phoenix & Damage Perks
-    - Top 2 (Lap >= 5): 1 random Legendary (L) dragon + 30 Heroic Orbs + 50k Gold + 25k Food + 25 Gems + Damage Perk
-    - Top 3 (Lap >= 5): 1 random Epic (E) dragon + 20 Joker (L) + 35k Gold + 20k Food + 15 Gems
-    - Top 4-5 (Lap >= 5): 40 random Legendary Orbs + 25k Gold + 15k Food + 15 Gems
-    - Participation (Top 6+ or Lap < 5): 25 random Epic Orbs + 15k Gold + 15k Food + 10 Gems
+    Idempotently settle Heroic Race and distribute strictly tiered rewards (0 Gems — 100% Fairplay):
+    - Top 1 (ONLY 1 winner, Lap >= 5): Exclusive Heroic (H) dragon + 100k Gold + 50k Food + Phoenix & Damage Perks
+    - Top 2 (Lap >= 5): 1 random Legendary (L) dragon + 30 Heroic Orbs + 50k Gold + 25k Food + Damage Perk
+    - Top 3 (Lap >= 5): 1 random Epic (E) dragon + 20 Joker (L) + 35k Gold + 20k Food
+    - Top 4-5 (Lap >= 5): 40 random Legendary Orbs + 25k Gold + 15k Food
+    - Participation (Top 6+ or Lap < 5): 25 random Epic Orbs + 15k Gold + 15k Food
     - Deep-Lap Milestones: Lap >= 10 (+1 Phoenix Perk), Finished Lap 15 (+25 Joker L, +15 Joker M)
     """
     ts = int(now if now is not None else time.time())
@@ -512,7 +512,7 @@ async def settle_heroic_race(
                 await grant_joker_orbs_in_tx(db, uid, "M", 15)
                 items.extend(["joker:Lx25", "joker:Mx15"])
 
-            # Strictly tiered rank rewards (require Lap >= QUALIFY_LAP = 5 for Top 1-5)
+            # Strictly tiered rank rewards (0 Gems — require Lap >= QUALIFY_LAP = 5 for Top 1-5)
             if rank == 1 and lap >= QUALIFY_LAP:
                 items.append(await _deliver_egg_or_orbs_in_tx(db, catalog, uid, heroic_sid, 200, ts))
                 await mutate_currency_in_tx(
@@ -521,12 +521,9 @@ async def settle_heroic_race(
                 await mutate_currency_in_tx(
                     db, uid, "food", 50_000, f"race_reward:{race_id}", ref_id=f"race_f:{race_id}:{uid}", ts=ts
                 )
-                await mutate_currency_in_tx(
-                    db, uid, "gems", 50, f"race_reward:{race_id}", ref_id=f"race_g:{race_id}:{uid}", ts=ts
-                )
                 await grant_perk_in_tx(db, uid, "phoenix", 1)
                 await grant_perk_in_tx(db, uid, "damage", 1)
-                items.extend(["gold:+100000", "food:+50000", "gems:+50", "perk:phoenixx1", "perk:damagex1"])
+                items.extend(["gold:+100000", "food:+50000", "perk:phoenixx1", "perk:damagex1"])
             elif rank == 2 and lap >= QUALIFY_LAP:
                 rand_l = rand.choice(legendary_pool)
                 items.append(await _deliver_egg_or_orbs_in_tx(db, catalog, uid, rand_l, 120, ts))
@@ -537,11 +534,8 @@ async def settle_heroic_race(
                 await mutate_currency_in_tx(
                     db, uid, "food", 25_000, f"race_reward:{race_id}", ref_id=f"race_f:{race_id}:{uid}", ts=ts
                 )
-                await mutate_currency_in_tx(
-                    db, uid, "gems", 25, f"race_reward:{race_id}", ref_id=f"race_g:{race_id}:{uid}", ts=ts
-                )
                 await grant_perk_in_tx(db, uid, "damage", 1)
-                items.extend([f"orbs:{heroic_sid}x30", "gold:+50000", "food:+25000", "gems:+25", "perk:damagex1"])
+                items.extend([f"orbs:{heroic_sid}x30", "gold:+50000", "food:+25000", "perk:damagex1"])
             elif rank == 3 and lap >= QUALIFY_LAP:
                 rand_e = rand.choice(epic_pool)
                 items.append(await _deliver_egg_or_orbs_in_tx(db, catalog, uid, rand_e, 100, ts))
@@ -552,10 +546,7 @@ async def settle_heroic_race(
                 await mutate_currency_in_tx(
                     db, uid, "food", 20_000, f"race_reward:{race_id}", ref_id=f"race_f:{race_id}:{uid}", ts=ts
                 )
-                await mutate_currency_in_tx(
-                    db, uid, "gems", 15, f"race_reward:{race_id}", ref_id=f"race_g:{race_id}:{uid}", ts=ts
-                )
-                items.extend(["joker:Lx20", "gold:+35000", "food:+20000", "gems:+15"])
+                items.extend(["joker:Lx20", "gold:+35000", "food:+20000"])
             elif 4 <= rank <= 5 and lap >= QUALIFY_LAP:
                 rand_l = rand.choice(legendary_pool)
                 await grant_orbs_in_tx(db, uid, rand_l, 40)
@@ -565,10 +556,7 @@ async def settle_heroic_race(
                 await mutate_currency_in_tx(
                     db, uid, "food", 15_000, f"race_reward:{race_id}", ref_id=f"race_f:{race_id}:{uid}", ts=ts
                 )
-                await mutate_currency_in_tx(
-                    db, uid, "gems", 15, f"race_reward:{race_id}", ref_id=f"race_g:{race_id}:{uid}", ts=ts
-                )
-                items.extend([f"orbs:{rand_l}x40", "gold:+25000", "food:+15000", "gems:+15"])
+                items.extend([f"orbs:{rand_l}x40", "gold:+25000", "food:+15000"])
             else:
                 rand_e = rand.choice(epic_pool)
                 await grant_orbs_in_tx(db, uid, rand_e, 25)
@@ -578,10 +566,7 @@ async def settle_heroic_race(
                 await mutate_currency_in_tx(
                     db, uid, "food", 15_000, f"race_reward:{race_id}", ref_id=f"race_f:{race_id}:{uid}", ts=ts
                 )
-                await mutate_currency_in_tx(
-                    db, uid, "gems", 10, f"race_reward:{race_id}", ref_id=f"race_g:{race_id}:{uid}", ts=ts
-                )
-                items.extend([f"orbs:{rand_e}x25", "gold:+15000", "food:+15000", "gems:+10"])
+                items.extend([f"orbs:{rand_e}x25", "gold:+15000", "food:+15000"])
 
             await db.execute(
                 "UPDATE race_progress SET rewarded = 1 WHERE race_id = ? AND user_id = ?",

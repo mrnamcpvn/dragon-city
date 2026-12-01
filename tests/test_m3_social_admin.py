@@ -161,10 +161,14 @@ async def test_heroic_race_full_lifecycle_anti_farm_and_idempotent_settle(tmp_pa
         lb = await get_race_leaderboard(db, rid)
         assert [r["user_id"] for r in lb] == [6001, 6002, 6003, 6004]
 
-        # Settle race & verify strictly differentiated payouts
+        # Settle race & verify strictly differentiated payouts (0 Gems across all tiers!)
+        gems_before_settle = {uid: (await get_balances(db, uid))["gems"] for uid in (6001, 6002, 6003, 6004)}
         settled = await settle_heroic_race(db, catalog, rid, now=t0 + 50000, rng=random.Random(42))
         assert settled["already_settled"] is False
         p_map = {p["user_id"]: p["items"] for p in settled["payouts"]}
+        for uid, items in p_map.items():
+            assert not any(it.startswith("gems:") for it in items)
+            assert (await get_balances(db, uid))["gems"] == gems_before_settle[uid]
 
         # Top 1 ONLY gets Heroic #056 + Lap 10/15 milestones
         assert any(it in ("egg:056", "orbs:056x200") for it in p_map[6001])
@@ -185,10 +189,10 @@ async def test_heroic_race_full_lifecycle_anti_farm_and_idempotent_settle(tmp_pa
         assert "food:+15000" in p_map[6004]
 
         # Idempotent re-settle MUST NOT double-reward
-        g1_before = (await get_balances(db, 6001))["gems"]
+        gold1_before = (await get_balances(db, 6001))["gold"]
         settled2 = await settle_heroic_race(db, catalog, rid, now=t0 + 50010)
         assert settled2["already_settled"] is True
-        assert (await get_balances(db, 6001))["gems"] == g1_before
+        assert (await get_balances(db, 6001))["gold"] == gold1_before
     finally:
         await db.close()
 
