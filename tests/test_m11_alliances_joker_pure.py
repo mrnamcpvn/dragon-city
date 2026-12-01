@@ -43,16 +43,17 @@ async def test_two_alliance_rivalry_balance_settlement_and_chest_zero_gems(tmp_p
         cyc = await ensure_alliances_and_cycle(db, now=t0)
         theme_id = cyc["theme"].theme_id
 
-        # Player 1 & 2 join Solar Vanguard (2 vs 0 -> allowed because 2 - 0 = 2 <= 2)
-        await join_or_switch_alliance(db, 1, "solar_vanguard", now=t0)
-        await join_or_switch_alliance(db, 2, "solar_vanguard", now=t0)
+        # Player 1 joins Solar Vanguard (1 vs 0 -> allowed, becomes Bang Chủ!)
+        j1 = await join_or_switch_alliance(db, 1, "solar_vanguard", now=t0)
+        assert j1["assigned_role"] == "leader"
 
-        # Player 3 trying to make it 3 vs 0 must be blocked by 2-alliance balance guard!
+        # Player 2 trying to make it 2 vs 0 must be blocked by strict 1-member balance guard!
         with pytest.raises(ValueError, match="Cân Bằng 2 Bang Hội"):
-            await join_or_switch_alliance(db, 3, "solar_vanguard", now=t0)
+            await join_or_switch_alliance(db, 2, "solar_vanguard", now=t0)
 
-        # Player 3 & 4 join Frost Legion -> balanced 2 vs 2!
+        # Player 3 joins Frost Legion (1 vs 1), then Player 2 joins Solar (2 vs 1), then Player 4 joins Frost (2 vs 2)!
         await join_or_switch_alliance(db, 3, "frost_legion", now=t0)
+        await join_or_switch_alliance(db, 2, "solar_vanguard", now=t0)
         await join_or_switch_alliance(db, 4, "frost_legion", now=t0)
 
         # Switching right away is blocked by 7-day anti-hopping cooldown!
@@ -206,5 +207,79 @@ async def test_gem_shop_perks_and_joker_packs(tmp_path: Path):
         perks = await get_player_perks(db, 4001)
         assert sum(perks.values()) == 2
         assert perks["phoenix"] >= 1
+    finally:
+        await db.close()
+
+
+@pytest.mark.asyncio
+async def test_alliance_roles_hierarchy_rbac_notice_and_succession(tmp_path: Path):
+    from bot.engine.alliance_roles import (
+        ensure_alliance_leaders,
+        get_alliance_room_snapshot,
+        get_member_role,
+        kick_alliance_member,
+        leave_alliance,
+        set_member_role,
+        update_alliance_notice,
+    )
+
+    catalog = load_catalog(ROOT / "data", active_phase=1)
+    db = await open_db(tmp_path / "m11_roles.db")
+    try:
+        t0 = 1700000000
+        for uid, name in ((1, "Kang"), (2, "Hao"), (3, "Don"), (4, "Quat"), (5, "Dat"), (6, "Phuoc"), (7, "Linh")):
+            await ensure_player(db, uid, name, now=t0)
+
+        # Alternate joins so balance guard stays within 1 member
+        await join_or_switch_alliance(db, 1, "solar_vanguard", now=t0 + 1)
+        await join_or_switch_alliance(db, 5, "frost_legion", now=t0 + 2)
+        await join_or_switch_alliance(db, 2, "solar_vanguard", now=t0 + 3)
+        await join_or_switch_alliance(db, 6, "frost_legion", now=t0 + 4)
+        await join_or_switch_alliance(db, 3, "solar_vanguard", now=t0 + 5)
+        await join_or_switch_alliance(db, 7, "frost_legion", now=t0 + 6)
+        await join_or_switch_alliance(db, 4, "solar_vanguard", now=t0 + 7)
+        await ensure_alliance_leaders(db, now=t0 + 10)
+
+        assert (await get_member_role(db, 1)) == ("solar_vanguard", "leader")
+        assert (await get_member_role(db, 5)) == ("frost_legion", "leader")
+        assert (await get_member_role(db, 2)) == ("solar_vanguard", "member")
+
+        # Member (2) cannot edit notice or promote
+        with pytest.raises(ValueError, match="Bang Chủ"):
+            await update_alliance_notice(db, 2, "Hack notice", now=t0 + 11)
+        with pytest.raises(ValueError, match="Bang Chủ"):
+            await set_member_role(db, 2, 3, "elder", now=t0 + 12)
+
+        # Leader (1) promotes (2) -> co_leader, edits notice
+        await set_member_role(db, 1, 2, "co_leader", now=t0 + 13)
+        nres = await update_alliance_notice(db, 1, "Anh em đua Rương Cấp 6 tuần này!", now=t0 + 14)
+        assert "Rương Cấp 6" in nres["notice_vi"]
+
+        # Co-leader (2) can promote (3) -> elder & edit notice, CANNOT promote (4) -> co_leader!
+        await set_member_role(db, 2, 3, "elder", now=t0 + 15)
+        with pytest.raises(ValueError, match="Bang Phó"):
+            await set_member_role(db, 2, 4, "co_leader", now=t0 + 16)
+
+        # Room snapshot shows structured hierarchy & Guild CP
+        room = await get_alliance_room_snapshot(db, catalog, "solar_vanguard", viewer_id=1, now=t0 + 20)
+        assert room["can_manage"] is True
+        assert room["total_guild_cp"] > 0
+        assert [m["role"] for m in room["members"]] == ["leader", "co_leader", "elder", "member"]
+        assert room["notice_vi"] == "Anh em đua Rương Cấp 6 tuần này!"
+
+        # Leader (1) kicks (4)
+        await kick_alliance_member(db, 1, 4, now=t0 + 21)
+        assert (await get_member_role(db, 4))[0] is None
+
+        # Leader (1) leaves -> Co-leader (2) auto-succeeds as Bang Chủ!
+        lv = await leave_alliance(db, 1, now=t0 + 22)
+        assert lv["was_leader"] is True
+        assert (await get_member_role(db, 2)) == ("solar_vanguard", "leader")
+
+        # New leader (2) transfers leadership to Elder (3) -> (2) becomes co_leader, (3) becomes leader!
+        tr = await set_member_role(db, 2, 3, "leader", now=t0 + 25)
+        assert tr["transferred_leadership"] is True
+        assert (await get_member_role(db, 3)) == ("solar_vanguard", "leader")
+        assert (await get_member_role(db, 2)) == ("solar_vanguard", "co_leader")
     finally:
         await db.close()

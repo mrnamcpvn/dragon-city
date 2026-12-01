@@ -263,22 +263,39 @@ async def join_or_switch_alliance(
             projected_diff = (target_cnt + 1) - max(0, other_cnt - 1)
         else:
             projected_diff = (target_cnt + 1) - other_cnt
-        if projected_diff > BALANCE_MAX_LEAD + 1:
+        if projected_diff > BALANCE_MAX_LEAD:
             other_def = ALLIANCES_BY_ID[other_id]
             raise ValueError(
                 f"⚖️ **Cân Bằng 2 Bang Hội:** {target.emoji} **{target.name_vi}** đang đông hơn ({target_cnt} vs {other_cnt})! "
-                f"Hãy gia nhập {other_def.emoji} **{other_def.name_vi}** để giữ thế cân bằng cạnh tranh nhé!"
+                f"Hãy gia nhập {other_def.emoji} **{other_def.name_vi}** để giữ thế cân bằng cạnh tranh (lệch tối đa 1 người)!"
             )
 
+        assigned_role = "leader" if target_cnt == 0 else "member"
         if is_switch:
             await db.execute(
                 "UPDATE alliance_members SET alliance_id = ?, last_switch_at = ? WHERE user_id = ?",
                 (alliance_id, ts, user_id),
             )
+            await db.execute(
+                """
+                INSERT INTO alliance_member_profiles (user_id, role, total_points, updated_at)
+                VALUES (?, ?, 0, ?)
+                ON CONFLICT(user_id) DO UPDATE SET role = excluded.role, updated_at = excluded.updated_at
+                """,
+                (user_id, assigned_role, ts),
+            )
         else:
             await db.execute(
                 "INSERT INTO alliance_members (user_id, alliance_id, joined_at, last_switch_at) VALUES (?, ?, ?, 0)",
                 (user_id, alliance_id, ts),
+            )
+            await db.execute(
+                """
+                INSERT INTO alliance_member_profiles (user_id, role, total_points, updated_at)
+                VALUES (?, ?, 0, ?)
+                ON CONFLICT(user_id) DO UPDATE SET role = excluded.role, updated_at = excluded.updated_at
+                """,
+                (user_id, assigned_role, ts),
             )
         await db.execute("COMMIT")
         return {
@@ -286,6 +303,7 @@ async def join_or_switch_alliance(
             "name_vi": target.name_vi,
             "emoji": target.emoji,
             "switched": is_switch,
+            "assigned_role": assigned_role,
         }
     except Exception:
         if db.in_transaction:
@@ -341,6 +359,26 @@ async def record_alliance_action(
                 alliance_id = excluded.alliance_id
             """,
             (cyc["cycle_id"], alliance_id, user_id, pts),
+        )
+        await db.execute(
+            """
+            INSERT INTO alliance_member_profiles (user_id, role, total_points, updated_at)
+            VALUES (?, 'member', ?, ?)
+            ON CONFLICT(user_id) DO UPDATE SET
+                total_points = total_points + excluded.total_points,
+                updated_at = excluded.updated_at
+            """,
+            (user_id, pts, ts),
+        )
+        await db.execute(
+            """
+            INSERT INTO alliance_meta (alliance_id, notice_vi, total_xp, updated_by, updated_at)
+            VALUES (?, ?, ?, NULL, ?)
+            ON CONFLICT(alliance_id) DO UPDATE SET
+                total_xp = total_xp + excluded.total_xp,
+                updated_at = excluded.updated_at
+            """,
+            (alliance_id, ALLIANCES_BY_ID[alliance_id].motto_vi, pts, ts),
         )
         await db.execute("COMMIT")
         adef = ALLIANCES_BY_ID[alliance_id]

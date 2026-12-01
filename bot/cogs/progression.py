@@ -7,12 +7,17 @@ from discord import app_commands
 from discord.ext import commands
 
 from bot.engine.alliance_engine import get_alliance_hub_snapshot
+from bot.engine.alliance_roles import ensure_alliance_leaders, get_alliance_room_snapshot
 from bot.engine.catalog import RARITY_META
 from bot.engine.collection_engine import get_player_collections_status
 from bot.engine.dragon_engine import list_player_dragons, resolve_player_dragon
 from bot.engine.economy import ensure_player
 from bot.engine.perk_rank_engine import get_player_perks
-from bot.views.alliance_views import AllianceHubView, build_alliance_hub_embed
+from bot.views.alliance_views import (
+    AllianceHubView,
+    build_alliance_hub_embed,
+    build_alliance_room_embed,
+)
 from bot.views.progression_views import (
     CollectionHubView,
     PerkHubView,
@@ -95,14 +100,21 @@ class ProgressionCog(commands.Cog):
 
     @app_commands.command(
         name="banghoi",
-        description="Đại Chiến 2 Bang Hội (Hỏa Diệm Hội vs Băng Nguyệt Hội): đua Rương 3 Ngày săn Mảnh Vạn Năng & Ngọc!",
+        description="Đại Bản Doanh Bang Hội (Bang Chủ, Bang Phó, Trưởng Lão) & Đại Chiến 2 Bang đua Rương 3 Ngày!",
     )
     async def cmd_alliance(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer()
         await ensure_player(self.bot.db, interaction.user.id, interaction.user.display_name)
+        await ensure_alliance_leaders(self.bot.db)
         snap = await get_alliance_hub_snapshot(self.bot.db, interaction.user.id)
-        emb = build_alliance_hub_embed(interaction.user.display_name, snap)
-        view = AllianceHubView(self.bot, snap)
+        my_aid = snap["my_alliance_id"]
+        if my_aid in ("solar_vanguard", "frost_legion"):
+            room = await get_alliance_room_snapshot(self.bot.db, self.bot.catalog, my_aid, interaction.user.id)
+            emb = build_alliance_room_embed(interaction.user.display_name, room)
+            view = AllianceHubView(self.bot, snap, initial_tab=my_aid)
+        else:
+            emb = build_alliance_hub_embed(interaction.user.display_name, snap)
+            view = AllianceHubView(self.bot, snap, initial_tab="war")
         await interaction.followup.send(embed=emb, view=view)
 
 

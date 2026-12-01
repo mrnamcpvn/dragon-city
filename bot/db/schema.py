@@ -403,6 +403,21 @@ CREATE TABLE IF NOT EXISTS alliance_scores (
     PRIMARY KEY (cycle_id, user_id)
 );
 CREATE INDEX IF NOT EXISTS idx_alliance_scores_cycle ON alliance_scores(cycle_id, alliance_id);
+
+CREATE TABLE IF NOT EXISTS alliance_member_profiles (
+    user_id      INTEGER PRIMARY KEY REFERENCES players(user_id) ON DELETE CASCADE,
+    role         TEXT    NOT NULL DEFAULT 'member' CHECK (role IN ('leader', 'co_leader', 'elder', 'member')),
+    total_points INTEGER NOT NULL DEFAULT 0 CHECK (total_points >= 0),
+    updated_at   INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS alliance_meta (
+    alliance_id TEXT    PRIMARY KEY REFERENCES alliances(alliance_id) ON DELETE CASCADE,
+    notice_vi   TEXT    NOT NULL DEFAULT '',
+    total_xp    INTEGER NOT NULL DEFAULT 0 CHECK (total_xp >= 0),
+    updated_by  INTEGER,
+    updated_at  INTEGER NOT NULL DEFAULT 0
+);
 """
 
 
