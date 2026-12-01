@@ -323,3 +323,52 @@ async def test_same_alliance_arena_spar_gives_zero_alliance_points_and_rival_giv
         assert r_rival.get("rival_bonus") is True
     finally:
         await db.close()
+
+
+@pytest.mark.asyncio
+async def test_player_inventory_snapshot_and_four_tabs(tmp_path: Path):
+    from bot.engine.inventory_engine import get_player_inventory_snapshot
+    from bot.engine.perk_rank_engine import equip_or_upgrade_perk, grant_perk_in_tx
+    from bot.views.inventory_views import build_inventory_embed
+
+    catalog = load_catalog(ROOT / "data", active_phase=1)
+    db = await open_db(tmp_path / "m11_inv.db")
+    try:
+        sat_ts = int(datetime.datetime(2026, 6, 6, 12, 0, 0, tzinfo=VN_TZ).timestamp())
+        await ensure_player(db, 5001, "Quat", now=sat_ts)
+        await join_or_switch_alliance(db, 5001, "solar_vanguard", now=sat_ts)
+        d0 = (await list_player_dragons(db, catalog, 5001))[0]
+
+        await db.execute("BEGIN IMMEDIATE")
+        await db.execute("UPDATE players SET golden_nets = 2, breed_stones = 3 WHERE user_id = 5001")
+        await grant_perk_in_tx(db, 5001, "phoenix", 2)
+        await grant_perk_in_tx(db, 5001, "damage", 1)
+        await grant_joker_orbs_in_tx(db, 5001, "L", 95)
+        await grant_orbs_in_tx(db, 5001, "121", 25)   # Pure Dragon (L): 25 + 95 Joker = 120 -> Summonable on Happy Hour!
+        for sid in ("001", "002", "003", "004", "005", "006", "007", "008", "009", "010", "011"):
+            await grant_orbs_in_tx(db, 5001, sid, 15)
+        await db.execute("COMMIT")
+
+        await equip_or_upgrade_perk(db, catalog, 5001, d0["dragon_uid"], "phoenix", now=sat_ts)
+
+        snap = await get_player_inventory_snapshot(db, catalog, 5001, now=sat_ts)
+        assert snap["items"]["golden_nets"] == 2
+        assert snap["items"]["breed_stones"] == 3
+        assert snap["perks"]["bag"]["phoenix"] == 1
+        assert snap["perks"]["equipped"]["phoenix"] == 1
+        assert snap["joker_orbs"]["L"] == 95
+        assert snap["happy_hour"] is True
+        assert snap["summonable_count"] >= 1
+        assert snap["alliance"]["role_name"] == "Bang Chủ"
+
+        # Render all 4 tabs cleanly + verify Orbs pagination (12 species -> 2 pages of 10)
+        for tab in ("overview", "orbs", "perks", "profile"):
+            emb, safe_p, tot_p, summ = build_inventory_embed(snap, tab=tab, orbs_page=1)
+            assert emb.title
+            if tab == "orbs":
+                assert tot_p == 2
+                assert len(summ) >= 1
+                emb2, safe_p2, _, _ = build_inventory_embed(snap, tab="orbs", orbs_page=2)
+                assert safe_p2 == 2 and emb2.description
+    finally:
+        await db.close()

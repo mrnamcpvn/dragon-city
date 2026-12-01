@@ -41,8 +41,9 @@ from web.counter_guide import ELEMENT_ORDER
 
 COMMAND_GROUPS: list[dict[str, Any]] = [
     {
-        "group": "🏝️ Đảo Bay, Nông Trại & Lai Tạo",
+        "group": "🏝️ Đảo Bay, Túi Đồ, Nông Trại & Lai Tạo",
         "commands": [
+            ("/tui [nguoi_choi]", "Mở Túi Đồ & Hành Trang 4 tab: Vàng/Food/Gems, Lưới Vàng, Đá Lai, toàn bộ Kho Mảnh (có lọc & triệu hồi nhanh), Ngọc Rồng, Mảnh Vạn Năng & VIP!"),
             ("/dao [so_dao]", "Xem Đảo Bay 2.5D, thu Vàng, xây/nâng Chuồng, chuyển qua lại Đảo #1→#5 và xếp rồng từ Kho."),
             ("/nongtrai", "Trồng 4 loại hạt giống Trái Cây (15p/2h/8h/24h), thu hoạch, mở tối đa 6 ô trại & mua Khiên chống trộm."),
             ("/rong [rong]", "Mở Thẻ Rồng HD (Hạng Chiến Đấu, Ngọc Rồng, 4 kỹ năng), duyệt Bộ Sưu Tập lọc/sắp xếp, cho ăn tiến hóa."),

@@ -12,12 +12,14 @@ from bot.engine.catalog import RARITY_META
 from bot.engine.collection_engine import get_player_collections_status
 from bot.engine.dragon_engine import list_player_dragons, resolve_player_dragon
 from bot.engine.economy import ensure_player
+from bot.engine.inventory_engine import get_player_inventory_snapshot
 from bot.engine.perk_rank_engine import get_player_perks
 from bot.views.alliance_views import (
     AllianceHubView,
     build_alliance_hub_embed,
     build_alliance_room_embed,
 )
+from bot.views.inventory_views import InventoryHubView
 from bot.views.progression_views import (
     CollectionHubView,
     PerkHubView,
@@ -116,6 +118,20 @@ class ProgressionCog(commands.Cog):
             emb = build_alliance_hub_embed(interaction.user.display_name, snap)
             view = AllianceHubView(self.bot, snap, initial_tab="war")
         await interaction.followup.send(embed=emb, view=view)
+
+    @app_commands.command(
+        name="tui",
+        description="Mở Túi Đồ & Hành Trang 4 tab: Tài nguyên, Lưới Vàng/Đá Lai, toàn bộ Kho Mảnh, Ngọc Rồng, Mảnh Vạn Năng & VIP!",
+    )
+    @app_commands.describe(nguoi_choi="Xem hành trang công khai của đồng đội (bỏ trống để xem túi của bạn)")
+    async def cmd_inventory(self, interaction: discord.Interaction, nguoi_choi: discord.Member | None = None) -> None:
+        await interaction.response.defer()
+        target = nguoi_choi if (nguoi_choi is not None and not nguoi_choi.bot) else interaction.user
+        await ensure_player(self.bot.db, target.id, target.display_name)
+        await ensure_alliance_leaders(self.bot.db)
+        snap = await get_player_inventory_snapshot(self.bot.db, self.bot.catalog, target.id)
+        view = InventoryHubView(self.bot, interaction.user.id, target.id, snap, tab="overview")
+        await interaction.followup.send(embed=view._last_embed, view=view)
 
 
 async def setup(bot: "DragonRealmBot") -> None:
