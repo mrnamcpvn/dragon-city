@@ -22,6 +22,7 @@ from bot.engine.empower_engine import (
     recall_dragon,
     summon_dragon_from_orbs,
 )
+from bot.engine.joker_engine import get_player_joker_orbs, is_happy_hour
 from bot.engine.market_engine import (
     buy_market_listing,
     cancel_market_listing,
@@ -208,24 +209,36 @@ class SocialEventsCog(commands.Cog):
     def __init__(self, bot: "DragonRealmBot") -> None:
         self.bot = bot
 
-    @app_commands.command(name="manh", description="Xem kho Mảnh Rồng (Orbs) hiện có để Nâng Sao, Triệu Hồi hoặc Trade.")
+    @app_commands.command(name="manh", description="Xem kho Mảnh Rồng (Orbs) & Mảnh Vạn Năng (Joker Orbs) để Nâng Sao, Triệu Hồi hoặc Trade.")
     async def cmd_orbs(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer(ephemeral=True)
         await ensure_player(self.bot.db, interaction.user.id, interaction.user.display_name)
         orbs = await get_player_orbs(self.bot.db, interaction.user.id)
-        if not orbs:
-            await interaction.followup.send(
-                "🔮 Kho Mảnh Rồng của bạn đang trống! Dùng `/phanra` trên rồng trùng hoặc đua Heroic Race để nhận mảnh.",
-                ephemeral=True,
-            )
-            return
+        jokers = await get_player_joker_orbs(self.bot.db, interaction.user.id)
+        happy = is_happy_hour()
+
+        hh_banner = (
+            "🎉 **HAPPY HOUR CUỐI TUẦN ĐANG MỞ!** Dùng tối đa **99 🃏 Mảnh Vạn Năng** khi `/nangsao` & `/trieuhoi` (chỉ cần ≥1 mảnh thật)!"
+            if happy
+            else "📅 *Ngày thường: dùng tối đa 20% 🃏 Mảnh Vạn Năng. Thứ 7 & Chủ Nhật (Happy Hour) mở khóa dùng tới **99 Mảnh Vạn Năng**!*"
+        )
+        joker_line = (
+            " • ".join(f"**{rar}:** `{amt}`" for rar, amt in jokers.items())
+            if jokers
+            else "*Chưa có (nhận từ `/bosuutap` và Rương Bang Hội `/banghoi`)*"
+        )
         lines = []
         for sid, amt in list(orbs.items())[:25]:
             sp = self.bot.catalog.dragons.get(sid)
             if sp:
                 need = SUMMON_ORB_COSTS[sp.rarity]
                 lines.append(f"`#{sid}` **{sp.name_vi}** ({sp.rarity}): **{amt}** mảnh *(Triệu hồi: {need})*")
-        emb = discord.Embed(title=f"🔮 Kho Mảnh Rồng của {interaction.user.display_name}", description="\n".join(lines), color=discord.Color.purple())
+        body = "\n".join(lines) if lines else "*Chưa có Mảnh Rồng riêng loài — hãy `/phanra`, đi `/phoban` hoặc đánh `/boss`!*"
+        emb = discord.Embed(
+            title=f"🔮 Kho Mảnh Rồng của {interaction.user.display_name}",
+            description=f"{hh_banner}\n\n**🃏 Mảnh Vạn Năng (Joker Orbs):** {joker_line}\n\n**🔮 Mảnh Theo Loài:**\n{body}",
+            color=discord.Color.gold() if happy else discord.Color.purple(),
+        )
         await interaction.followup.send(embed=emb, ephemeral=True)
 
     async def _dragon_autocomplete(
@@ -287,10 +300,20 @@ class SocialEventsCog(commands.Cog):
         try:
             res = await empower_dragon(self.bot.db, self.bot.catalog, interaction.user.id, d["dragon_uid"])
             png = await self.bot.renderer.render_dragon_card(
-                res["species_id"], level=d["level"], stars=res["new_stars"], is_shiny=d["is_shiny"]
+                res["species_id"],
+                level=d["level"],
+                stars=res["new_stars"],
+                is_shiny=d["is_shiny"],
+                kills=d.get("kills", 0),
+                perks=d.get("perks"),
+            )
+            jk_note = (
+                f" *(gồm {res['real_orbs_spent']} mảnh thật + {res['joker_orbs_used']} 🃏 Vạn Năng)*"
+                if res.get("joker_orbs_used", 0) > 0
+                else ""
             )
             await interaction.followup.send(
-                content=f"⭐ **{interaction.user.display_name}** vừa nâng sao **`#{d['species_id']}` {res['name_vi']}** lên **{res['new_stars']}★** (-{res['orbs_spent']} mảnh)!",
+                content=f"⭐ **{interaction.user.display_name}** vừa nâng sao **`#{d['species_id']}` {res['name_vi']}** lên **{res['new_stars']}★** (-{res['orbs_spent']} mảnh{jk_note})!",
                 file=discord.File(io.BytesIO(png), filename="empowered.png"),
             )
         except ValueError as exc:
@@ -303,9 +326,14 @@ class SocialEventsCog(commands.Cog):
         await ensure_player(self.bot.db, interaction.user.id, interaction.user.display_name)
         try:
             res = await summon_dragon_from_orbs(self.bot.db, self.bot.catalog, interaction.user.id, ma_rong.zfill(3))
+            jk_note = (
+                f" *(gồm {res['real_orbs_spent']} mảnh thật + {res['joker_orbs_used']} 🃏 Vạn Năng)*"
+                if res.get("joker_orbs_used", 0) > 0
+                else ""
+            )
             await interaction.followup.send(
                 f"🥚 **{interaction.user.display_name}** vừa triệu hồi trứng **{res['name_vi']} ({res['rarity']})** "
-                f"(-{res['orbs_spent']} mảnh) vào **Ô Ấp #{res['slot_index']}**!"
+                f"(-{res['orbs_spent']} mảnh{jk_note}) vào **Ô Ấp #{res['slot_index']}**!"
             )
         except ValueError as exc:
             await interaction.followup.send(f"⚠️ {exc}", ephemeral=True)

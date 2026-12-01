@@ -19,6 +19,7 @@ from bot.engine.dungeon_engine import (
     get_dungeon_overview,
 )
 from bot.engine.economy import ensure_player
+from bot.engine.perk_rank_engine import record_dragon_kills
 from bot.engine.team_engine import get_player_team, resolve_battle_team
 from bot.engine.world_boss_engine import (
     CLEAR_REWARD_FOOD,
@@ -256,6 +257,7 @@ class DungeonHubView(discord.ui.View):
                 claimed = await claim_dungeon_stage_victory(
                     self.bot.db, self.bot.catalog, self.owner_id, dungeon_id, stage_no
                 )
+                await record_dragon_kills(self.bot.db, [u.uid for u in final_state.p1_team], kills_delta=1)
                 return format_dungeon_reward_summary(claimed)
             return "💀 **Thất bại!** Đội hình chưa đủ sức vượt ải này — hãy nâng cấp rồng, đổi skill khắc hệ x2.0 (`/doihinh`, `/renluyen`) rồi thử lại miễn phí nhé!"
 
@@ -298,6 +300,7 @@ class DungeonHubView(discord.ui.View):
             claimed = await claim_dungeon_stage_victory(
                 self.bot.db, self.bot.catalog, self.owner_id, dungeon_id, stage_no
             )
+            await record_dragon_kills(self.bot.db, [u.uid for u in state.p1_team], kills_delta=1)
             outcome = format_dungeon_reward_summary(claimed)
         else:
             outcome = (
@@ -453,6 +456,7 @@ class WorldBossView(discord.ui.View):
 
         try:
             res = await attack_world_boss(self.bot.db, self.bot.catalog, uid, uname, team_res["team"])
+            await record_dragon_kills(self.bot.db, [u.uid for u in res["battle_state"].p1_team], kills_delta=1)
         except ValueError as exc:
             await self._refresh_board(interaction, uid, uname)
             await interaction.followup.send(f"{exc}", ephemeral=True)

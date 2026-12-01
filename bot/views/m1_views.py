@@ -37,6 +37,7 @@ from bot.engine.island_engine import (
     unlock_next_island,
     upgrade_habitat,
 )
+from bot.engine.alliance_engine import format_alliance_credit_note, record_alliance_action
 from bot.engine.race_engine import format_race_credit_note, record_race_action
 from bot.engine.vip_engine import get_player_vip_level, vip_badge
 
@@ -433,7 +434,10 @@ class FarmView(OwnerGuardView):
             r_res = await record_race_action(
                 self.bot.db, self.owner_id, "harvest_food", amount=int(res["harvested_slots"])
             )
-            race_note = format_race_credit_note(r_res)
+            a_res = await record_alliance_action(
+                self.bot.db, self.owner_id, "harvest_food", amount=int(res["harvested_slots"])
+            )
+            race_note = format_race_credit_note(r_res) + format_alliance_credit_note(a_res)
         stolen_note = (
             f"\n⚠️ *(Có đạo chích vừa vặt bớt **{res['stolen_deducted']:,} 🍖** trước khi bạn thu hoạch — dùng `/trom` để 🔥 Báo Thù hoặc mua 🛡️ Khiên!)*"
             if int(res.get("stolen_deducted", 0)) > 0
@@ -567,7 +571,10 @@ class BreedingView(OwnerGuardView):
         try:
             res = await hatch_egg(self.bot.db, self.bot.catalog, self.owner_id, ready[0]["slot_id"])
             r_res = await record_race_action(self.bot.db, self.owner_id, "breed_or_hatch", amount=1)
-            race_note = format_race_credit_note(r_res)
+            a_res = await record_alliance_action(
+                self.bot.db, self.owner_id, "hatch", amount=1, rarity=res["rarity"]
+            )
+            race_note = format_race_credit_note(r_res) + format_alliance_credit_note(a_res)
             card = await self.bot.renderer.render_dragon_card(res["species_id"], level=1, stars=0, is_shiny=res["is_shiny"])
             shiny_txt = " ✨ **SHINY ĐỘT BIẾN!**" if res["is_shiny"] else ""
             loc_txt = "(đã vào Kho Rồng vì chưa có chuồng trống phù hợp)" if res["placed_in_storage"] else "(đã tự động đưa vào Chuồng)"

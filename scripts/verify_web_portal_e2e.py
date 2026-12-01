@@ -87,12 +87,12 @@ async def run_e2e() -> None:
         page.on("console", lambda m: console_errors.append(m.text) if m.type == "error" else None)
         page.on("pageerror", lambda e: page_errors.append(str(e)))
 
-        # 1. Load Portal -> Verify 120 Dragons loaded
+        # 1. Load Portal -> Verify 126 Dragons loaded (120 + 6 Pure/Primal)
         await page.goto(f"{base_url}/", wait_until="networkidle")
         await page.wait_for_selector(".d-card")
         card_count = await page.locator(".d-card").count()
-        assert card_count == 120, f"Expected 120 dragon cards, got {card_count}"
-        await page.screenshot(path=str(out_dir / "portal_dragon_book_120.png"))
+        assert card_count == 126, f"Expected 126 dragon cards, got {card_count}"
+        await page.screenshot(path=str(out_dir / "portal_dragon_book_126.png"))
 
         # 2. Filter #056 -> Open Modal -> Toggle Shiny
         await page.fill("#q-search", "056")
@@ -119,7 +119,7 @@ async def run_e2e() -> None:
 
         assert not console_errors, f"Console errors detected: {console_errors}"
         assert not page_errors, f"Page errors detected: {page_errors}"
-        print(f"E2E Web Portal + Admin PASSED (120 cards, Gacha animated, Admin 0 overflow, 0 errors)")
+        print(f"E2E Web Portal + Admin PASSED (126 cards, Gacha animated, Admin 0 overflow, 0 errors)")
         await browser.close()
     finally:
         await pw.stop()

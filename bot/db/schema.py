@@ -330,6 +330,79 @@ CREATE TABLE IF NOT EXISTS player_vip_stats (
     donated_gems INTEGER NOT NULL DEFAULT 0 CHECK (donated_gems >= 0),
     updated_at   INTEGER NOT NULL DEFAULT 0
 );
+
+CREATE TABLE IF NOT EXISTS dragon_ranks (
+    dragon_uid TEXT    PRIMARY KEY REFERENCES player_dragons(dragon_uid) ON DELETE CASCADE,
+    kills      INTEGER NOT NULL DEFAULT 0 CHECK (kills >= 0),
+    updated_at INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS player_perks (
+    user_id   INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
+    perk_type TEXT    NOT NULL CHECK (perk_type IN ('phoenix', 'damage', 'health', 'breeding')),
+    amount    INTEGER NOT NULL DEFAULT 0 CHECK (amount >= 0),
+    PRIMARY KEY (user_id, perk_type)
+);
+
+CREATE TABLE IF NOT EXISTS dragon_perks (
+    dragon_uid TEXT    NOT NULL REFERENCES player_dragons(dragon_uid) ON DELETE CASCADE,
+    slot_index INTEGER NOT NULL CHECK (slot_index IN (1, 2)),
+    perk_type  TEXT    NOT NULL CHECK (perk_type IN ('phoenix', 'damage', 'health', 'breeding')),
+    perk_level INTEGER NOT NULL DEFAULT 1 CHECK (perk_level BETWEEN 1 AND 3),
+    updated_at INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (dragon_uid, slot_index),
+    UNIQUE (dragon_uid, perk_type)
+);
+CREATE INDEX IF NOT EXISTS idx_dragon_perks_uid ON dragon_perks(dragon_uid);
+
+CREATE TABLE IF NOT EXISTS collection_claims (
+    user_id       INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
+    collection_id TEXT    NOT NULL,
+    claimed_at    INTEGER NOT NULL,
+    PRIMARY KEY (user_id, collection_id)
+);
+
+CREATE TABLE IF NOT EXISTS player_joker_orbs (
+    user_id INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
+    rarity  TEXT    NOT NULL CHECK (rarity IN ('C', 'R', 'VR', 'E', 'L', 'M', 'H')),
+    amount  INTEGER NOT NULL DEFAULT 0 CHECK (amount >= 0),
+    PRIMARY KEY (user_id, rarity)
+);
+
+CREATE TABLE IF NOT EXISTS alliances (
+    alliance_id TEXT    PRIMARY KEY,
+    name_vi     TEXT    NOT NULL,
+    emoji       TEXT    NOT NULL,
+    motto_vi    TEXT    NOT NULL,
+    wins        INTEGER NOT NULL DEFAULT 0 CHECK (wins >= 0)
+);
+
+CREATE TABLE IF NOT EXISTS alliance_members (
+    user_id        INTEGER PRIMARY KEY REFERENCES players(user_id) ON DELETE CASCADE,
+    alliance_id    TEXT    NOT NULL REFERENCES alliances(alliance_id),
+    joined_at      INTEGER NOT NULL,
+    last_switch_at INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_alliance_members_aid ON alliance_members(alliance_id);
+
+CREATE TABLE IF NOT EXISTS alliance_cycles (
+    cycle_id           TEXT    PRIMARY KEY,
+    theme_id           TEXT    NOT NULL,
+    starts_at          INTEGER NOT NULL,
+    ends_at            INTEGER NOT NULL,
+    winner_alliance_id TEXT,
+    settled            INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS alliance_scores (
+    cycle_id      TEXT    NOT NULL REFERENCES alliance_cycles(cycle_id) ON DELETE CASCADE,
+    alliance_id   TEXT    NOT NULL REFERENCES alliances(alliance_id),
+    user_id       INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
+    points        INTEGER NOT NULL DEFAULT 0 CHECK (points >= 0),
+    claimed_chest INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (cycle_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_alliance_scores_cycle ON alliance_scores(cycle_id, alliance_id);
 """
 
 

@@ -7,6 +7,7 @@ import aiosqlite
 
 from bot.engine.catalog import EMPOWER_ORB_COSTS, GameCatalog, MAX_STARS
 from bot.engine.economy import mutate_currency_in_tx
+from bot.engine.joker_engine import deduct_orbs_with_joker_in_tx
 from bot.engine.market_engine import is_dragon_listed, is_dragon_on_expedition
 from bot.engine.skill_engine import is_dragon_training
 from bot.engine.vip_engine import apply_vip_time, get_player_vip_level
@@ -139,8 +140,9 @@ async def empower_dragon(
     catalog: GameCatalog,
     user_id: int,
     dragon_uid: str,
+    now: int | None = None,
 ) -> dict[str, Any]:
-    """Empower a dragon +1 Star (0★ -> 5★) by spending its matching species Orbs."""
+    """Empower a dragon +1 Star (0★ -> 5★) by spending its matching species Orbs (+ optional Joker Orbs)."""
     await db.execute("BEGIN IMMEDIATE")
     try:
         cur = await db.execute(
@@ -159,7 +161,7 @@ async def empower_dragon(
         next_star = cur_stars + 1
         cost_orbs = EMPOWER_ORB_COSTS[next_star]
         sp = catalog.dragons[row["species_id"]]
-        rem_orbs = await deduct_orbs_in_tx(db, user_id, sp.id, cost_orbs)
+        spend = await deduct_orbs_with_joker_in_tx(db, user_id, sp.id, sp.rarity, cost_orbs, now=now)
 
         await db.execute(
             "UPDATE player_dragons SET stars = ? WHERE dragon_uid = ?",
@@ -172,7 +174,10 @@ async def empower_dragon(
             "name_vi": sp.name_vi,
             "new_stars": next_star,
             "orbs_spent": cost_orbs,
-            "remaining_orbs": rem_orbs,
+            "real_orbs_spent": spend["real_spent"],
+            "joker_orbs_used": spend["joker_spent"],
+            "happy_hour": spend["happy_hour"],
+            "remaining_orbs": spend["remaining_real"],
         }
     except Exception:
         if db.in_transaction:
@@ -210,7 +215,7 @@ async def summon_dragon_from_orbs(
         if free_slot is None:
             raise ValueError(f"Nhà Ấp Trứng đã đầy ({len(used)}/{max_hatch}). Hãy nở bớt trứng trước!")
 
-        rem_orbs = await deduct_orbs_in_tx(db, user_id, sp.id, cost_orbs)
+        spend = await deduct_orbs_with_joker_in_tx(db, user_id, sp.id, sp.rarity, cost_orbs, now=ts)
         vip_lv = await get_player_vip_level(db, user_id)
         hatch_sec = apply_vip_time(max(300, sp.hatch_seconds // 2), vip_lv)
         ins = await db.execute(
@@ -228,7 +233,10 @@ async def summon_dragon_from_orbs(
             "name_vi": sp.name_vi,
             "rarity": sp.rarity,
             "orbs_spent": cost_orbs,
-            "remaining_orbs": rem_orbs,
+            "real_orbs_spent": spend["real_spent"],
+            "joker_orbs_used": spend["joker_spent"],
+            "happy_hour": spend["happy_hour"],
+            "remaining_orbs": spend["remaining_real"],
             "hatch_seconds": hatch_sec,
         }
     except Exception:

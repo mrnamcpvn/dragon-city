@@ -267,8 +267,8 @@ def test_web_counter_guide_matrix_and_boss_counters():
         "status": "ACTIVE",
     }
     ctx = build_counter_guide_context(catalog, today_boss=fake_boss)
-    assert len(ctx["elements_list"]) == 10
-    assert len(ctx["matrix_rows"]) == 10
+    assert len(ctx["elements_list"]) == 12
+    assert len(ctx["matrix_rows"]) == 12
     assert len(ctx["boss_guides"]) == 8
     tb = ctx["today_boss_guide"]
     assert tb is not None

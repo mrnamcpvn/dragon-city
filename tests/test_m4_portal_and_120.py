@@ -20,16 +20,16 @@ def test_full_120_dragons_across_all_4_phases():
     c3 = load_catalog(ROOT / "data", active_phase=3)
     c4 = load_catalog(ROOT / "data", active_phase=4)
 
-    assert len(c1.dragons) == 56
-    assert len(c2.dragons) == 78
-    assert len(c3.dragons) == 100
-    assert len(c4.dragons) == 120
+    assert len(c1.dragons) == 62
+    assert len(c2.dragons) == 84
+    assert len(c3.dragons) == 106
+    assert len(c4.dragons) == 126
     assert c4.validate_integrity() == []
 
     counts: dict[str, int] = {}
     for d in c4.dragons.values():
         counts[d.rarity] = counts.get(d.rarity, 0) + 1
-    assert counts == {"C": 8, "R": 19, "VR": 21, "E": 26, "L": 22, "M": 15, "H": 9}
+    assert counts == {"C": 8, "R": 19, "VR": 21, "E": 26, "L": 27, "M": 16, "H": 9}
 
 
 def test_all_120_dragon_assets_present():
@@ -118,8 +118,8 @@ def test_web_portal_endpoints_120_dragons(tmp_path: Path):
         r_dragons = client.get("/api/portal/dragons")
         assert r_dragons.status_code == 200
         payload = r_dragons.json()
-        assert payload["count"] == 120
-        assert len(payload["elements"]) == 10
+        assert payload["count"] == 126
+        assert len(payload["elements"]) == 12
 
         r_live = client.get("/api/portal/live")
         assert r_live.status_code == 200

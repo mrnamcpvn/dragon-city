@@ -11,6 +11,7 @@ from bot.engine.catalog import GameCatalog, MAX_LEVEL, RARITY_META
 from bot.engine.dragon_engine import calc_dragon_power, feed_dragon, list_player_dragons
 from bot.engine.economy import InsufficientFundsError
 from bot.engine.island_engine import list_compatible_habitats_for_dragon
+from bot.engine.perk_rank_engine import format_perk_short, get_rank_spec
 from bot.engine.race_engine import format_race_credit_note, record_race_action
 
 if TYPE_CHECKING:
@@ -129,9 +130,14 @@ def build_dragon_card_embed(
 
     loc_txt = "🏝️ Trên Đảo" if dragon["habitat_id"] is not None else "📦 Trong Kho"
     team_txt = f"\n🛡️ **Đội Hình Slot {team_slot}**" if team_slot else ""
+    kills = int(dragon.get("kills", 0))
+    rk = get_rank_spec(kills)
+    rk_txt = f"\n{rk.emoji} Hạng **{rk.name_vi}** (+{int(round(rk.stat_bonus_pct * 100))}%)" if rk.short_label else ""
+    pks = dragon.get("perks") or []
+    pk_txt = ("\n💎 " + " • ".join(format_perk_short(p["perk_type"], p["perk_level"]) for p in pks)) if pks else ""
     emb.add_field(
         name="📍 Vị Trí & Lực Chiến",
-        value=f"{loc_txt} • 💪 **`{cp:,} CP`**{team_txt}",
+        value=f"{loc_txt} • 💪 **`{cp:,} CP`**{team_txt}{rk_txt}{pk_txt}",
         inline=True,
     )
 
@@ -484,6 +490,8 @@ class DragonDetailView(discord.ui.View):
             nickname=d["nickname"],
             custom_skills=d["skills"],
             skill_levels=d["skill_levels"],
+            kills=d.get("kills", 0),
+            perks=d.get("perks"),
         )
         await interaction.edit_original_response(
             content=note,

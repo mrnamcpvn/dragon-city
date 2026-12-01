@@ -5,7 +5,7 @@ from typing import Any
 from bot.engine.catalog import GameCatalog, RARITY_META
 from bot.engine.world_boss_engine import BOSS_ROTATION
 
-ELEMENT_ORDER: tuple[str, ...] = ("FL", "SE", "NA", "TE", "EL", "IC", "LI", "DA", "CH", "TI")
+ELEMENT_ORDER: tuple[str, ...] = ("FL", "SE", "NA", "TE", "EL", "IC", "LI", "DA", "CH", "TI", "PU", "PR")
 
 
 def _el_badge(catalog: GameCatalog, code: str) -> dict[str, Any]:

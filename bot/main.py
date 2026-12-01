@@ -40,6 +40,7 @@ class DragonRealmBot(commands.Bot):
         await self.load_extension("bot.cogs.combat_wild")
         await self.load_extension("bot.cogs.social_events")
         await self.load_extension("bot.cogs.exploration")
+        await self.load_extension("bot.cogs.progression")
         self.tree.on_error = self._on_app_command_error
         if settings.discord_guild_id:
             guild = discord.Object(id=settings.discord_guild_id)

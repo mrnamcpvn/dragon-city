@@ -14,6 +14,10 @@ from bot.engine.catalog import (
     get_evolution_stage,
 )
 from bot.engine.economy import mutate_currency_in_tx
+from bot.engine.perk_rank_engine import (
+    apply_rank_and_perk_stats,
+    get_dragons_rank_perk_map,
+)
 from bot.engine.skill_engine import get_dragons_skills_map
 from bot.engine.vip_engine import apply_vip_time, get_player_vip_level
 
@@ -68,6 +72,7 @@ async def get_dragon_leaderboards(
         """
     )
     rows = await cur.fetchall()
+    rp_map = await get_dragons_rank_perk_map(db, [str(r["dragon_uid"]) for r in rows])
 
     all_dragons: list[dict[str, Any]] = []
     by_user: dict[int, dict[str, Any]] = {}
@@ -80,7 +85,9 @@ async def get_dragon_leaderboards(
         lv = int(r["level"])
         st = int(r["stars"])
         shiny = bool(r["is_shiny"])
-        stats = calc_stats(sp, lv, st)
+        duid = str(r["dragon_uid"])
+        rp = rp_map.get(duid, {"kills": 0, "perks": []})
+        stats = apply_rank_and_perk_stats(calc_stats(sp, lv, st), kills=rp["kills"], perks=rp["perks"])
         power = calc_dragon_power(stats)
         stage = get_evolution_stage(lv)
         uid = int(r["user_id"])
@@ -200,6 +207,7 @@ async def list_player_dragons(
         catalog,
         [{"dragon_uid": r["dragon_uid"], "species_id": r["species_id"]} for r in rows],
     )
+    rp_map = await get_dragons_rank_perk_map(db, [str(r["dragon_uid"]) for r in rows])
     out = []
     for r in rows:
         sp = catalog.dragons[r["species_id"]]
@@ -207,6 +215,8 @@ async def list_player_dragons(
         st = int(r["stars"])
         duid = str(r["dragon_uid"])
         eff_skills, eff_levels = skills_map.get(duid, (list(sp.skills), [1, 1, 1, 1]))
+        rp = rp_map.get(duid, {"kills": 0, "rank": None, "perks": []})
+        eff_stats = apply_rank_and_perk_stats(calc_stats(sp, lv, st), kills=rp["kills"], perks=rp["perks"])
         out.append(
             {
                 "stable_id": int(r["stable_id"]),
@@ -222,7 +232,10 @@ async def list_player_dragons(
                 "is_shiny": bool(r["is_shiny"]),
                 "habitat_id": r["habitat_id"],
                 "status": r["status"],
-                "stats": calc_stats(sp, lv, st),
+                "stats": eff_stats,
+                "kills": int(rp["kills"]),
+                "rank": rp["rank"],
+                "perks": list(rp["perks"]),
                 "skills": eff_skills,
                 "skill_levels": eff_levels,
                 "next_level_food": food_cost_for_next_level(lv),

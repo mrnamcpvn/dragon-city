@@ -91,3 +91,11 @@ passives:
   P_HEROIC_TEMPEST: {name_vi: "Bão Tuyết Điện Từ (Heroic)", archetype: heroic, hook: bonus_if_faster, params: {bonus_dmg: 0.15}, description_vi: "Gây thêm +15% sát thương nếu ra đòn trước đối thủ."}
   P_HEROIC_SOVEREIGN: {name_vi: "Áp Chế Tối Cao (Heroic)", archetype: heroic, hook: anti_heal_aura, params: {reduce_pct: 0.50}, description_vi: "Giảm 50% hiệu quả hồi máu của đối thủ khi đang đối đầu trực tiếp."}
   P_HEROIC_MASTER_KARMA: {name_vi: "Nghiệp Thần Tối Thượng (VIP Heroic)", archetype: heroic_vip, hook: heroic_karma_vip, params: {dodge_chance: 0.25, charge_mult: 2.0, ko_ally_shield_pct: 0.20}, description_vi: "Nội tại Kép: 25% né hoàn toàn & phản x2.0 sát thương; khi bị hạ gục tặng Khiên 20% HP cho đồng đội kế tiếp!"}
+
+  # --- PURE & PRIMAL PASSIVES (#121..#126) ---
+  P_121_PURE_SANCTUARY: {name_vi: "Thánh Địa Thuần Khiết", archetype: legendary, hook: end_turn_regen, params: {heal_pct: 0.08}, description_vi: "Cuối mỗi lượt tự động hồi 8% Max HP nhờ năng lượng thuần khiết."}
+  P_122_PURE_FLAME: {name_vi: "Thánh Hỏa Tinh Luyện", archetype: legendary, hook: on_outgoing_damage, params: {bonus_vs_dot: 0.22}, description_vi: "Gây thêm +22% sát thương lên đối thủ đang bị Thiêu Đốt hoặc Trúng Độc."}
+  P_123_PURE_FROST: {name_vi: "Hàn Băng Tinh Khiết", archetype: legendary, hook: on_hit_slow_attacker, params: {slow_pct: 0.18, turns: 2}, description_vi: "Kẻ đánh trúng bản thân bị giảm 18% SPD trong 2 lượt."}
+  P_124_PURE_ECLIPSE: {name_vi: "Ánh Trăng Tinh Khiết", archetype: legendary, hook: on_first_turn, params: {bonus_spd: 25, bonus_atk_pct: 0.18}, description_vi: "Lượt đầu tiên ra sân nhận +25 SPD và +18% ATK."}
+  P_125_PRIMAL_FURY: {name_vi: "Cuồng Nộ Tiền Sử", archetype: legendary, hook: low_hp_atk_boost, params: {threshold: 0.50, bonus_dmg: 0.22}, description_vi: "Khi HP dưới 50%, tăng vĩnh viễn +22% toàn bộ sát thương gây ra."}
+  P_TITAN_PRIMAL: {name_vi: "Khiên Hóa Thạch (Primal Titan)", archetype: titan, hook: titan_shield, params: {blocks_first_hit: true, break_reflect_atk_pct: 0.20}, description_vi: "Chặn 100% sát thương đòn đầu tiên; khi khiên vỡ phản ngược 20% ATK lên kẻ tấn công!"}

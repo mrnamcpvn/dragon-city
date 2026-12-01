@@ -16,6 +16,11 @@ from bot.engine.catalog import (
     calc_stats,
     get_evolution_stage,
 )
+from bot.engine.perk_rank_engine import (
+    PERK_SPECS,
+    apply_rank_and_perk_stats,
+    get_rank_spec,
+)
 from bot.engine.skill_engine import calc_effective_skill_power
 from bot.renderer.pool import RenderPool
 
@@ -95,6 +100,8 @@ class CardRenderer:
         use_cache: bool = True,
         custom_skills: list[str] | None = None,
         skill_levels: list[int] | None = None,
+        kills: int = 0,
+        perks: list[dict[str, Any]] | None = None,
     ) -> bytes:
         species = self.catalog.dragons[species_id]
         eff_skills = list(custom_skills) if custom_skills and len(custom_skills) == 4 else list(species.skills)
@@ -103,12 +110,18 @@ class CardRenderer:
             if skill_levels and len(skill_levels) == 4
             else [1, 1, 1, 1]
         )
+        eff_kills = max(0, int(kills or 0))
+        eff_perks = [
+            {"perk_type": str(p["perk_type"]), "perk_level": int(p.get("perk_level", 1))}
+            for p in (perks or [])
+            if str(p.get("perk_type", "")) in PERK_SPECS
+        ]
         stage = get_evolution_stage(level)
         sprite_path = self.assets_dir / "dragons" / f"{species.id}_{species.slug}" / f"{stage}.webp"
         sprite_mtime = int(sprite_path.stat().st_mtime) if sprite_path.exists() else 0
 
         cache_payload = {
-            "v": 2,
+            "v": 3,
             "kind": "dragon_card",
             "species_id": species_id,
             "level": level,
@@ -117,6 +130,8 @@ class CardRenderer:
             "nickname": nickname or "",
             "skills": eff_skills,
             "skill_levels": eff_levels,
+            "kills": eff_kills,
+            "perks": eff_perks,
             "sprite_mtime": sprite_mtime,
         }
         cache_key = hashlib.md5(json.dumps(cache_payload, sort_keys=True).encode()).hexdigest()
@@ -125,7 +140,26 @@ class CardRenderer:
             if cached is not None:
                 return cached
 
-        stats = calc_stats(species, level, stars)
+        stats = apply_rank_and_perk_stats(calc_stats(species, level, stars), kills=eff_kills, perks=eff_perks)
+        rank_spec = get_rank_spec(eff_kills)
+        rank_ctx = (
+            {
+                "emoji": rank_spec.emoji,
+                "name_vi": rank_spec.name_vi,
+                "bonus_pct": int(round(rank_spec.stat_bonus_pct * 100)),
+                "kills": eff_kills,
+            }
+            if rank_spec.short_label
+            else None
+        )
+        perks_ctx = [
+            {
+                "emoji": PERK_SPECS[p["perk_type"]].emoji,
+                "name_vi": PERK_SPECS[p["perk_type"]].name_vi.replace("Ngọc ", ""),
+                "level": p["perk_level"],
+            }
+            for p in eff_perks
+        ]
         gpm = calc_gold_per_min(species, level, stars)
         primary_el = self.catalog.elements[species.primary_element]
         rarity_meta = RARITY_META[species.rarity]
@@ -191,6 +225,8 @@ class CardRenderer:
             gold_per_min=gpm,
             skills=skills_ctx,
             passive=passive_ctx,
+            combat_rank=rank_ctx,
+            perks=perks_ctx,
         )
         png_bytes = await self.pool.render_html_to_png(html_str, width=960, height=560, selector="#canvas")
         if use_cache:

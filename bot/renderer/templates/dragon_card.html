@@ -42,6 +42,16 @@
     background: linear-gradient(90deg, #ff6ec4, #7873f5, #4ade80);
     color: #0b1020; font-size: 11px; font-weight: 900; padding: 3px 9px; border-radius: 999px;
   }
+  .rank-tag {
+    position: absolute; top: 52px; right: 20px; z-index: 4;
+    background: rgba(250,204,21,0.22); border: 1px solid rgba(250,204,21,0.70);
+    color: #fde047; font-size: 11px; font-weight: 900; padding: 3px 9px; border-radius: 999px;
+  }
+  .perk-chip {
+    display: flex; align-items: center; gap: 3px;
+    padding: 3px 8px; border-radius: 9px; font-size: 11px; font-weight: 800;
+    background: rgba(168,85,247,0.28); border: 1px solid rgba(216,180,254,0.55); color: #f3e8ff;
+  }
   .sprite-wrap {
     flex: 1; display: flex; align-items: center; justify-content: center; position: relative;
   }
@@ -143,6 +153,7 @@
       <span class="pill stage-pill">Lv.{{ level }} • {{ stage_label }}</span>
     </div>
     {% if is_shiny %}<div class="shiny-tag">✨ SHINY ĐỘT BIẾN</div>{% endif %}
+    {% if combat_rank %}<div class="rank-tag">{{ combat_rank.emoji }} {{ combat_rank.name_vi }} (+{{ combat_rank.bonus_pct }}%)</div>{% endif %}
 
     <div class="sprite-wrap">
       <div class="arcane-ring"></div>
@@ -172,6 +183,9 @@
       <div class="elements-row">
         {% for el in elements %}
           <div class="el-chip" style="background:{{ el.color }}cc">{{ el.emoji }} {{ el.name_vi }}</div>
+        {% endfor %}
+        {% for pk in perks %}
+          <div class="perk-chip">{{ pk.emoji }} {{ pk.name_vi }} Lv{{ pk.level }}</div>
         {% endfor %}
       </div>
     </div>
@@ -215,7 +229,7 @@
     </div>
     {% else %}
     <div class="passive-box none">
-      <div class="p-title" style="color:#94a3b8;">DRAGON REALM • HỆ THỐNG KHẮC CHẾ 10 NGUYÊN TỐ</div>
+      <div class="p-title" style="color:#94a3b8;">DRAGON REALM • HỆ THỐNG KHẮC CHẾ 12 NGUYÊN TỐ</div>
       <div class="p-desc" style="color:#94a3b8;">Đánh trúng hệ khắc gây x2.0 sát thương • Nâng tối đa Lv.40 & 5★ bằng Mảnh Rồng (Orbs).</div>
     </div>
     {% endif %}

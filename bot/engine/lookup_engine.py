@@ -18,10 +18,16 @@ OBTAIN_METHOD_VI: dict[str, str] = {
     "starter": "🎁 Rồng khởi đầu miễn phí",
     "shop_gold": "🏪 Mua trực tiếp trong `/muarong` bằng Vàng",
     "breeding": "🥚 Lai tạo tại Hang Lai (`/lai`)",
+    "breeding_pure": "✨ Lai tạo hiếm (gắn 🥚 Ngọc Lai Tạo để tăng mạnh tỉ lệ!)",
     "wild_spawn": "🕸️ Săn Rồng Lạc ngẫu nhiên trong kênh chat",
     "heroic_race": "🏆 Đua Top Heroic Race (`/duarong`)",
+    "heroic_race_1": "🏆 Đua Top Heroic Race (`/duarong`)",
     "mythic_chest": "💎 Rương Thần Thoại (`/shop`)",
+    "mythic_shop": "💎 Shop Thần Thoại (`/shop`)",
     "orbs_summon": "🔮 Triệu hồi từ Mảnh Rồng (`/trieuhoi`)",
+    "summon_orbs": "🔮 Triệu hồi từ Mảnh Rồng (`/trieuhoi`)",
+    "event": "🎁 Sự kiện / Bang Hội / Bộ Sưu Tập",
+    "event_orbs": "🎁 Sự kiện / Mảnh Vạn Năng (`/banghoi`, `/bosuutap`)",
 }
 
 

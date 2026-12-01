@@ -854,3 +854,95 @@ dragons:
     obtain_methods: [heroic_race_1, summon_orbs]
     palette: ["#00897B", "#FFD740"]
     visual_prompt: "Supreme celestial time-emperor dragon adorned with floating golden astrolabe rings and emerald chrono flames"
+
+  # ==================== PURE & PRIMAL SANCTUARY (6) ====================
+  - id: "121"
+    slug: pure_dragon
+    name_vi: "Thuần Khiết Long"
+    name_en: "Pure Dragon"
+    phase: 1
+    rarity: L
+    elements: [PU, LI, NA]
+    stats_lv40: {hp: 13400, atk: 2940, spd: 115}
+    hatch_seconds: 54000
+    gold_per_min_lv40: 175
+    skills: [PU1, LI2, NA3, SIG_121_S4]
+    passive_id: P_121_PURE_SANCTUARY
+    obtain_methods: [breeding_pure, summon_orbs, event]
+    palette: ["#0EA5E9", "#E0F2FE"]
+    visual_prompt: "Sacred pearlescent white unicorn-dragon with luminous cyan-violet crystal mane, golden horn, and ethereal angelic wings"
+  - id: "122"
+    slug: pure_flame_dragon
+    name_vi: "Hỏa Diệm Thuần Khiết"
+    name_en: "Pure Flame"
+    phase: 1
+    rarity: L
+    elements: [PU, FL, LI]
+    stats_lv40: {hp: 13000, atk: 3040, spd: 116}
+    hatch_seconds: 54000
+    gold_per_min_lv40: 175
+    skills: [PU1, FL2, PU3, SIG_122_S4]
+    passive_id: P_122_PURE_FLAME
+    obtain_methods: [breeding_pure, summon_orbs]
+    palette: ["#F59E0B", "#FEF3C7"]
+    visual_prompt: "Celestial white-and-gold sacred flame dragon wreathed in radiant solar fire halo and seraphic pearl wings"
+  - id: "123"
+    slug: pure_ice_dragon
+    name_vi: "Băng Tinh Thuần Khiết"
+    name_en: "Pure Ice"
+    phase: 1
+    rarity: L
+    elements: [PU, IC, SE]
+    stats_lv40: {hp: 13600, atk: 2880, spd: 112}
+    hatch_seconds: 54000
+    gold_per_min_lv40: 175
+    skills: [PU1, IC2, SE3, SIG_123_S4]
+    passive_id: P_123_PURE_FROST
+    obtain_methods: [breeding_pure, summon_orbs]
+    palette: ["#06B6D4", "#CFFAFE"]
+    visual_prompt: "Regal diamond-and-pearl pure frost dragon with glacial crystal antlers and shimmering aurora snowflake wings"
+  - id: "124"
+    slug: pure_dark_dragon
+    name_vi: "Ám Ảnh Thuần Khiết"
+    name_en: "Pure Dark"
+    phase: 1
+    rarity: L
+    elements: [PU, DA, EL]
+    stats_lv40: {hp: 12900, atk: 3020, spd: 119}
+    hatch_seconds: 54000
+    gold_per_min_lv40: 175
+    skills: [PU1, DA2, EL3, SIG_124_S4]
+    passive_id: P_124_PURE_ECLIPSE
+    obtain_methods: [breeding_pure, summon_orbs]
+    palette: ["#7C3AED", "#EDE9FE"]
+    visual_prompt: "Ethereal ivory-and-amethyst eclipse dragon with silver crescent halo and starry twilight wings"
+  - id: "125"
+    slug: primal_dragon
+    name_vi: "Nguyên Thủy Long"
+    name_en: "Primal Dragon"
+    phase: 1
+    rarity: L
+    elements: [PR, TE, FL]
+    stats_lv40: {hp: 13500, atk: 3050, spd: 114}
+    hatch_seconds: 54000
+    gold_per_min_lv40: 180
+    skills: [PR1, TE2, PR3, SIG_125_S4]
+    passive_id: P_125_PRIMAL_FURY
+    obtain_methods: [breeding_pure, summon_orbs]
+    palette: ["#B91C1C", "#FCD34D"]
+    visual_prompt: "Fierce prehistoric apex dinosaur-dragon with jagged bone crest, massive ivory saber-tusks, and ancient volcanic wings"
+  - id: "126"
+    slug: primal_rex_dragon
+    name_vi: "Bá Vương Nguyên Thủy"
+    name_en: "Primal Titan Rex"
+    phase: 1
+    rarity: M
+    elements: [PR, PU, TE, DA]
+    stats_lv40: {hp: 14800, atk: 3180, spd: 117}
+    hatch_seconds: 72000
+    gold_per_min_lv40: 205
+    skills: [PR1, PU2, TE3, SIG_126_S4]
+    passive_id: P_TITAN_PRIMAL
+    obtain_methods: [mythic_chest, mythic_shop, event_orbs]
+    palette: ["#991B1B", "#14B8A6"]
+    visual_prompt: "Monumental Mythic Primal T-Rex Titan dragon in gilded obsidian fossil armor with glowing turquoise primal core and hexagonal shield aura"

@@ -12,6 +12,7 @@ from discord import app_commands
 from discord.ext import commands
 
 from bot.config import settings
+from bot.engine.alliance_engine import format_alliance_credit_note, record_alliance_action
 from bot.engine.arena_rules import get_current_week_info, validate_team_for_rule
 from bot.engine.battle_engine import (
     ARENA_COOLDOWN_SEC,
@@ -28,6 +29,7 @@ from bot.engine.catalog import RARITY_META
 from bot.engine.dragon_engine import list_player_dragons, resolve_player_dragon
 from bot.engine.dungeon_engine import WING_ORDER, get_dungeon_overview
 from bot.engine.economy import ensure_player
+from bot.engine.perk_rank_engine import record_dragon_kills
 from bot.engine.race_engine import format_race_credit_note, record_race_action
 from bot.engine.team_engine import (
     get_player_team,
@@ -343,7 +345,12 @@ class CombatWildCog(commands.Cog):
             race_note = ""
             if state.winner_side == 1 and not settled.get("already_settled"):
                 r_res = await record_race_action(self.bot.db, interaction.user.id, "win_arena", amount=1)
-                race_note = format_race_credit_note(r_res)
+                a_res = await record_alliance_action(self.bot.db, interaction.user.id, "arena_win", amount=1)
+                rk_ups = await record_dragon_kills(self.bot.db, [u.uid for u in state.p1_team], kills_delta=1)
+                rk_note = (
+                    " • 🏅 **Thăng Hạng Chiến Đấu!**" if rk_ups else ""
+                )
+                race_note = format_race_credit_note(r_res) + format_alliance_credit_note(a_res) + rk_note
             png = await self.bot.renderer.render_battle_3v3(state, rule.name_vi)
             note = (
                 f"{state.logs[-1]}\n🎖️ ELO: **{settled['p1_elo_before']} → {settled['p1_elo_after']}** | "

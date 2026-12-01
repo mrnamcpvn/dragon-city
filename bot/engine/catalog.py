@@ -8,7 +8,7 @@ import yaml
 from pydantic import BaseModel, Field, field_validator
 
 RarityCode = Literal["C", "R", "VR", "E", "L", "M", "H"]
-ElementCode = Literal["FL", "SE", "NA", "TE", "EL", "IC", "LI", "DA", "CH", "TI"]
+ElementCode = Literal["FL", "SE", "NA", "TE", "EL", "IC", "LI", "DA", "CH", "TI", "PU", "PR"]
 
 RARITY_META: dict[RarityCode, dict[str, Any]] = {
     "C": {"name_vi": "Thường", "name_en": "Common", "color": "#90A4AE", "border": "#CFD8DC", "order": 1},
@@ -154,9 +154,9 @@ class GameCatalog(BaseModel):
 
     def validate_integrity(self) -> list[str]:
         errors: list[str] = []
-        # 1. Verify symmetric 10-element graph: every element has exactly 2 strong and 2 weak
-        if len(self.elements) != 10:
-            errors.append(f"Expected 10 elements, got {len(self.elements)}")
+        # 1. Verify symmetric 12-element graph: every element has exactly 2 strong and 2 weak
+        if len(self.elements) != 12:
+            errors.append(f"Expected 12 elements, got {len(self.elements)}")
         for code, el in self.elements.items():
             if len(el.strong_against) != 2 or len(el.weak_against) != 2:
                 errors.append(f"Element {code} must have 2 strong and 2 weak")

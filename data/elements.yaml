@@ -127,8 +127,8 @@ elements:
     accent: "#B39DDB"
     tier: "high"
     unlock_phase: 1
-    strong_against: ["LI", "TI"]
-    weak_against: ["LI", "CH"]
+    strong_against: ["LI", "PR"]
+    weak_against: ["LI", "PU"]
     habitat:
       base_cost_gold: 12000
       base_capacity_gold: 35000
@@ -144,8 +144,8 @@ elements:
     accent: "#F48FB1"
     tier: "ancient"
     unlock_phase: 3
-    strong_against: ["TI", "DA"]
-    weak_against: ["TI", "LI"]
+    strong_against: ["TI", "PU"]
+    weak_against: ["LI", "PR"]
     habitat:
       base_cost_gold: 40000
       base_capacity_gold: 75000
@@ -161,11 +161,45 @@ elements:
     accent: "#80CBC4"
     tier: "ancient"
     unlock_phase: 1
-    strong_against: ["CH", "LI"]
-    weak_against: ["CH", "DA"]
+    strong_against: ["LI", "PR"]
+    weak_against: ["CH", "PU"]
     habitat:
       base_cost_gold: 40000
       base_capacity_gold: 75000
+      max_dragons_lv1: 2
+      max_dragons_lv2: 3
+      max_dragons_lv3: 4
+  PU:
+    code: PU
+    name_vi: "Thuần Khiết"
+    name_en: "Pure"
+    emoji: "✨"
+    color: "#0EA5E9"
+    accent: "#BAE6FD"
+    tier: "pure"
+    unlock_phase: 1
+    strong_against: ["DA", "TI"]
+    weak_against: ["CH", "PR"]
+    habitat:
+      base_cost_gold: 42000
+      base_capacity_gold: 80000
+      max_dragons_lv1: 2
+      max_dragons_lv2: 3
+      max_dragons_lv3: 4
+  PR:
+    code: PR
+    name_vi: "Nguyên Thủy"
+    name_en: "Primal"
+    emoji: "🦖"
+    color: "#B91C1C"
+    accent: "#FCA5A5"
+    tier: "primal"
+    unlock_phase: 1
+    strong_against: ["PU", "CH"]
+    weak_against: ["DA", "TI"]
+    habitat:
+      base_cost_gold: 42000
+      base_capacity_gold: 80000
       max_dragons_lv1: 2
       max_dragons_lv2: 3
       max_dragons_lv3: 4

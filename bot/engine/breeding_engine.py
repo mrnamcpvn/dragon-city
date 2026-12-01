@@ -12,6 +12,7 @@ from bot.engine.catalog import DragonSpecies, ElementCode, GameCatalog, RARITY_M
 from bot.engine.economy import mutate_currency_in_tx
 from bot.engine.island_engine import habitat_max_dragons
 from bot.engine.market_engine import is_dragon_listed, is_dragon_on_expedition
+from bot.engine.perk_rank_engine import extract_breeding_perk_bonus, get_dragons_rank_perk_map
 from bot.engine.skill_engine import is_dragon_training
 from bot.engine.vip_engine import apply_vip_time, get_player_vip_level
 
@@ -41,6 +42,7 @@ def _resolve_breeding_outcome(
     pity_breed: int,
     use_breed_stone: bool,
     rng: random.Random,
+    breeding_perk_bonus: float = 0.0,
 ) -> tuple[DragonSpecies, bool, bool]:
     """
     Pure deterministic-injectable breeding roll.
@@ -55,6 +57,7 @@ def _resolve_breeding_outcome(
         lv_bonus = float(cfg.get("level_bonus_15", 0.15))
 
     stone_bonus = 0.20 if use_breed_stone else 0.0
+    total_rare_bonus = lv_bonus + stone_bonus + max(0.0, float(breeding_perk_bonus))
     pair_key = {p1.id, p2.id}
 
     # 1. Check signature recipes first
@@ -71,7 +74,7 @@ def _resolve_breeding_outcome(
             sp = catalog.dragons[o.species_id]
             w = float(o.weight)
             if RARITY_META[sp.rarity]["order"] == max_order:
-                w *= 1.0 + lv_bonus + stone_bonus
+                w *= 1.0 + total_rare_bonus
             candidates.append((sp, w))
     else:
         # 2. Free elemental breeding: union of both parents' elements (only breedable C..L)
@@ -82,8 +85,16 @@ def _resolve_breeding_outcome(
             if set(sp.elements).issubset(pool_elements):
                 w = RARITY_FREE_WEIGHTS.get(sp.rarity, 1.0)
                 if sp.rarity in ("E", "L"):
-                    w *= 1.0 + lv_bonus + stone_bonus
+                    w *= 1.0 + total_rare_bonus
                 candidates.append((sp, w))
+
+        # 2b. Dragon City Breeding Perk Synergy: pairing two L/E dragons with Breeding Perk unlocks rare Pure & Primal mutations!
+        if breeding_perk_bonus > 0.0 and p1.rarity in ("E", "L", "M", "H") and p2.rarity in ("E", "L", "M", "H"):
+            existing_ids = {c[0].id for c in candidates}
+            for rare_sid in ("121", "125"):
+                if rare_sid in catalog.dragons and rare_sid not in existing_ids:
+                    candidates.append((catalog.dragons[rare_sid], 8.0 * (1.0 + breeding_perk_bonus * 2.0)))
+
         if not candidates:
             candidates = [(p1, 50.0), (p2, 50.0)]
 
@@ -184,9 +195,22 @@ async def start_breeding(
         sp1 = catalog.dragons[r1["species_id"]]
         sp2 = catalog.dragons[r2["species_id"]]
         pity = int(prow["pity_breed"])
+        rp_map = await get_dragons_rank_perk_map(db, [parent1_uid, parent2_uid])
+        breed_perk_bonus = (
+            extract_breeding_perk_bonus(rp_map[parent1_uid]["perks"])
+            + extract_breeding_perk_bonus(rp_map[parent2_uid]["perks"])
+        )
 
         result_sp, is_shiny, triggered_pity = _resolve_breeding_outcome(
-            catalog, sp1, sp2, int(r1["level"]), int(r2["level"]), pity, use_breed_stone, rand
+            catalog,
+            sp1,
+            sp2,
+            int(r1["level"]),
+            int(r2["level"]),
+            pity,
+            use_breed_stone,
+            rand,
+            breeding_perk_bonus=breed_perk_bonus,
         )
 
         # Update pity counter (capped cleanly at pity_threshold so UI never shows 16/10)

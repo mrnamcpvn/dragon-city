@@ -7,6 +7,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from bot.engine.alliance_engine import format_alliance_credit_note, record_alliance_action
 from bot.engine.breeding_engine import get_breeding_and_hatchery_state, start_breeding
 from bot.engine.catalog import RARITY_META
 from bot.engine.dragon_engine import (
@@ -180,6 +181,8 @@ class CoreLoopCog(commands.Cog):
             nickname=d["nickname"],
             custom_skills=d["skills"],
             skill_levels=d["skill_levels"],
+            kills=d.get("kills", 0),
+            perks=d.get("perks"),
         )
         view = DragonDetailView(
             self.bot,
@@ -234,7 +237,8 @@ class CoreLoopCog(commands.Cog):
                 use_breed_stone=dung_da_bao_toan,
             )
             r_res = await record_race_action(self.bot.db, interaction.user.id, "breed_or_hatch", amount=1)
-            race_note = format_race_credit_note(r_res)
+            a_res = await record_alliance_action(self.bot.db, interaction.user.id, "breed", amount=1)
+            race_note = format_race_credit_note(r_res) + format_alliance_credit_note(a_res)
             state = await get_breeding_and_hatchery_state(self.bot.db, self.bot.catalog, interaction.user.id)
             png = await self.bot.renderer.render_breeding_hatchery(interaction.user.display_name, state)
             hrs = res["duration_sec"] // 3600

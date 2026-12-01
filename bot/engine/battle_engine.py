@@ -12,6 +12,11 @@ import aiosqlite
 from bot.engine.arena_rules import ArenaRule, RULES_BY_ID, calc_elo_change
 from bot.engine.catalog import ElementCode, GameCatalog, calc_stats
 from bot.engine.economy import mutate_currency_in_tx
+from bot.engine.perk_rank_engine import (
+    apply_rank_and_perk_stats,
+    extract_phoenix_revive_pct,
+    get_rank_spec,
+)
 from bot.engine.skill_engine import SKILL_LEVEL_POWER_BONUS, calc_effective_skill_power
 from bot.engine.vip_engine import apply_vip_reward, get_player_vip_level, get_vip_spec
 
@@ -42,6 +47,9 @@ class CombatUnit:
     passive_triggers: int = 0
     first_turn_done: bool = False
     priority_next_turn: bool = False
+    phoenix_revive_pct: float = 0.0
+    phoenix_used: bool = False
+    rank_label: str = ""
 
     @property
     def alive(self) -> bool:
@@ -95,7 +103,12 @@ def build_combat_unit(
     sp = catalog.dragons[dragon_record["species_id"]]
     lv = int(dragon_record.get("level", 1))
     stars = int(dragon_record.get("stars", 0))
-    base = calc_stats(sp, lv, stars)
+    kills = int(dragon_record.get("kills", 0))
+    perks = dragon_record.get("perks") or []
+    base = apply_rank_and_perk_stats(calc_stats(sp, lv, stars), kills=kills, perks=perks)
+    rank_spec = get_rank_spec(kills)
+    rank_label = f"{rank_spec.emoji}{rank_spec.short_label}" if rank_spec.short_label else ""
+    phoenix_pct = extract_phoenix_revive_pct(perks)
 
     hp, atk, spd = base["hp"], base["atk"], base["spd"]
     if any(el in rule.hp_bonus_elements for el in sp.elements):
@@ -139,6 +152,8 @@ def build_combat_unit(
         skill_levels=sk_lv_map,
         passive_id=sp.passive_id,
         titan_shield_active=titan_on,
+        phoenix_revive_pct=phoenix_pct,
+        rank_label=rank_label,
     )
 
 
@@ -223,6 +238,19 @@ def _check_threshold_passive(catalog: GameCatalog, unit: CombatUnit, rule: Arena
         elif "heal_pct" in pa.params:
             healed = _heal_unit(catalog, unit, int(round(unit.max_hp * float(pa.params["heal_pct"]))), rule, opponent)
             logs.append(f"🔥 [{pa.name_vi}] {unit.name_vi} kích hoạt nội tại, hồi +{healed:,} HP và xóa debuff!")
+
+
+def _try_phoenix_perk_revive(state: BattleState, unit: CombatUnit) -> bool:
+    """Trigger equipped Phoenix Perk once per battle upon KO (revives with 15%/22%/30% Max HP & cleanses debuffs)."""
+    if unit.alive or unit.phoenix_used or unit.phoenix_revive_pct <= 0.0:
+        return False
+    unit.phoenix_used = True
+    rev_hp = max(1, int(round(unit.max_hp * unit.phoenix_revive_pct)))
+    unit.hp = rev_hp
+    for k in [k for k in unit.statuses if not k.startswith("buff_")]:
+        unit.statuses.pop(k, None)
+    state.logs.append(f"🔥 [Ngọc Phượng Hoàng] **{unit.name_vi}** bùng cháy hồi sinh với {rev_hp:,} HP!")
+    return True
 
 
 def _check_on_ko_passive(catalog: GameCatalog, state: BattleState, def_side: int, fallen: CombatUnit, rule: ArenaRule) -> None:
@@ -600,6 +628,11 @@ def _execute_single_attack(
     _check_threshold_passive(catalog, defender, rule, state.logs, opponent=attacker)
 
     if not defender.alive:
+        _try_phoenix_perk_revive(state, defender)
+    if not attacker.alive:
+        _try_phoenix_perk_revive(state, attacker)
+
+    if not defender.alive:
         # On-kill passive (Dread Corsair)
         if attacker.alive and attacker.passive_id:
             apa = catalog.passives[attacker.passive_id]
@@ -645,6 +678,8 @@ def execute_battle_turn(
         for side in (1, 2):
             opp = state.active_unit(2 if side == 1 else 1)
             _tick_end_of_turn(catalog, state.active_unit(side), rule, state.logs, opponent=opp)
+            if not state.active_unit(side).alive:
+                _try_phoenix_perk_revive(state, state.active_unit(side))
             if not state.active_unit(side).alive:
                 _check_on_ko_passive(catalog, state, side, state.active_unit(side), rule)
             if not _auto_swap_if_ko(state, side, state.logs):

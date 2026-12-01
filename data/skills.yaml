@@ -59,6 +59,18 @@ skills:
   TI3: {name_vi: "Bẻ Cong Không Gian", element: TI, power: 130, cooldown: 2, effects: [{type: priority_next_turn}], description_vi: "Đảm bảo đánh trước ở lượt kế tiếp."}
   TI4: {name_vi: "Ngưng Đọng Vĩnh Cửu", element: TI, power: 160, cooldown: 3, effects: [{type: stasis, chance: 0.35, turns: 1}], description_vi: "35% Đình Trệ khiến đối thủ bỏ qua 1 lượt."}
 
+  # --- THUẦN KHIẾT (PU) ---
+  PU1: {name_vi: "Tia Thuần Khiết", element: PU, power: 95, cooldown: 0, effects: [], description_vi: "Phóng tia sáng thuần khiết gây sát thương hệ Thuần Khiết."}
+  PU2: {name_vi: "Thánh Thủy Thanh Tẩy", element: PU, power: 115, cooldown: 1, effects: [{type: cleanse_self}, {type: heal_self, pct: 0.10}], description_vi: "Xóa toàn bộ debuff bản thân và hồi 10% Max HP."}
+  PU3: {name_vi: "Kết Giới Pha Lê", element: PU, power: 130, cooldown: 2, effects: [{type: shield_self, pct: 0.15}], description_vi: "Tạo Khiên pha lê thuần khiết bằng 15% Max HP."}
+  PU4: {name_vi: "Ánh Sáng Tinh Khiết", element: PU, power: 165, cooldown: 3, effects: [{type: dispel_enemy, count: 2}], description_vi: "Thanh tẩy tối đa 2 buff của đối thủ và giáng đòn mạnh."}
+
+  # --- NGUYÊN THỦY (PR) ---
+  PR1: {name_vi: "Nanh Cổ Đại", element: PR, power: 95, cooldown: 0, effects: [], description_vi: "Táp mạnh bằng hàm răng nguyên thủy gây sát thương hệ Nguyên Thủy."}
+  PR2: {name_vi: "Tiếng Gầm Tiền Sử", element: PR, power: 115, cooldown: 1, effects: [{type: buff_atk, pct: 0.18, turns: 2}], description_vi: "Tăng +18% ATK bản thân trong 2 lượt."}
+  PR3: {name_vi: "Xé Toạc Giáp Trụ", element: PR, power: 135, cooldown: 2, effects: [{type: pierce_shield}], description_vi: "Đòn nguyên thủy xé toạc hoàn toàn Khiên của đối thủ."}
+  PR4: {name_vi: "Hủy Diệt Kỷ Nguyên", element: PR, power: 165, cooldown: 3, effects: [{type: vulnerable, pct: 0.20, turns: 2}], description_vi: "Gây Dễ Tổn Thương (+20% sát thương nhận vào) trong 2 lượt."}
+
   # --- CHIÊU ĐỘC QUYỀN PHASE 1 (LEGENDARY / MYTHIC / HEROIC) ---
   SIG_049_S4:
     name_vi: "Niết Bàn Diệm Vũ"
@@ -168,3 +180,11 @@ skills:
   SIG_119_S4: {name_vi: "Lệnh Trảm Đế Vương", element: DA, power: 185, cooldown: 3, effects: [{type: pierce_shield}, {type: ignore_karma}], description_vi: "Chém xuyên Khiên và bỏ qua né đòn Karma."}
   SIG_120_S3: {name_vi: "Cân Bằng Quang Ám", element: LI, power: 155, cooldown: 2, effects: [{type: cleanse_self}, {type: heal_self, pct: 0.20}], description_vi: "Xóa sạch debuff và hồi 20% Max HP."}
   SIG_120_S4: {name_vi: "Phán Quyết Luân Hồi", element: CH, power: 190, cooldown: 3, effects: [{type: karma_burst}, {type: pierce_shield}], description_vi: "Xuyên Khiên và kích nổ Nghiệp Lực x2.0 sát thương!"}
+
+  # --- CHIÊU ĐỘC QUYỀN PURE & PRIMAL (#121..#126) ---
+  SIG_121_S4: {name_vi: "Thánh Quang Nguyên Sơ", element: PU, power: 170, cooldown: 3, effects: [{type: cleanse_self}, {type: heal_team, pct: 0.12}], description_vi: "Thanh tẩy debuff bản thân và hồi 12% Max HP cho cả đội hình!"}
+  SIG_122_S4: {name_vi: "Thiên Hỏa Tinh Khiết", element: PU, power: 175, cooldown: 3, effects: [{type: burn, chance: 1.0, pct: 0.10, turns: 2}, {type: dispel_enemy, count: 1}], description_vi: "Thiêu Đốt 10% HP trong 2 lượt và xóa 1 buff của đối thủ!"}
+  SIG_123_S4: {name_vi: "Kim Cương Băng Khiết", element: PU, power: 170, cooldown: 3, effects: [{type: freeze, chance: 0.30, turns: 1}, {type: shield_self, pct: 0.14}], description_vi: "30% Đóng Băng đối thủ 1 lượt và tạo Khiên 14% Max HP!"}
+  SIG_124_S4: {name_vi: "Nhật Thực Thuần Khiết", element: PU, power: 175, cooldown: 3, effects: [{type: lifesteal, pct: 0.25}, {type: vulnerable, pct: 0.15, turns: 2}], description_vi: "Hút 25% sát thương thành HP và khiến địch chịu thêm +15% sát thương!"}
+  SIG_125_S4: {name_vi: "Bão Tố Tiền Sử", element: PR, power: 175, cooldown: 3, effects: [{type: pierce_shield}, {type: buff_atk, pct: 0.20, turns: 2}], description_vi: "Xuyên Khiên hoàn toàn và tăng +20% ATK cho bản thân trong 2 lượt!"}
+  SIG_126_S4: {name_vi: "Cú Đớp Bá Vương", element: PR, power: 185, cooldown: 3, effects: [{type: pierce_shield}, {type: ignore_dr}], description_vi: "Đòn tối thượng xuyên Khiên và bỏ qua mọi hiệu ứng giảm sát thương của địch!"}

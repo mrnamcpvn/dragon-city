@@ -28,13 +28,13 @@ ROOT = Path(__file__).resolve().parent.parent
 def test_catalog_phase1_integrity_and_counts():
     catalog = load_catalog(ROOT / "data", active_phase=1)
     assert catalog.validate_integrity() == []
-    assert len(catalog.elements) == 10
-    assert len(catalog.dragons) == 56
+    assert len(catalog.elements) == 12
+    assert len(catalog.dragons) == 62
 
     counts = {}
     for d in catalog.dragons.values():
         counts[d.rarity] = counts.get(d.rarity, 0) + 1
-    assert counts == {"C": 8, "R": 16, "VR": 14, "E": 10, "L": 5, "M": 2, "H": 1}
+    assert counts == {"C": 8, "R": 16, "VR": 14, "E": 10, "L": 10, "M": 3, "H": 1}
 
     # Verify every element has exact 2x2 counter symmetry
     for code, el in catalog.elements.items():
