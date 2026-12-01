@@ -180,6 +180,40 @@
         </form>
       {% endif %}
     </div>
+
+    <div class="card">
+      <h2>⚔️ Quản Lý Bang Hội (Admin Override)</h2>
+      <p style="font-size:12.5px; color:#94a3b8; margin-top:0;">
+        Thêm, điều chuyển, đổi chức vụ hoặc gỡ thành viên khỏi Bang (bỏ qua giới hạn lệch quân số &amp; thời gian chờ).
+      </p>
+      <form method="post" action="/admin/alliance/assign">
+        <label>Chọn Người Chơi</label>
+        <select name="user_id">
+          <option value="">-- Chọn từ danh sách ({{ players|length }} người) --</option>
+          {% for p in players %}
+          <option value="{{ p.user_id }}" {% if selected_uid == (p.user_id|string) %}selected{% endif %}>
+            {{ p.username }} ({{ p.user_id }}) — {% if p.alliance_id == 'solar_vanguard' %}🔥 Hỏa Diệm{% elif p.alliance_id == 'frost_legion' %}❄️ Băng Nguyệt{% else %}Chưa vào Bang{% endif %}
+          </option>
+          {% endfor %}
+        </select>
+        <label>Hoặc nhập Discord User ID</label>
+        <input type="text" name="custom_user_id" placeholder="VD: 123456789012345678">
+        <label>Bang Hội Đích</label>
+        <select name="alliance_id">
+          <option value="solar_vanguard">🔥 Hỏa Diệm Hội</option>
+          <option value="frost_legion">❄️ Băng Nguyệt Hội</option>
+          <option value="none">🚪 Gỡ Khỏi Bang (Không thuộc Bang nào)</option>
+        </select>
+        <label>Chức Vụ Trong Bang</label>
+        <select name="role">
+          <option value="member">🐉 Thành Viên</option>
+          <option value="elder">🛡️ Trưởng Lão</option>
+          <option value="co_leader">⚔️ Bang Phó</option>
+          <option value="leader">👑 Bang Chủ</option>
+        </select>
+        <button type="submit">Xác Nhận Điều Chuyển Bang</button>
+      </form>
+    </div>
   </div>
 
   {% include "_counter_section.html" %}
@@ -193,12 +227,24 @@
     </div>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>User ID</th><th>Tên</th><th>👑 VIP</th><th>🪙 Gold</th><th>🍖 Food</th><th>💎 Gems</th><th>🐉 Số Rồng</th><th>🏆 ELO</th></tr></thead>
+        <thead><tr><th>User ID</th><th>Tên</th><th>⚔️ Bang Hội</th><th>👑 VIP</th><th>🪙 Gold</th><th>🍖 Food</th><th>💎 Gems</th><th>🐉 Số Rồng</th><th>🏆 ELO</th></tr></thead>
         <tbody>
           {% for p in players %}
           <tr>
             <td><code>{{ p.user_id }}</code></td>
             <td>{{ p.username }}</td>
+            <td>
+              {% if p.alliance_id == 'solar_vanguard' %}
+                <span style="color:#fb923c; font-weight:700;">🔥 Hỏa Diệm</span>
+              {% elif p.alliance_id == 'frost_legion' %}
+                <span style="color:#38bdf8; font-weight:700;">❄️ Băng Nguyệt</span>
+              {% else %}
+                <span style="color:#64748b;">—</span>
+              {% endif %}
+              {% if p.alliance_id %}
+                <span style="color:#94a3b8; font-size:11.5px;">({{ p.alliance_role }})</span>
+              {% endif %}
+            </td>
             <td style="color:#fde047; font-weight:800;">VIP {{ p.vip_level }} <span style="color:#94a3b8; font-weight:400; font-size:11.5px;">({{ "{:,}".format(p.donated_gems) }}💎)</span></td>
             <td>{{ "{:,}".format(p.gold) }}</td>
             <td>{{ "{:,}".format(p.food) }}</td>

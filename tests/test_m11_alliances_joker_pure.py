@@ -293,6 +293,23 @@ async def test_alliance_roles_hierarchy_rbac_notice_and_succession(tmp_path: Pat
         assert tr["transferred_leadership"] is True
         assert (await get_member_role(db, 3)) == ("solar_vanguard", "leader")
         assert (await get_member_role(db, 2)) == ("solar_vanguard", "co_leader")
+
+        # Admin override: can add kicked player (4) right back into solar_vanguard (bypassing 24h kick block & balance!),
+        # promote to leader (auto-demoting old leader (3) to co_leader), move to frost_legion, and remove cleanly!
+        from bot.engine.alliance_roles import admin_assign_alliance_member
+
+        r_add = await admin_assign_alliance_member(db, 4, "solar_vanguard", role="leader", now=t0 + 21 + 24 * 3600 + 20)
+        assert r_add["action"] == "added" and r_add["role"] == "leader"
+        assert (await get_member_role(db, 4)) == ("solar_vanguard", "leader")
+        assert (await get_member_role(db, 3)) == ("solar_vanguard", "co_leader")
+
+        r_move = await admin_assign_alliance_member(db, 4, "frost_legion", role="elder", now=t0 + 21 + 24 * 3600 + 30)
+        assert r_move["action"] == "moved" and r_move["alliance_id"] == "frost_legion"
+        assert (await get_member_role(db, 4))[0] == "frost_legion"
+
+        r_rem = await admin_assign_alliance_member(db, 4, "none", now=t0 + 21 + 24 * 3600 + 40)
+        assert r_rem["action"] == "removed"
+        assert (await get_member_role(db, 4))[0] is None
     finally:
         await db.close()
 

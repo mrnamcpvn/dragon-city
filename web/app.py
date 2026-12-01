@@ -14,6 +14,11 @@ from itsdangerous import BadSignature, URLSafeTimedSerializer
 
 from bot.config import settings
 from bot.db.schema import open_db
+from bot.engine.alliance_roles import (
+    ROLE_SPECS,
+    admin_assign_alliance_member,
+    ensure_alliance_leaders,
+)
 from bot.engine.catalog import MAX_LEVEL, MAX_STARS, load_catalog
 from bot.engine.economy import (
     DuplicateTransactionError,
@@ -107,13 +112,18 @@ async def admin_dashboard(request: Request, msg: str = "", err: str = "", select
     catalog = load_catalog(settings.data_dir, active_phase=settings.active_phase)
     db = await open_db(_get_db_path(request))
     try:
+        await ensure_alliance_leaders(db)
         p_cur = await db.execute(
             """
             SELECT p.*,
                    COALESCE(v.donated_gems, 0) AS donated_gems,
-                   (SELECT COUNT(*) FROM player_dragons d WHERE d.user_id = p.user_id) AS dragon_count
+                   (SELECT COUNT(*) FROM player_dragons d WHERE d.user_id = p.user_id) AS dragon_count,
+                   am.alliance_id AS alliance_id,
+                   COALESCE(amp.role, 'member') AS alliance_role
             FROM players p
             LEFT JOIN player_vip_stats v ON v.user_id = p.user_id
+            LEFT JOIN alliance_members am ON am.user_id = p.user_id
+            LEFT JOIN alliance_member_profiles amp ON amp.user_id = p.user_id
             ORDER BY p.arena_elo DESC, p.gems DESC
             """
         )
@@ -343,5 +353,42 @@ async def admin_settle_race(request: Request, race_id: int = Form(...)):
         )
     except Exception as exc:
         return RedirectResponse(url=f"/admin?err={exc}", status_code=303)
+    finally:
+        await db.close()
+
+
+@app.post("/admin/alliance/assign")
+async def admin_alliance_assign(
+    request: Request,
+    user_id: str = Form(""),
+    custom_user_id: str = Form(""),
+    alliance_id: str = Form(...),
+    role: str = Form("member"),
+):
+    if not _is_authed(request):
+        return JSONResponse({"ok": False, "error": "Unauthorized"}, status_code=401)
+    try:
+        target_uid = _resolve_target_user_id(user_id, custom_user_id)
+    except ValueError as exc:
+        return RedirectResponse(url=f"/admin?err={exc}", status_code=303)
+
+    db = await open_db(_get_db_path(request))
+    try:
+        await ensure_player(db, target_uid)
+        role_val = None if alliance_id == "none" else (role if role in ROLE_SPECS else "member")
+        res = await admin_assign_alliance_member(db, target_uid, alliance_id, role=role_val)
+        if res["action"] == "removed":
+            note = f"Đã gỡ {res['target_name']} ({target_uid}) khỏi Bang Hội"
+        else:
+            rs = ROLE_SPECS[res["role"]]
+            note = f"Đã xếp {res['target_name']} ({target_uid}) vào {res['alliance_name']} ({rs.name_vi})"
+        from urllib.parse import quote_plus
+        return RedirectResponse(
+            url=f"/admin?selected_uid={target_uid}&msg={quote_plus(note)}",
+            status_code=303,
+        )
+    except Exception as exc:
+        from urllib.parse import quote_plus
+        return RedirectResponse(url=f"/admin?err={quote_plus(str(exc))}", status_code=303)
     finally:
         await db.close()

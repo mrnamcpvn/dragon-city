@@ -9,8 +9,10 @@ from discord.ext import commands
 from bot.engine.alliance_engine import get_alliance_hub_snapshot
 from bot.engine.alliance_roles import (
     ROLE_SPECS,
+    admin_assign_alliance_member,
     ensure_alliance_leaders,
     get_alliance_room_snapshot,
+    get_member_role,
     kick_alliance_member,
 )
 from bot.engine.catalog import RARITY_META
@@ -112,13 +114,71 @@ class ProgressionCog(commands.Cog):
     @app_commands.describe(
         kick="Tag thành viên muốn kick khỏi Bang (dành cho Bang Chủ / Bang Phó)",
         ly_do="Lý do kick (tùy chọn, hiển thị trong thông báo Bang)",
+        them_vao_bang="[Admin] Tag người chơi muốn thêm / điều chuyển vào Bang",
+        bang="[Admin] Chọn Bang để thêm vào (bỏ trống sẽ thêm vào Bang hiện tại của Admin)",
+    )
+    @app_commands.choices(
+        bang=[
+            app_commands.Choice(name="🔥 Hỏa Diệm Hội", value="solar_vanguard"),
+            app_commands.Choice(name="❄️ Băng Nguyệt Hội", value="frost_legion"),
+        ]
     )
     async def cmd_alliance(
         self,
         interaction: discord.Interaction,
         kick: discord.Member | None = None,
         ly_do: str | None = None,
+        them_vao_bang: discord.Member | None = None,
+        bang: str | None = None,
     ) -> None:
+        if them_vao_bang is not None:
+            is_admin = bool(
+                interaction.guild is not None
+                and isinstance(interaction.user, discord.Member)
+                and interaction.user.guild_permissions.administrator
+            )
+            if not is_admin:
+                await interaction.response.send_message(
+                    "🚫 Chỉ **Admin Server** mới có quyền thêm hoặc điều chuyển thành viên vào Bang!",
+                    ephemeral=True,
+                )
+                return
+            if them_vao_bang.bot:
+                await interaction.response.send_message("⚠️ Không thể thêm Bot vào Bang Hội!", ephemeral=True)
+                return
+
+            await interaction.response.defer()
+            await ensure_player(self.bot.db, interaction.user.id, interaction.user.display_name)
+            await ensure_player(self.bot.db, them_vao_bang.id, them_vao_bang.display_name)
+            target_aid = bang
+            if not target_aid:
+                admin_aid, _ = await get_member_role(self.bot.db, interaction.user.id)
+                if not admin_aid:
+                    await interaction.followup.send(
+                        "⚠️ Bạn chưa ở trong Bang nào — hãy chọn rõ tham số **`bang`** (`🔥 Hỏa Diệm Hội` hoặc `❄️ Băng Nguyệt Hội`)!",
+                        ephemeral=True,
+                    )
+                    return
+                target_aid = admin_aid
+            try:
+                res = await admin_assign_alliance_member(self.bot.db, them_vao_bang.id, target_aid)
+                rs = ROLE_SPECS[res["role"]]
+                verb = "điều chuyển" if res["action"] == "moved" else ("cập nhật" if res["action"] == "updated" else "thêm")
+                emb = discord.Embed(
+                    title=f"🛡️ ADMIN QUẢN LÝ BANG — {res['alliance_emoji']} {res['alliance_name']}",
+                    description=(
+                        f"👑 **Admin {interaction.user.display_name}** đã **{verb}** "
+                        f"<@{res['target_id']}> (**{res['target_name']}**) vào {res['alliance_emoji']} **{res['alliance_name']}** "
+                        f"với chức vụ {rs.emoji} **{rs.name_vi}**!\n"
+                        "*(Quyền Admin tự động bỏ qua giới hạn lệch quân số & thời gian chờ.)*"
+                    ),
+                    color=discord.Color.gold(),
+                )
+                await interaction.followup.send(content=f"<@{res['target_id']}>", embed=emb)
+            except ValueError as exc:
+                await interaction.followup.send(f"⚠️ {exc}", ephemeral=True)
+            return
+
         if kick is not None:
             await interaction.response.defer()
             await ensure_player(self.bot.db, interaction.user.id, interaction.user.display_name)

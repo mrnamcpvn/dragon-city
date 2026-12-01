@@ -391,6 +391,119 @@ async def leave_alliance(
     return {"alliance_id": aid, "alliance_name": adef.name_vi, "alliance_emoji": adef.emoji, "was_leader": role == "leader"}
 
 
+async def admin_assign_alliance_member(
+    db: aiosqlite.Connection,
+    target_id: int,
+    alliance_id: str,
+    role: str | None = None,
+    now: int | None = None,
+) -> dict[str, Any]:
+    """
+    Admin override: add, move, set role, or remove (`alliance_id='none'`) any player across Alliances.
+    Bypasses 2-faction balance guard, 7-day switch cooldown, and 24h kick rejoin block.
+    """
+    if alliance_id != "none" and alliance_id not in ALLIANCES_BY_ID:
+        raise ValueError("Bang hội không hợp lệ (chọn Hỏa Diệm Hội, Băng Nguyệt Hội hoặc Gỡ khỏi Bang).")
+    if role is not None and role not in ROLE_SPECS:
+        raise ValueError(f"Chức vụ không hợp lệ: {role}")
+
+    ts = int(now if now is not None else time.time())
+    await ensure_alliances_and_cycle(db, now=ts)
+    await ensure_alliance_leaders(db, now=ts)
+
+    await db.execute("BEGIN IMMEDIATE")
+    try:
+        old_aid, old_role = await get_member_role(db, target_id)
+        u_cur = await db.execute("SELECT username FROM players WHERE user_id = ?", (target_id,))
+        urow = await u_cur.fetchone()
+        t_name = urow["username"] if urow else f"Player {target_id}"
+
+        if alliance_id == "none":
+            await db.execute("DELETE FROM alliance_members WHERE user_id = ?", (target_id,))
+            await db.execute(
+                """
+                INSERT INTO alliance_member_profiles (user_id, role, total_points, kicked_from_alliance, kicked_until, updated_at)
+                VALUES (?, 'member', 0, NULL, 0, ?)
+                ON CONFLICT(user_id) DO UPDATE SET
+                    role = 'member',
+                    kicked_from_alliance = NULL,
+                    kicked_until = 0,
+                    updated_at = excluded.updated_at
+                """,
+                (target_id, ts),
+            )
+            await db.execute("COMMIT")
+            await ensure_alliance_leaders(db, now=ts)
+            return {
+                "action": "removed",
+                "target_id": target_id,
+                "target_name": t_name,
+                "old_alliance_id": old_aid,
+                "alliance_id": None,
+                "alliance_name": "Không thuộc Bang nào",
+                "alliance_emoji": "🚪",
+                "role": "member",
+            }
+
+        target_role = role if role is not None else (old_role if old_aid == alliance_id else "member")
+        if target_role == "leader":
+            # Demote current leader of target alliance to co_leader before crowning new leader
+            await db.execute(
+                """
+                UPDATE alliance_member_profiles
+                SET role = 'co_leader', updated_at = ?
+                WHERE role = 'leader'
+                  AND user_id != ?
+                  AND user_id IN (SELECT user_id FROM alliance_members WHERE alliance_id = ?)
+                """,
+                (ts, target_id, alliance_id),
+            )
+
+        await db.execute(
+            """
+            INSERT INTO alliance_members (user_id, alliance_id, joined_at, last_switch_at)
+            VALUES (?, ?, ?, 0)
+            ON CONFLICT(user_id) DO UPDATE SET
+                alliance_id = excluded.alliance_id,
+                joined_at = CASE WHEN alliance_members.alliance_id != excluded.alliance_id THEN excluded.joined_at ELSE alliance_members.joined_at END,
+                last_switch_at = 0
+            """,
+            (target_id, alliance_id, ts),
+        )
+        await db.execute(
+            """
+            INSERT INTO alliance_member_profiles (user_id, role, total_points, kicked_from_alliance, kicked_until, updated_at)
+            VALUES (?, ?, 0, NULL, 0, ?)
+            ON CONFLICT(user_id) DO UPDATE SET
+                role = excluded.role,
+                kicked_from_alliance = NULL,
+                kicked_until = 0,
+                updated_at = excluded.updated_at
+            """,
+            (target_id, target_role, ts),
+        )
+        await db.execute("COMMIT")
+    except Exception:
+        if db.in_transaction:
+            await db.execute("ROLLBACK")
+        raise
+
+    await ensure_alliance_leaders(db, now=ts)
+    _, final_role = await get_member_role(db, target_id)
+    adef = ALLIANCES_BY_ID[alliance_id]
+    action = "updated" if old_aid == alliance_id else ("moved" if old_aid is not None else "added")
+    return {
+        "action": action,
+        "target_id": target_id,
+        "target_name": t_name,
+        "old_alliance_id": old_aid,
+        "alliance_id": alliance_id,
+        "alliance_name": adef.name_vi,
+        "alliance_emoji": adef.emoji,
+        "role": final_role,
+    }
+
+
 async def get_alliance_room_snapshot(
     db: aiosqlite.Connection,
     catalog: GameCatalog,
