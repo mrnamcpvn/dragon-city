@@ -537,11 +537,13 @@ class CardRenderer:
             "#a78bfa", "#2dd4bf", "#f87171", "#fde047", "#60a5fa",
             "#c084fc", "#34d399", "#fbbf24",
         ]
+        from bot.engine.race_engine import MAX_RACE_LAP, QUALIFY_LAP, TOTAL_RACE_NODES
+
         racers = []
         for idx, r in enumerate(leaderboard[:14]):
             nodes = int(r["nodes_cleared"])
             frac = r["progress_count"] / max(1, r["target_count"]) if not r.get("finished_at") else 0.0
-            pct = max(4, min(97, int(((nodes + frac) / 20.0) * 100)))
+            pct = max(4, min(97, int(((nodes + frac) / float(TOTAL_RACE_NODES)) * 100)))
             uname = r.get("username") or f"P{r['user_id']}"
             racers.append(
                 {
@@ -566,6 +568,9 @@ class CardRenderer:
         tpl = self.env.get_template("heroic_race.html")
         html_str = tpl.render(
             season_no=season_no,
+            total_racers=len(leaderboard),
+            max_lap=MAX_RACE_LAP,
+            qualify_lap=QUALIFY_LAP,
             heroic_name=sp.name_vi,
             heroic_uri=self._to_data_uri(heroic_path),
             time_left_str=time_left_str,

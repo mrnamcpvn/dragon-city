@@ -31,6 +31,8 @@ from bot.engine.market_engine import (
     list_open_market_listings,
 )
 from bot.engine.race_engine import (
+    MAX_RACE_LAP,
+    QUALIFY_LAP,
     enroll_all_players_in_race,
     get_active_race,
     get_race_leaderboard,
@@ -51,7 +53,7 @@ def _format_my_race_line(lb: list[dict], user_id: int) -> tuple[str, dict | None
     if me is None:
         return "", None
     if me["finished_at"] is not None:
-        return "\n🏁 Bạn đã hoàn thành đường đua **Vòng 5**!", me
+        return f"\n🏁 Bạn đã hoàn thành đường đua **Vòng {MAX_RACE_LAP}**!", me
     if int(me.get("pool_available", 1)) <= 0:
         mins = max(1, (int(me.get("pool_regen_in_sec", 0)) + 59) // 60)
         pool_txt = f"⏳ Kho điểm đang hồi (**~{mins}p** mở tiếp)"
@@ -71,7 +73,7 @@ class HeroicRaceView(discord.ui.View):
         self.owner_id = owner_id
         self.owner_name = owner_name
         self.skip_btn = discord.ui.Button(
-            label=f"Nhảy Nhanh Chặng ({skip_gems} 💎)" if not finished else "Đã Về Đích Vòng 5",
+            label=f"Nhảy Nhanh Chặng ({skip_gems} 💎)" if not finished else f"Đã Về Đích Vòng {MAX_RACE_LAP}",
             emoji="💎",
             style=discord.ButtonStyle.danger,
             disabled=finished,
@@ -110,9 +112,12 @@ class HeroicRaceView(discord.ui.View):
         if me is not None:
             done = me["finished_at"] is not None
             self.skip_btn.disabled = done
-            self.skip_btn.label = "Đã Về Đích Vòng 5" if done else f"Nhảy Nhanh Chặng ({me['skip_gems']} 💎)"
+            self.skip_btn.label = f"Đã Về Đích Vòng {MAX_RACE_LAP}" if done else f"Nhảy Nhanh Chặng ({me['skip_gems']} 💎)"
         await interaction.edit_original_response(
-            content=f"{prefix}🏆 **Heroic Race Mùa #{race['season_no']}** — Cả team tăng tốc về đích Vòng 5!{my_task}",
+            content=(
+                f"{prefix}🏆 **Heroic Race Mùa #{race['season_no']} ({MAX_RACE_LAP} Vòng — Mốc thưởng Vòng {QUALIFY_LAP})**\n"
+                f"🥇 Top 1: **Rồng Thần (H)** • 🥈 Top 2: **1 Rồng L ngẫu nhiên** • 🥉 Top 3: **1 Rồng E ngẫu nhiên**{my_task}"
+            ),
             attachments=[discord.File(io.BytesIO(png), filename="heroic_race.png")],
             view=self,
         )
@@ -475,7 +480,7 @@ class SocialEventsCog(commands.Cog):
         except (ValueError, InsufficientFundsError) as exc:
             await interaction.followup.send(f"⚠️ {exc}", ephemeral=True)
 
-    @app_commands.command(name="duarong", description="Xem Bản Đồ Đường Đua Heroic Race 13 người (hoặc nhảy nhanh chặng bằng Gems).")
+    @app_commands.command(name="duarong", description="Xem Bản Đồ Đường Đua Heroic Race 15 Vòng (hoặc nhảy nhanh chặng bằng Gems).")
     @app_commands.describe(nhay_chang_gems="Đặt True để dùng Gems hoàn thành ngay chặng hiện tại")
     async def cmd_race(self, interaction: discord.Interaction, nhay_chang_gems: bool = False) -> None:
         await interaction.response.defer()
@@ -511,7 +516,10 @@ class SocialEventsCog(commands.Cog):
             finished=bool(me and me["finished_at"] is not None),
         )
         await interaction.followup.send(
-            content=f"{note}🏆 **Heroic Race Mùa #{race['season_no']}** — Cả team tăng tốc về đích Vòng 5!{my_task}",
+            content=(
+                f"{note}🏆 **Heroic Race Mùa #{race['season_no']} ({MAX_RACE_LAP} Vòng — Mốc thưởng Vòng {QUALIFY_LAP})**\n"
+                f"🥇 Top 1: **Rồng Thần (H)** • 🥈 Top 2: **1 Rồng L ngẫu nhiên** • 🥉 Top 3: **1 Rồng E ngẫu nhiên**{my_task}"
+            ),
             file=discord.File(io.BytesIO(png), filename="heroic_race.png"),
             view=view,
         )

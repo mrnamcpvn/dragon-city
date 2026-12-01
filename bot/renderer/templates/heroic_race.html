@@ -85,8 +85,8 @@
 <div id="canvas">
   <div class="banner">
     <div class="b-left">
-      <h1>🏆 HEROIC RACE MÙA #{{ season_no }} — ĐƯỜNG ĐUA 13 NGƯỜI</h1>
-      <p>Vòng 3 mở khóa thưởng • Top 1 (và Top 2 về đích Vòng 5) nhận ngay Rồng Thần Độc Bản!</p>
+      <h1>🏆 HEROIC RACE MÙA #{{ season_no }} — ĐƯỜNG ĐUA {{ total_racers }} NGƯỜI ({{ max_lap }} VÒNG)</h1>
+      <p>Mốc Vòng {{ qualify_lap }} mở thưởng • 🥇 Top 1: Rồng Thần (H) Độc Bản • 🥈 Top 2: Rồng L ngẫu nhiên • 🥉 Top 3: Rồng E ngẫu nhiên!</p>
     </div>
     <div class="prize-box">
       <div class="prize-meta">
@@ -102,14 +102,12 @@
     <div class="track-card">
       <div class="laps-hdr">
         <span>VÒNG 1 (XUẤT PHÁT)</span>
-        <span>VÒNG 2</span>
-        <span style="color:#86efac;">🎯 MỐC THƯỞNG (VÒNG 3)</span>
-        <span>VÒNG 4</span>
-        <span style="color:#fde047;">🏁 VÒNG 5 (ĐÍCH)</span>
+        <span style="color:#86efac;">🎯 MỐC THƯỞNG (VÒNG {{ qualify_lap }})</span>
+        <span style="color:#c4b5fd;">⭐ VÒNG 10 (+NGỌC PHƯỢNG)</span>
+        <span style="color:#fde047;">🏁 VÒNG {{ max_lap }} (ĐÍCH)</span>
       </div>
       <div class="track-rail">
-        <div class="lap-mark" style="left:20%"></div>
-        <div class="lap-mark qual" style="left:40%"></div>
+        <div class="lap-mark qual" style="left:27%"></div>
         <div class="lap-mark" style="left:60%"></div>
         <div class="lap-mark" style="left:80%"></div>
         {% for r in racers %}

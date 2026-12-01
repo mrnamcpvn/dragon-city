@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import math
+import random
 import time
 from typing import Any
 
@@ -10,8 +11,15 @@ import aiosqlite
 from bot.engine.catalog import GameCatalog
 from bot.engine.economy import mutate_currency_in_tx
 from bot.engine.empower_engine import grant_orbs_in_tx
+from bot.engine.joker_engine import grant_joker_orbs_in_tx
+from bot.engine.perk_rank_engine import grant_perk_in_tx
 
-# 5 Laps x 4 Nodes = 20 structured race nodes with anti-farm pool regen
+MAX_RACE_LAP = 15
+NODES_PER_LAP = 4
+TOTAL_RACE_NODES = MAX_RACE_LAP * NODES_PER_LAP  # 60 nodes across 15 laps (Dragon City 2-week pace!)
+QUALIFY_LAP = 5                                  # Reach Lap 5 to qualify for Top 1–5 ranked prizes
+
+# 15 Laps x 4 Nodes = 60 structured race nodes with progressive anti-farm pool regen
 RACE_NODES: dict[tuple[int, int], dict[str, Any]] = {}
 _NODE_TEMPLATES = [
     ("collect_gold", "Thu Vàng Chuồng", 4, 3, 1800, 15),
@@ -22,34 +30,37 @@ _NODE_TEMPLATES = [
     ("catch_wild", "Bắt Rồng Lạc", 2, 1, 2700, 25),
 ]
 
-for _lap in range(1, 6):
-    for _node in range(1, 5):
-        _idx = ((_lap - 1) * 4 + (_node - 1)) % len(_NODE_TEMPLATES)
+for _lap in range(1, MAX_RACE_LAP + 1):
+    for _node in range(1, NODES_PER_LAP + 1):
+        _idx = ((_lap - 1) * NODES_PER_LAP + (_node - 1)) % len(_NODE_TEMPLATES)
         _tt, _lbl, _base_tgt, _base_pool, _regen, _gems = _NODE_TEMPLATES[_idx]
+        # Laps 1-4 preserve exact original scaling; Laps 5-15 ramp cleanly for a full 14-day race!
         scale = 1 + (_lap - 1) * 0.25
         tgt = max(1, int(round(_base_tgt * scale)))
-        pool_max = max(1, min(tgt, int(round(_base_pool * (1 + (_lap - 1) * 0.15)))))
+        pool_scale = 1 + min(_lap - 1, 8) * 0.12
+        pool_max = max(1, min(tgt, int(round(_base_pool * pool_scale))))
+        regen_sec = int(round(_regen * (1 + max(0, _lap - 5) * 0.08)))
         RACE_NODES[(_lap, _node)] = {
             "task_type": _tt,
             "label_vi": _lbl,
             "target": tgt,
             "pool_max": pool_max,
-            "pool_regen_sec": _regen,
-            "skip_gems": min(35, _gems + (_lap - 1) * 3),
+            "pool_regen_sec": regen_sec,
+            "skip_gems": min(65, _gems + (_lap - 1) * 4),
         }
 
 
 def get_node_spec(lap: int, node: int) -> dict[str, Any]:
-    return RACE_NODES[(max(1, min(5, lap)), max(1, min(4, node)))]
+    return RACE_NODES[(max(1, min(MAX_RACE_LAP, lap)), max(1, min(NODES_PER_LAP, node)))]
 
 
 def _next_step(lap: int, node: int) -> tuple[int, int, bool]:
     """Return (next_lap, next_node, finished_race)."""
-    if node < 4:
+    if node < NODES_PER_LAP:
         return lap, node + 1, False
-    if lap < 5:
+    if lap < MAX_RACE_LAP:
         return lap + 1, 1, False
-    return 5, 4, True
+    return MAX_RACE_LAP, NODES_PER_LAP, True
 
 
 async def start_heroic_race(
@@ -165,7 +176,7 @@ def format_race_credit_note(res: dict[str, Any]) -> str:
             )
         return ""
     if res.get("finished"):
-        return "\n🏁 **HEROIC RACE:** CHÚC MỪNG BẠN ĐÃ VỀ ĐÍCH VÒNG 5!!"
+        return f"\n🏁 **HEROIC RACE:** CHÚC MỪNG BẠN ĐÃ VỀ ĐÍCH VÒNG {MAX_RACE_LAP}!!"
     if res.get("node_completed") or res.get("advanced"):
         nspec = get_node_spec(int(res["lap"]), int(res["node"]))
         return f"\n🏁 **Đua Rồng:** Vượt chặng! Sang **Vòng {res['lap']} • C{res['node']}** ({nspec['label_vi']})"
@@ -238,7 +249,7 @@ async def record_race_action(
         row = await _ensure_race_participant_in_tx(db, race_id, user_id, ts)
         if row["finished_at"] is not None:
             await db.execute("COMMIT")
-            return {"active": True, "finished": True, "credited": 0, "lap": 5, "node": 4}
+            return {"active": True, "finished": True, "credited": 0, "lap": MAX_RACE_LAP, "node": NODES_PER_LAP}
 
         lap, node = int(row["lap"]), int(row["node"])
         spec = get_node_spec(lap, node)
@@ -332,7 +343,7 @@ async def skip_race_node_with_gems(
         race_id = int(race["race_id"])
         row = await _ensure_race_participant_in_tx(db, race_id, user_id, ts)
         if row["finished_at"] is not None:
-            raise ValueError("Bạn đã về đích Vòng 5 Chặng 4 rồi!")
+            raise ValueError(f"Bạn đã về đích Vòng {MAX_RACE_LAP} Chặng {NODES_PER_LAP} rồi!")
 
         lap, node = int(row["lap"]), int(row["node"])
         spec = get_node_spec(lap, node)
@@ -397,8 +408,12 @@ async def get_race_leaderboard(db: aiosqlite.Connection, race_id: int) -> list[d
         r["skip_gems"] = calc_node_skip_gems(spec, cur_cnt)
         r["pool_available"] = p_avail
         r["pool_regen_in_sec"] = p_next_in
-        # Total nodes cleared (0..20)
-        r["nodes_cleared"] = 20 if r["finished_at"] is not None else ((int(r["lap"]) - 1) * 4 + (int(r["node"]) - 1))
+        # Total nodes cleared (0..60 across 15 laps)
+        r["nodes_cleared"] = (
+            TOTAL_RACE_NODES
+            if r["finished_at"] is not None
+            else ((int(r["lap"]) - 1) * NODES_PER_LAP + (int(r["node"]) - 1))
+        )
 
     rows.sort(
         key=lambda x: (
@@ -449,9 +464,22 @@ async def settle_heroic_race(
     catalog: GameCatalog,
     race_id: int,
     now: int | None = None,
+    rng: random.Random | None = None,
 ) -> dict[str, Any]:
-    """Idempotently settle Heroic Race and distribute tiered rewards to all 13 players."""
+    """
+    Idempotently settle Heroic Race and distribute strictly tiered rewards:
+    - Top 1 (ONLY 1 winner, Lap >= 5): Exclusive Heroic (H) dragon + 100k Gold + 50k Food + 50 Gems + Phoenix & Damage Perks
+    - Top 2 (Lap >= 5): 1 random Legendary (L) dragon + 30 Heroic Orbs + 50k Gold + 25k Food + 25 Gems + Damage Perk
+    - Top 3 (Lap >= 5): 1 random Epic (E) dragon + 20 Joker (L) + 35k Gold + 20k Food + 15 Gems
+    - Top 4-5 (Lap >= 5): 40 random Legendary Orbs + 25k Gold + 15k Food + 15 Gems
+    - Participation (Top 6+ or Lap < 5): 25 random Epic Orbs + 15k Gold + 15k Food + 10 Gems
+    - Deep-Lap Milestones: Lap >= 10 (+1 Phoenix Perk), Finished Lap 15 (+25 Joker L, +15 Joker M)
+    """
     ts = int(now if now is not None else time.time())
+    rand = rng or random.Random()
+    legendary_pool = sorted(sid for sid, sp in catalog.dragons.items() if sp.rarity == "L") or ["049"]
+    epic_pool = sorted(sid for sid, sp in catalog.dragons.items() if sp.rarity == "E") or ["048"]
+
     await db.execute("BEGIN IMMEDIATE")
     try:
         rc = await db.execute("SELECT * FROM heroic_races WHERE race_id = ?", (race_id,))
@@ -475,33 +503,85 @@ async def settle_heroic_race(
             finished = entry["finished_at"] is not None
             items: list[str] = []
 
-            # Lap 3 milestone bonus: Epic #048 Prism Wing
-            if lap >= 3:
-                items.append(await _deliver_egg_or_orbs_in_tx(db, catalog, uid, "048", 100, ts))
+            # Deep-lap milestone bonuses (stack on top of rank rewards)
+            if lap >= 10:
+                await grant_perk_in_tx(db, uid, "phoenix", 1)
+                items.append("perk:phoenixx1")
+            if finished:
+                await grant_joker_orbs_in_tx(db, uid, "L", 25)
+                await grant_joker_orbs_in_tx(db, uid, "M", 15)
+                items.extend(["joker:Lx25", "joker:Mx15"])
 
-            # Rank 1 (or Rank 2 who also finished Lap 5 before deadline) wins Heroic!
-            if (rank == 1 and lap >= 3) or (rank == 2 and finished):
+            # Strictly tiered rank rewards (require Lap >= QUALIFY_LAP = 5 for Top 1-5)
+            if rank == 1 and lap >= QUALIFY_LAP:
                 items.append(await _deliver_egg_or_orbs_in_tx(db, catalog, uid, heroic_sid, 200, ts))
+                await mutate_currency_in_tx(
+                    db, uid, "gold", 100_000, f"race_reward:{race_id}", ref_id=f"race_au:{race_id}:{uid}", ts=ts
+                )
+                await mutate_currency_in_tx(
+                    db, uid, "food", 50_000, f"race_reward:{race_id}", ref_id=f"race_f:{race_id}:{uid}", ts=ts
+                )
                 await mutate_currency_in_tx(
                     db, uid, "gems", 50, f"race_reward:{race_id}", ref_id=f"race_g:{race_id}:{uid}", ts=ts
                 )
-                items.append("gems:+50")
-            elif 2 <= rank <= 5 and lap >= 3:
-                items.append(await _deliver_egg_or_orbs_in_tx(db, catalog, uid, "051", 120, ts))
-                await grant_orbs_in_tx(db, uid, heroic_sid, 80)
+                await grant_perk_in_tx(db, uid, "phoenix", 1)
+                await grant_perk_in_tx(db, uid, "damage", 1)
+                items.extend(["gold:+100000", "food:+50000", "gems:+50", "perk:phoenixx1", "perk:damagex1"])
+            elif rank == 2 and lap >= QUALIFY_LAP:
+                rand_l = rand.choice(legendary_pool)
+                items.append(await _deliver_egg_or_orbs_in_tx(db, catalog, uid, rand_l, 120, ts))
+                await grant_orbs_in_tx(db, uid, heroic_sid, 30)
+                await mutate_currency_in_tx(
+                    db, uid, "gold", 50_000, f"race_reward:{race_id}", ref_id=f"race_au:{race_id}:{uid}", ts=ts
+                )
+                await mutate_currency_in_tx(
+                    db, uid, "food", 25_000, f"race_reward:{race_id}", ref_id=f"race_f:{race_id}:{uid}", ts=ts
+                )
                 await mutate_currency_in_tx(
                     db, uid, "gems", 25, f"race_reward:{race_id}", ref_id=f"race_g:{race_id}:{uid}", ts=ts
                 )
-                items.extend([f"orbs:{heroic_sid}x80", "gems:+25"])
-            else:
-                await grant_orbs_in_tx(db, uid, "049", 35)
+                await grant_perk_in_tx(db, uid, "damage", 1)
+                items.extend([f"orbs:{heroic_sid}x30", "gold:+50000", "food:+25000", "gems:+25", "perk:damagex1"])
+            elif rank == 3 and lap >= QUALIFY_LAP:
+                rand_e = rand.choice(epic_pool)
+                items.append(await _deliver_egg_or_orbs_in_tx(db, catalog, uid, rand_e, 100, ts))
+                await grant_joker_orbs_in_tx(db, uid, "L", 20)
                 await mutate_currency_in_tx(
-                    db, uid, "food", 15000, f"race_reward:{race_id}", ref_id=f"race_f:{race_id}:{uid}", ts=ts
+                    db, uid, "gold", 35_000, f"race_reward:{race_id}", ref_id=f"race_au:{race_id}:{uid}", ts=ts
+                )
+                await mutate_currency_in_tx(
+                    db, uid, "food", 20_000, f"race_reward:{race_id}", ref_id=f"race_f:{race_id}:{uid}", ts=ts
+                )
+                await mutate_currency_in_tx(
+                    db, uid, "gems", 15, f"race_reward:{race_id}", ref_id=f"race_g:{race_id}:{uid}", ts=ts
+                )
+                items.extend(["joker:Lx20", "gold:+35000", "food:+20000", "gems:+15"])
+            elif 4 <= rank <= 5 and lap >= QUALIFY_LAP:
+                rand_l = rand.choice(legendary_pool)
+                await grant_orbs_in_tx(db, uid, rand_l, 40)
+                await mutate_currency_in_tx(
+                    db, uid, "gold", 25_000, f"race_reward:{race_id}", ref_id=f"race_au:{race_id}:{uid}", ts=ts
+                )
+                await mutate_currency_in_tx(
+                    db, uid, "food", 15_000, f"race_reward:{race_id}", ref_id=f"race_f:{race_id}:{uid}", ts=ts
+                )
+                await mutate_currency_in_tx(
+                    db, uid, "gems", 15, f"race_reward:{race_id}", ref_id=f"race_g:{race_id}:{uid}", ts=ts
+                )
+                items.extend([f"orbs:{rand_l}x40", "gold:+25000", "food:+15000", "gems:+15"])
+            else:
+                rand_e = rand.choice(epic_pool)
+                await grant_orbs_in_tx(db, uid, rand_e, 25)
+                await mutate_currency_in_tx(
+                    db, uid, "gold", 15_000, f"race_reward:{race_id}", ref_id=f"race_au:{race_id}:{uid}", ts=ts
+                )
+                await mutate_currency_in_tx(
+                    db, uid, "food", 15_000, f"race_reward:{race_id}", ref_id=f"race_f:{race_id}:{uid}", ts=ts
                 )
                 await mutate_currency_in_tx(
                     db, uid, "gems", 10, f"race_reward:{race_id}", ref_id=f"race_g:{race_id}:{uid}", ts=ts
                 )
-                items.extend(["orbs:049x35", "food:+15000", "gems:+10"])
+                items.extend([f"orbs:{rand_e}x25", "gold:+15000", "food:+15000", "gems:+10"])
 
             await db.execute(
                 "UPDATE race_progress SET rewarded = 1 WHERE race_id = ? AND user_id = ?",

@@ -119,15 +119,17 @@ async def test_recall_empower_summon_and_13_player_orb_trade(tmp_path: Path):
 
 @pytest.mark.asyncio
 async def test_heroic_race_full_lifecycle_anti_farm_and_idempotent_settle(tmp_path: Path):
+    import random
+
     catalog = load_catalog(ROOT / "data", active_phase=1)
     db = await open_db(tmp_path / "race.db")
     t0 = 1_700_000_000
     try:
-        for uid in (6001, 6002, 6003):
+        for uid in (6001, 6002, 6003, 6004):
             await ensure_player(db, uid, f"Racer{uid}", now=t0)
-            await apply_currency_delta(db, uid, "gems", 1000, "test_gems", now=t0)
+            await apply_currency_delta(db, uid, "gems", 5000, "test_gems", now=t0)
 
-        race = await start_heroic_race(db, season_no=1, heroic_species_id="056", duration_days=7, now=t0)
+        race = await start_heroic_race(db, season_no=1, heroic_species_id="056", duration_days=14, now=t0)
         rid = race["race_id"]
 
         # Lap 1 Node 1 is collect_gold (target=4, pool_max=3, regen=1800s) -> anti-farm caps at 3 immediately!
@@ -139,33 +141,104 @@ async def test_heroic_race_full_lifecycle_anti_farm_and_idempotent_settle(tmp_pa
         r3 = await record_race_action(db, 6001, "collect_gold", amount=1, now=t0 + 1800)
         assert r3["node_completed"] is True and r3["lap"] == 1 and r3["node"] == 2
 
-        # Racer 6001 uses Gems to rush all the way to Lap 5 Node 4 finish!
-        for step in range(19):
+        # Racer 6001 rushes all the way to Lap 15 Node 4 finish (59 remaining nodes)!
+        for step in range(59):
             sk = await skip_race_node_with_gems(db, 6001, now=t0 + 2000 + step)
-        assert sk["finished"] is True
+        assert sk["finished"] is True and sk["lap"] == 15
 
-        # Racer 6002 reaches Lap 3 Node 1 (qualifies for Top 2-5 Legendary + 80 Heroic Orbs)
-        for step in range(8):
-            await skip_race_node_with_gems(db, 6002, now=t0 + 2000 + step)
-        # Racer 6003 stays at Lap 1 Node 1 (participation tier)
-        await record_race_action(db, 6003, "collect_gold", amount=1, now=t0 + 2100)
+        # Racer 6002 ALSO reaches Lap 15 finish slightly later (Rank 2) -> MUST get random Legendary (NOT Heroic!)
+        for step in range(60):
+            sk2 = await skip_race_node_with_gems(db, 6002, now=t0 + 3000 + step)
+        assert sk2["finished"] is True
+
+        # Racer 6003 reaches Lap 5 Node 1 (16 skips -> qualifies for Rank 3 random Epic + 20 Joker L)
+        for step in range(16):
+            await skip_race_node_with_gems(db, 6003, now=t0 + 4000 + step)
+
+        # Racer 6004 stays at Lap 1 Node 1 (participation tier)
+        await record_race_action(db, 6004, "collect_gold", amount=1, now=t0 + 2100)
 
         lb = await get_race_leaderboard(db, rid)
-        assert [r["user_id"] for r in lb] == [6001, 6002, 6003]
+        assert [r["user_id"] for r in lb] == [6001, 6002, 6003, 6004]
 
-        # Settle race & verify payouts
-        settled = await settle_heroic_race(db, catalog, rid, now=t0 + 50000)
+        # Settle race & verify strictly differentiated payouts
+        settled = await settle_heroic_race(db, catalog, rid, now=t0 + 50000, rng=random.Random(42))
         assert settled["already_settled"] is False
         p_map = {p["user_id"]: p["items"] for p in settled["payouts"]}
-        assert any("056" in it for it in p_map[6001])  # Heroic #056 won!
-        assert any("orbs:056x80" in it for it in p_map[6002])  # Top 2-5 gets 80 Heroic Orbs!
-        assert any("food:+15000" in it for it in p_map[6003])  # Participation reward!
+
+        # Top 1 ONLY gets Heroic #056 + Lap 10/15 milestones
+        assert any(it in ("egg:056", "orbs:056x200") for it in p_map[6001])
+        assert "joker:Lx25" in p_map[6001]
+
+        # Top 2 does NOT get Heroic egg; gets a random Legendary (L) dragon + 30 Heroic Orbs!
+        assert "egg:056" not in p_map[6002]
+        top2_eggs = [it.split(":")[1] for it in p_map[6002] if it.startswith("egg:")]
+        assert len(top2_eggs) == 1 and catalog.dragons[top2_eggs[0]].rarity == "L"
+        assert "orbs:056x30" in p_map[6002]
+
+        # Top 3 gets a random Epic (E) dragon + 20 Joker (L)
+        top3_eggs = [it.split(":")[1] for it in p_map[6003] if it.startswith("egg:")]
+        assert len(top3_eggs) == 1 and catalog.dragons[top3_eggs[0]].rarity == "E"
+        assert "joker:Lx20" in p_map[6003]
+
+        # Participation (Lap < 5) gets food/gold/epic orbs
+        assert "food:+15000" in p_map[6004]
 
         # Idempotent re-settle MUST NOT double-reward
         g1_before = (await get_balances(db, 6001))["gems"]
         settled2 = await settle_heroic_race(db, catalog, rid, now=t0 + 50010)
         assert settled2["already_settled"] is True
         assert (await get_balances(db, 6001))["gems"] == g1_before
+    finally:
+        await db.close()
+
+
+@pytest.mark.asyncio
+async def test_race_progress_legacy_5lap_schema_migrates_to_15_laps(tmp_path: Path):
+    """Verify existing VPS DB with CHECK (lap BETWEEN 1 AND 5) upgrades safely to 1..15 keeping progress."""
+    import aiosqlite
+
+    db_file = tmp_path / "legacy_race.db"
+    raw = await aiosqlite.connect(str(db_file))
+    await raw.executescript(
+        """
+        CREATE TABLE players (user_id INTEGER PRIMARY KEY, username TEXT NOT NULL DEFAULT '');
+        CREATE TABLE heroic_races (
+            race_id INTEGER PRIMARY KEY AUTOINCREMENT, season_no INTEGER NOT NULL UNIQUE,
+            heroic_species_id TEXT NOT NULL, starts_at INTEGER NOT NULL, ends_at INTEGER NOT NULL,
+            status TEXT NOT NULL DEFAULT 'ACTIVE'
+        );
+        CREATE TABLE race_progress (
+            race_id INTEGER NOT NULL REFERENCES heroic_races(race_id) ON DELETE CASCADE,
+            user_id INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
+            lap INTEGER NOT NULL DEFAULT 1 CHECK (lap BETWEEN 1 AND 5),
+            node INTEGER NOT NULL DEFAULT 1 CHECK (node BETWEEN 1 AND 4),
+            task_progress_json TEXT NOT NULL DEFAULT '{}',
+            pool_json TEXT NOT NULL DEFAULT '{}',
+            finished_at INTEGER,
+            rewarded INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (race_id, user_id)
+        );
+        INSERT INTO players (user_id, username) VALUES (7001, 'Leader');
+        INSERT INTO heroic_races (race_id, season_no, heroic_species_id, starts_at, ends_at, status)
+        VALUES (1, 1, '056', 1000, 9999999, 'ACTIVE');
+        INSERT INTO race_progress (race_id, user_id, lap, node, task_progress_json, pool_json)
+        VALUES (1, 7001, 4, 2, '{"count":2}', '{"available":2,"last_regen_at":1000}');
+        """
+    )
+    await raw.commit()
+    await raw.close()
+
+    # Opening via open_db MUST auto-migrate CHECK constraint while preserving (lap=4, node=2)!
+    db = await open_db(db_file)
+    try:
+        cur = await db.execute("SELECT lap, node FROM race_progress WHERE race_id = 1 AND user_id = 7001")
+        row = await cur.fetchone()
+        assert int(row["lap"]) == 4 and int(row["node"]) == 2
+        # Updating to Lap 8 must now succeed!
+        await db.execute("UPDATE race_progress SET lap = 8, node = 1 WHERE race_id = 1 AND user_id = 7001")
+        cur2 = await db.execute("SELECT lap FROM race_progress WHERE race_id = 1 AND user_id = 7001")
+        assert int((await cur2.fetchone())["lap"]) == 8
     finally:
         await db.close()
 

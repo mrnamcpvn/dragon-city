@@ -156,7 +156,7 @@ CREATE TABLE IF NOT EXISTS heroic_races (
 CREATE TABLE IF NOT EXISTS race_progress (
     race_id            INTEGER NOT NULL REFERENCES heroic_races(race_id) ON DELETE CASCADE,
     user_id            INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
-    lap                INTEGER NOT NULL DEFAULT 1 CHECK (lap BETWEEN 1 AND 5),
+    lap                INTEGER NOT NULL DEFAULT 1 CHECK (lap BETWEEN 1 AND 15),
     node               INTEGER NOT NULL DEFAULT 1 CHECK (node BETWEEN 1 AND 4),
     task_progress_json TEXT    NOT NULL DEFAULT '{}',
     pool_json          TEXT    NOT NULL DEFAULT '{}',
@@ -520,4 +520,47 @@ async def open_db(db_path: Path | str) -> SerializedTxConnection:
         await conn.execute("ALTER TABLE alliance_member_profiles ADD COLUMN kicked_from_alliance TEXT")
     if "kicked_until" not in amp_cols:
         await conn.execute("ALTER TABLE alliance_member_profiles ADD COLUMN kicked_until INTEGER NOT NULL DEFAULT 0")
+
+    # Migrate legacy race_progress CHECK (lap BETWEEN 1 AND 5) -> (lap BETWEEN 1 AND 15) without losing progress
+    rp_cur = await conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name='race_progress'"
+    )
+    rp_row = await rp_cur.fetchone()
+    if rp_row is not None and "BETWEEN 1 AND 5" in str(rp_row["sql"]):
+        await conn.execute("PRAGMA foreign_keys = OFF")
+        try:
+            await conn.execute("BEGIN IMMEDIATE")
+            await conn.execute(
+                """
+                CREATE TABLE race_progress_v15 (
+                    race_id            INTEGER NOT NULL REFERENCES heroic_races(race_id) ON DELETE CASCADE,
+                    user_id            INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
+                    lap                INTEGER NOT NULL DEFAULT 1 CHECK (lap BETWEEN 1 AND 15),
+                    node               INTEGER NOT NULL DEFAULT 1 CHECK (node BETWEEN 1 AND 4),
+                    task_progress_json TEXT    NOT NULL DEFAULT '{}',
+                    pool_json          TEXT    NOT NULL DEFAULT '{}',
+                    finished_at        INTEGER,
+                    rewarded           INTEGER NOT NULL DEFAULT 0,
+                    PRIMARY KEY (race_id, user_id)
+                )
+                """
+            )
+            await conn.execute(
+                """
+                INSERT INTO race_progress_v15
+                    (race_id, user_id, lap, node, task_progress_json, pool_json, finished_at, rewarded)
+                SELECT race_id, user_id, lap, node, task_progress_json, pool_json, finished_at, rewarded
+                FROM race_progress
+                """
+            )
+            await conn.execute("DROP TABLE race_progress")
+            await conn.execute("ALTER TABLE race_progress_v15 RENAME TO race_progress")
+            await conn.execute("COMMIT")
+        except Exception:
+            if conn.in_transaction:
+                await conn.execute("ROLLBACK")
+            raise
+        finally:
+            await conn.execute("PRAGMA foreign_keys = ON")
+
     return SerializedTxConnection(conn)
