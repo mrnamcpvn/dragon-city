@@ -129,11 +129,31 @@ async def test_raid_anti_griefing_shields_guard_penalty_and_revenge(tmp_path: Pa
         assert rev["outcome"] == "SUCCESS" and rev["is_revenge"] is True
         assert rev["success_prob"] >= 75
 
-        # 7. Active Shield (12h Gold) blocks raids 100%!
-        sh = await buy_farm_shield(db, 6006, "shield_12h", now=t0)
-        assert sh["remaining_sec"] == 12 * 3600
+        # 7. Active Shield (8h Gem = 5 Gems, non-stackable) blocks raids 100%!
+        gems_before_sh = (await get_balances(db, 6006))["gems"]
+        gold_before_sh = (await get_balances(db, 6006))["gold"]
+        sh = await buy_farm_shield(db, 6006, "shield_8h", now=t0)
+        assert sh["currency"] == "gems" and sh["cost"] == 5
+        assert sh["remaining_sec"] == 8 * 3600
+        assert (await get_balances(db, 6006))["gems"] == gems_before_sh - 5
+        assert (await get_balances(db, 6006))["gold"] == gold_before_sh  # Gold untouched
+
+        # Non-stackable: buying another shield while active MUST fail without charging Gems!
+        with pytest.raises(ValueError, match="không thể cộng dồn"):
+            await buy_farm_shield(db, 6006, "shield_8h", now=t0 + 3600)
+        assert (await get_balances(db, 6006))["gems"] == gems_before_sh - 5
+
+        # Legacy Gold/24h packages are removed
+        with pytest.raises(ValueError, match="không hợp lệ"):
+            await buy_farm_shield(db, 6006, "shield_12h", now=t0 + 8 * 3600)
+
         with pytest.raises(ValueError, match="Khiên Bảo Vệ"):
             await attempt_farm_raid(db, catalog, 6001, 6006, now=t0 + RAID_ATTACKER_COOLDOWN_SEC + 50, rng=_FixedRng(0.01))
+
+        # Buying again works cleanly once the 8h shield expires!
+        sh2 = await buy_farm_shield(db, 6006, "shield_8h", now=t0 + 8 * 3600)
+        assert sh2["remaining_sec"] == 8 * 3600
+        assert (await get_balances(db, 6006))["gems"] == gems_before_sh - 10
 
         # 8. Attacker daily limit (3/3): A1 already used 1 (caught on 6004); use 2 more (6005, 6007) -> 4th blocked
         t_a1 = t0 + RAID_ATTACKER_COOLDOWN_SEC + 100

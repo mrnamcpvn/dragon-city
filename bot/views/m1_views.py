@@ -486,19 +486,19 @@ class FarmView(OwnerGuardView):
         except (ValueError, InsufficientFundsError) as exc:
             await interaction.followup.send(f"⚠️ {exc}", ephemeral=True)
 
-    @discord.ui.button(label="Khiên Vườn (5k🪙)", emoji="🛡️", style=discord.ButtonStyle.secondary, row=0)
+    @discord.ui.button(label="Khiên Vườn 8g (5💎)", emoji="🛡️", style=discord.ButtonStyle.secondary, row=0)
     async def btn_farm_shield(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         from bot.engine.raid_engine import buy_farm_shield
 
         await interaction.response.defer()
         try:
-            res = await buy_farm_shield(self.bot.db, self.owner_id, "shield_12h")
+            res = await buy_farm_shield(self.bot.db, self.owner_id, "shield_8h")
             hrs = max(1, res["remaining_sec"] // 3600)
             await self._refresh(
                 interaction,
                 note=(
-                    f"🛡️ Đã bật **{res['name_vi']}** (-{res['cost']:,} 🪙 | Còn: {res['new_balance']:,} 🪙) — "
-                    f"chống trộm 100% trong ~{hrs} giờ!"
+                    f"🛡️ Đã bật **{res['name_vi']}** (-{res['cost']:,} 💎 | Còn: {res['new_balance']:,} 💎) — "
+                    f"chống trộm 100% trong ~{hrs} giờ (không cộng dồn)!"
                 ),
             )
         except (ValueError, InsufficientFundsError) as exc:

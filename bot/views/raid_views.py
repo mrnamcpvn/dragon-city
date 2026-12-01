@@ -179,19 +179,17 @@ class RaidHubView(discord.ui.View):
         if open_targets and state["attacks_left"] > 0 and state["attack_cooldown_left_sec"] == 0:
             self.add_item(_RaidTargetSelect(open_targets))
 
-        s12 = SHIELD_PACKAGES["shield_12h"]
-        b12 = discord.ui.Button(
-            label=f"Khiên 12g ({s12['cost']:,}🪙)", emoji="🛡️", style=discord.ButtonStyle.success, row=1
+        s8 = SHIELD_PACKAGES["shield_8h"]
+        has_purchased_shield = state.get("purchased_shield_remaining_sec", 0) > 0
+        b8 = discord.ui.Button(
+            label=f"Đang Bật Khiên" if has_purchased_shield else f"Khiên 8g ({s8['cost']}💎)",
+            emoji="🛡️",
+            style=discord.ButtonStyle.primary,
+            disabled=has_purchased_shield,
+            row=1,
         )
-        b12.callback = self._on_buy_12h
-        self.add_item(b12)
-
-        s24 = SHIELD_PACKAGES["shield_24h"]
-        b24 = discord.ui.Button(
-            label=f"Khiên 24g ({s24['cost']}💎)", emoji="💎", style=discord.ButtonStyle.primary, row=1
-        )
-        b24.callback = self._on_buy_24h
-        self.add_item(b24)
+        b8.callback = self._on_buy_8h
+        self.add_item(b8)
 
         revenge_open = next((t for t in open_targets if t["is_revenge"]), None)
         b_rev = discord.ui.Button(
@@ -239,17 +237,14 @@ class RaidHubView(discord.ui.View):
                 interaction,
                 note=(
                     f"🛡️ Đã kích hoạt **{res['name_vi']}** (-{res['cost']:,} {cur_sym} | "
-                    f"Còn: {res['new_balance']:,} {cur_sym}) — bảo vệ vườn thêm ~{_fmt_rem(res['remaining_sec'])}!"
+                    f"Còn: {res['new_balance']:,} {cur_sym}) — bảo vệ vườn trong ~{_fmt_rem(res['remaining_sec'])} (không cộng dồn)!"
                 ),
             )
         except (ValueError, InsufficientFundsError) as exc:
             await interaction.followup.send(f"⚠️ {exc}", ephemeral=True)
 
-    async def _on_buy_12h(self, interaction: discord.Interaction) -> None:
-        await self._buy_shield(interaction, "shield_12h")
-
-    async def _on_buy_24h(self, interaction: discord.Interaction) -> None:
-        await self._buy_shield(interaction, "shield_24h")
+    async def _on_buy_8h(self, interaction: discord.Interaction) -> None:
+        await self._buy_shield(interaction, "shield_8h")
 
     async def _on_refresh(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer()

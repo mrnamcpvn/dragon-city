@@ -35,17 +35,11 @@ REVENGE_SUCCESS_BONUS = 0.15         # +15% tỷ lệ thành công khi Báo Thù
 CAUGHT_PENALTY_GOLD = 500            # Bị Rồng Gác Vườn bắt quả tang -> phạt 500 Vàng trả cho chủ vườn
 
 SHIELD_PACKAGES: dict[str, dict[str, Any]] = {
-    "shield_12h": {
-        "name_vi": "Khiên Bảo Vệ 12 Giờ",
-        "currency": "gold",
-        "cost": 5_000,
-        "duration_sec": 12 * 3600,
-    },
-    "shield_24h": {
-        "name_vi": "Khiên Pha Lê 24 Giờ",
+    "shield_8h": {
+        "name_vi": "Khiên Bảo Vệ 8 Giờ",
         "currency": "gems",
-        "cost": 10,
-        "duration_sec": 24 * 3600,
+        "cost": 5,
+        "duration_sec": 8 * 3600,
     },
 }
 
@@ -96,10 +90,10 @@ async def _get_guard_dragon(
 async def buy_farm_shield(
     db: aiosqlite.Connection,
     user_id: int,
-    package_id: str,
+    package_id: str = "shield_8h",
     now: int | None = None,
 ) -> dict[str, Any]:
-    """Purchase a 12h Gold shield or 24h Gem shield protecting the player's farm & food vault from raids."""
+    """Purchase a non-stackable 8h Gem shield (5 Gems) protecting the player's farm & food vault from raids."""
     if package_id not in SHIELD_PACKAGES:
         raise ValueError(f"Gói Khiên không hợp lệ: {package_id}")
     spec = SHIELD_PACKAGES[package_id]
@@ -110,13 +104,18 @@ async def buy_farm_shield(
         cur = await db.execute("SELECT shield_until FROM farm_shields WHERE user_id = ?", (user_id,))
         row = await cur.fetchone()
         cur_until = int(row["shield_until"]) if row is not None else 0
-        # Cap stacking at 48 hours from now to prevent accidental waste
-        base = max(ts, cur_until)
-        max_cap = ts + 48 * 3600
-        if base >= max_cap:
-            raise ValueError("Khiên Bảo Vệ của bạn đã đạt tối đa 48 giờ rồi!")
+        # Strictly non-stackable: player must wait until current shield expires before buying a new one
+        if cur_until > ts:
+            rem_sec = cur_until - ts
+            hrs, rem = divmod(rem_sec, 3600)
+            mins = max(1, rem // 60)
+            t_str = f"{hrs}g {mins:02d}p" if hrs > 0 else f"{mins} phút"
+            raise ValueError(
+                f"🛡️ Khiên Bảo Vệ của bạn vẫn đang hoạt động (còn ~{t_str}) — "
+                "Khiên không thể cộng dồn, hãy đợi hết khiên rồi mới mua tiếp!"
+            )
 
-        new_until = min(max_cap, base + int(spec["duration_sec"]))
+        new_until = ts + int(spec["duration_sec"])
         new_bal = await mutate_currency_in_tx(
             db, user_id, spec["currency"], -int(spec["cost"]), reason=f"farm_shield:{package_id}", ts=ts
         )
@@ -308,6 +307,7 @@ async def get_raid_hub_state(
         "victim_daily_max": RAID_DAILY_VICTIM_LIMIT,
         "shield_until": my_effective_shield,
         "shield_remaining_sec": max(0, my_effective_shield - ts),
+        "purchased_shield_remaining_sec": max(0, my_shield_until - ts),
         "guard_dragon": my_guard,
         "gold": int(me_row["gold"]) if me_row else 0,
         "gems": int(me_row["gems"]) if me_row else 0,
@@ -328,7 +328,7 @@ async def attempt_farm_raid(
     """
     Execute an atomic Farm / Food Vault Raid with full 5-layer anti-griefing protection:
     1. Attacker caps: 3/day (UTC+7), 30m cooldown, max 1 hit per same target/day.
-    2. Victim caps: max 2 successful hits/day, auto 2h recovery shield, active 12h/24h Shield blocks 100%.
+    2. Victim caps: max 2 successful hits/day, auto 2h recovery shield, active 8h Gem Shield (5 Gems, non-stackable) blocks 100%.
     3. Newbie protection: cannot raid vault < 1,000 Food (always leaves >= 500 Food).
     4. Guard Dragon duel roll (45%..80%, +15% Revenge bonus): caught thief pays 500 Gold fine to victim!
     5. Loot priority: steals 15%..25% of ripe unharvested crops (max 2,500, capped at 35% of crop) else 5%..10% vault (max 2,000).
