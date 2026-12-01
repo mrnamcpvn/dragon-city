@@ -308,6 +308,7 @@ def build_collections_embed(
         title=f"📚 SỔ BỘ SƯU TẬP RỒNG (COLLECTIONS) — {username}",
         description=(
             f"Tiến độ Dragon Book: **`{status['owned_unique_count']}/{status['catalog_size']}` loài** • "
+            f"✨ Shiny: **`{status.get('owned_shiny_count', 0)}` loài** • "
             f"Hoàn thành: **`{status['completed_count']}/{len(cols)}` bộ** "
             f"(🎁 Sẵn sàng nhận: **{status['claimable_count']}**)\n\n"
             + "\n".join(overview_lines)
@@ -318,12 +319,24 @@ def build_collections_embed(
     if sel is not None:
         c = sel["spec"]
         bar = _bar(sel["progress"], sel["total"], width=8)
-        roster_lines = []
-        for sid in c.required_species:
-            sp = catalog.dragons[sid]
-            have = sid in sel["owned_species"]
-            icon = "✅" if have else "⬜"
-            roster_lines.append(f"{icon} `#{sp.id}` **{sp.name_vi}** ({sp.rarity})")
+        if sel.get("is_shiny_set"):
+            shiny_sids = sel["owned_species"]
+            if shiny_sids:
+                roster_lines = [
+                    f"✨ `#{sid}` **{catalog.dragons[sid].name_vi}** ({catalog.dragons[sid].rarity})"
+                    for sid in shiny_sids[:10]
+                ]
+                if len(shiny_sids) > 10:
+                    roster_lines.append(f"*...và {len(shiny_sids) - 10} loài Shiny khác*")
+            else:
+                roster_lines = ["⬜ *Chưa sở hữu loài Rồng Shiny nào — hãy lai tạo hoặc bật Pháo Hoa săn Rồng Lạc!*"]
+        else:
+            roster_lines = []
+            for sid in c.required_species:
+                sp = catalog.dragons[sid]
+                have = sid in sel["owned_species"]
+                icon = "✅" if have else "⬜"
+                roster_lines.append(f"{icon} `#{sp.id}` **{sp.name_vi}** ({sp.rarity})")
         emb.add_field(
             name=f"{c.emoji} Chi Tiết: {c.name_vi} `{bar}` ({sel['progress']}/{sel['total']})",
             value=(

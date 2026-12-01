@@ -178,5 +178,27 @@ async def test_dragon_book_collections_claim_zero_gems(tmp_path: Path):
         # Idempotent double-claim rejected
         with pytest.raises(ValueError, match="đã nhận thưởng"):
             await claim_collection_reward(db, catalog, 2001, "starter_elements", now=1700000020)
+
+        # Shiny Collections: 0 shiny -> cannot claim shiny_first; add 3 distinct shiny species -> claim shiny_first & shiny_trio!
+        with pytest.raises(ValueError, match="Rồng Shiny"):
+            await claim_collection_reward(db, catalog, 2001, "shiny_first", now=1700000025)
+
+        for sid in ("001", "002", "009"):
+            await db.execute(
+                "INSERT INTO player_dragons (dragon_uid, user_id, species_id, level, stars, is_shiny, habitat_id, status, created_at) "
+                "VALUES (?, 2001, ?, 1, 0, 1, NULL, 'IDLE', 1700000030)",
+                (uuid.uuid4().hex, sid),
+            )
+        st2 = await get_player_collections_status(db, catalog, 2001)
+        assert st2["owned_shiny_count"] == 3
+        sh3 = next(c for c in st2["collections"] if c["collection_id"] == "shiny_trio")
+        assert sh3["can_claim"] is True
+
+        bal_pre = await get_balances(db, 2001)
+        res_sh = await claim_collection_reward(db, catalog, 2001, "shiny_trio", now=1700000035)
+        assert res_sh["gold_reward"] == 25_000
+        assert (await get_balances(db, 2001))["gems"] == bal_pre["gems"]  # 0 Gems!
+        assert (await get_player_perks(db, 2001))["phoenix"] == 1
+        assert (await get_player_joker_orbs(db, 2001))["L"] == 25
     finally:
         await db.close()

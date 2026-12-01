@@ -18,7 +18,8 @@ class CollectionSet:
     name_vi: str
     emoji: str
     description_vi: str
-    required_species: tuple[str, ...]
+    required_species: tuple[str, ...] = ()
+    required_shiny_count: int = 0
     gold_reward: int = 0
     food_reward: int = 0
     joker_rewards: tuple[tuple[str, int], ...] = ()   # ((rarity, amount), ...)
@@ -126,6 +127,51 @@ COLLECTION_SETS: tuple[CollectionSet, ...] = (
         joker_rewards=(("M", 25),),
         perk_rewards=(("damage", 2),),
     ),
+    # --- SHINY MILESTONE COLLECTIONS ---
+    CollectionSet(
+        collection_id="shiny_first",
+        name_vi="Thợ Săn Shiny Tập Sự (1 Shiny)",
+        emoji="✨",
+        description_vi="Sở hữu ít nhất 1 loài Rồng Shiny đột biến bất kỳ (lai tạo hoặc săn Rồng Lạc).",
+        required_shiny_count=1,
+        gold_reward=10_000,
+        food_reward=4_500,
+        joker_rewards=(("E", 20),),
+        perk_rewards=(("breeding", 1),),
+    ),
+    CollectionSet(
+        collection_id="shiny_trio",
+        name_vi="Bộ Ba Ánh Sao (3 Loài Shiny)",
+        emoji="🌟",
+        description_vi="Sở hữu 3 loài Rồng Shiny khác nhau trong Bộ Sưu Tập.",
+        required_shiny_count=3,
+        gold_reward=25_000,
+        food_reward=10_000,
+        joker_rewards=(("L", 25),),
+        perk_rewards=(("phoenix", 1), ("damage", 1)),
+    ),
+    CollectionSet(
+        collection_id="shiny_master",
+        name_vi="Bậc Thầy Đột Biến (6 Loài Shiny)",
+        emoji="💫",
+        description_vi="Sở hữu 6 loài Rồng Shiny khác nhau — minh chứng nhân phẩm đỉnh cao!",
+        required_shiny_count=6,
+        gold_reward=50_000,
+        food_reward=22_000,
+        joker_rewards=(("L", 30), ("M", 20)),
+        perk_rewards=(("phoenix", 2),),
+    ),
+    CollectionSet(
+        collection_id="shiny_legend",
+        name_vi="Huyền Thoại Shiny (10 Loài Shiny)",
+        emoji="👑",
+        description_vi="Chinh phục 10 loài Rồng Shiny khác nhau — vinh danh Vua Săn Shiny toàn server!",
+        required_shiny_count=10,
+        gold_reward=90_000,
+        food_reward=40_000,
+        joker_rewards=(("M", 35), ("H", 20)),
+        perk_rewards=(("phoenix", 2), ("damage", 2)),
+    ),
 )
 
 COLLECTIONS_BY_ID: dict[str, CollectionSet] = {c.collection_id: c for c in COLLECTION_SETS}
@@ -152,10 +198,16 @@ async def get_player_collections_status(
 ) -> dict[str, Any]:
     """Return all Dragon Book Collections with completion & claim status for `user_id`."""
     dcur = await db.execute(
-        "SELECT DISTINCT species_id FROM player_dragons WHERE user_id = ?",
+        "SELECT DISTINCT species_id, is_shiny FROM player_dragons WHERE user_id = ?",
         (user_id,),
     )
-    owned = {str(r["species_id"]) for r in await dcur.fetchall()}
+    owned: set[str] = set()
+    owned_shiny: set[str] = set()
+    for r in await dcur.fetchall():
+        sid = str(r["species_id"])
+        owned.add(sid)
+        if bool(r["is_shiny"]):
+            owned_shiny.add(sid)
 
     ccur = await db.execute(
         "SELECT collection_id, claimed_at FROM collection_claims WHERE user_id = ?",
@@ -166,13 +218,24 @@ async def get_player_collections_status(
     items: list[dict[str, Any]] = []
     claimable_count = 0
     completed_count = 0
+    shiny_list_sorted = sorted(s for s in owned_shiny if s in catalog.dragons)
     for c in COLLECTION_SETS:
-        # Only display collections whose required species exist in active catalog
-        if not all(sid in catalog.dragons for sid in c.required_species):
-            continue
-        have_list = [sid for sid in c.required_species if sid in owned]
-        missing_list = [sid for sid in c.required_species if sid not in owned]
-        is_complete = len(missing_list) == 0
+        if c.required_shiny_count > 0:
+            prog = min(len(owned_shiny), c.required_shiny_count)
+            total = c.required_shiny_count
+            is_complete = len(owned_shiny) >= c.required_shiny_count
+            have_list = shiny_list_sorted
+            missing_list: list[str] = []
+        else:
+            # Only display collections whose required species exist in active catalog
+            if not all(sid in catalog.dragons for sid in c.required_species):
+                continue
+            have_list = [sid for sid in c.required_species if sid in owned]
+            missing_list = [sid for sid in c.required_species if sid not in owned]
+            prog = len(have_list)
+            total = len(c.required_species)
+            is_complete = len(missing_list) == 0
+
         is_claimed = c.collection_id in claimed_ids
         if is_complete:
             completed_count += 1
@@ -184,16 +247,18 @@ async def get_player_collections_status(
                 "collection_id": c.collection_id,
                 "owned_species": have_list,
                 "missing_species": missing_list,
-                "progress": len(have_list),
-                "total": len(c.required_species),
+                "progress": prog,
+                "total": total,
                 "completed": is_complete,
                 "claimed": is_claimed,
                 "can_claim": is_complete and not is_claimed,
+                "is_shiny_set": c.required_shiny_count > 0,
             }
         )
 
     return {
         "owned_unique_count": len(owned),
+        "owned_shiny_count": len(owned_shiny),
         "catalog_size": len(catalog.dragons),
         "collections": items,
         "completed_count": completed_count,
@@ -223,18 +288,30 @@ async def claim_collection_reward(
         if await ccur.fetchone() is not None:
             raise ValueError(f"Bạn đã nhận thưởng bộ **{spec.name_vi}** trước đó rồi!")
 
-        dcur = await db.execute(
-            "SELECT DISTINCT species_id FROM player_dragons WHERE user_id = ?",
-            (user_id,),
-        )
-        owned = {str(r["species_id"]) for r in await dcur.fetchall()}
-        missing = [sid for sid in spec.required_species if sid not in owned]
-        if missing:
-            miss_names = ", ".join(
-                f"#{sid} {catalog.dragons[sid].name_vi}" if sid in catalog.dragons else f"#{sid}"
-                for sid in missing
+        if spec.required_shiny_count > 0:
+            scur = await db.execute(
+                "SELECT COUNT(DISTINCT species_id) FROM player_dragons WHERE user_id = ? AND is_shiny = 1",
+                (user_id,),
             )
-            raise ValueError(f"Bộ **{spec.name_vi}** chưa đủ rồng! Còn thiếu: {miss_names}.")
+            have_shiny = int((await scur.fetchone())[0] or 0)
+            if have_shiny < spec.required_shiny_count:
+                raise ValueError(
+                    f"Bộ **{spec.name_vi}** cần **{spec.required_shiny_count} loài Rồng Shiny** khác nhau "
+                    f"(bạn hiện có **{have_shiny}/{spec.required_shiny_count}**)."
+                )
+        else:
+            dcur = await db.execute(
+                "SELECT DISTINCT species_id FROM player_dragons WHERE user_id = ?",
+                (user_id,),
+            )
+            owned = {str(r["species_id"]) for r in await dcur.fetchall()}
+            missing = [sid for sid in spec.required_species if sid not in owned]
+            if missing:
+                miss_names = ", ".join(
+                    f"#{sid} {catalog.dragons[sid].name_vi}" if sid in catalog.dragons else f"#{sid}"
+                    for sid in missing
+                )
+                raise ValueError(f"Bộ **{spec.name_vi}** chưa đủ rồng! Còn thiếu: {miss_names}.")
 
         await db.execute(
             "INSERT INTO collection_claims (user_id, collection_id, claimed_at) VALUES (?, ?, ?)",
