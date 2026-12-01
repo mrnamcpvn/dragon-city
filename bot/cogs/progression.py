@@ -7,7 +7,12 @@ from discord import app_commands
 from discord.ext import commands
 
 from bot.engine.alliance_engine import get_alliance_hub_snapshot
-from bot.engine.alliance_roles import ensure_alliance_leaders, get_alliance_room_snapshot
+from bot.engine.alliance_roles import (
+    ROLE_SPECS,
+    ensure_alliance_leaders,
+    get_alliance_room_snapshot,
+    kick_alliance_member,
+)
 from bot.engine.catalog import RARITY_META
 from bot.engine.collection_engine import get_player_collections_status
 from bot.engine.dragon_engine import list_player_dragons, resolve_player_dragon
@@ -102,9 +107,39 @@ class ProgressionCog(commands.Cog):
 
     @app_commands.command(
         name="banghoi",
-        description="Đại Bản Doanh Bang Hội (Bang Chủ, Bang Phó, Trưởng Lão) & Đại Chiến 2 Bang đua Rương 3 Ngày!",
+        description="Đại Bản Doanh Bang Hội, Đại Chiến 2 Bang đua Rương 3 Ngày & quản lý / kick thành viên!",
     )
-    async def cmd_alliance(self, interaction: discord.Interaction) -> None:
+    @app_commands.describe(
+        kick="Tag thành viên muốn kick khỏi Bang (dành cho Bang Chủ / Bang Phó)",
+        ly_do="Lý do kick (tùy chọn, hiển thị trong thông báo Bang)",
+    )
+    async def cmd_alliance(
+        self,
+        interaction: discord.Interaction,
+        kick: discord.Member | None = None,
+        ly_do: str | None = None,
+    ) -> None:
+        if kick is not None:
+            await interaction.response.defer()
+            await ensure_player(self.bot.db, interaction.user.id, interaction.user.display_name)
+            try:
+                res = await kick_alliance_member(self.bot.db, interaction.user.id, kick.id, reason=ly_do)
+                actor_rs = ROLE_SPECS[res["actor_role"]]
+                reason_line = f"\n📝 **Lý do:** *{res['reason']}*" if res["reason"] else ""
+                emb = discord.Embed(
+                    title=f"👢 KICK THÀNH VIÊN — {res['alliance_emoji']} {res['alliance_name']}",
+                    description=(
+                        f"{actor_rs.emoji} **{actor_rs.name_vi} {interaction.user.display_name}** đã kick "
+                        f"<@{res['target_id']}> (**{res['target_name']}**) khỏi {res['alliance_emoji']} **{res['alliance_name']}**!{reason_line}\n\n"
+                        f"⏳ Thành viên bị kick cần chờ **{res['rejoin_cooldown_hours']} giờ** mới có thể xin vào lại bang này."
+                    ),
+                    color=discord.Color.red(),
+                )
+                await interaction.followup.send(content=f"<@{res['target_id']}>", embed=emb)
+            except ValueError as exc:
+                await interaction.followup.send(f"⚠️ {exc}", ephemeral=True)
+            return
+
         await interaction.response.defer()
         await ensure_player(self.bot.db, interaction.user.id, interaction.user.display_name)
         await ensure_alliance_leaders(self.bot.db)

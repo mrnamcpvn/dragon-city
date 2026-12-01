@@ -267,8 +267,20 @@ async def test_alliance_roles_hierarchy_rbac_notice_and_succession(tmp_path: Pat
         assert [m["role"] for m in room["members"]] == ["leader", "co_leader", "elder", "member"]
         assert room["notice_vi"] == "Anh em đua Rương Cấp 6 tuần này!"
 
-        # Leader (1) kicks (4)
-        await kick_alliance_member(db, 1, 4, now=t0 + 21)
+        # Leader (1) kicks (4) with reason -> 24h rejoin block on solar_vanguard!
+        kres = await kick_alliance_member(db, 1, 4, reason="AFK 7 ngày", now=t0 + 21)
+        assert kres["reason"] == "AFK 7 ngày"
+        assert kres["rejoin_cooldown_hours"] == 24
+        assert (await get_member_role(db, 4))[0] is None
+
+        # Kicked member (4) cannot spam-rejoin solar_vanguard within 24 hours
+        with pytest.raises(ValueError, match="vừa bị kick"):
+            await join_or_switch_alliance(db, 4, "solar_vanguard", now=t0 + 3600)
+
+        # After 24h cooldown expires, (4) can rejoin solar_vanguard cleanly (and co_leader (2) can kick Elder/Member!)
+        await join_or_switch_alliance(db, 4, "solar_vanguard", now=t0 + 21 + 24 * 3600)
+        assert (await get_member_role(db, 4))[0] == "solar_vanguard"
+        await kick_alliance_member(db, 2, 4, now=t0 + 21 + 24 * 3600 + 10)
         assert (await get_member_role(db, 4))[0] is None
 
         # Leader (1) leaves -> Co-leader (2) auto-succeeds as Bang Chủ!

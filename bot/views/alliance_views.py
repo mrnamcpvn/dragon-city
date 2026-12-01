@@ -313,12 +313,12 @@ class AllianceManageView(discord.ui.View):
             else "Chưa có thành viên nào."
         )
         perm_txt = (
-            "👑 **Quyền Bang Chủ:** Thăng/Giáng mọi chức vụ (`Bang Phó`, `Trưởng Lão`, `Thành Viên`), Nhường Ngôi, Sửa Thông Báo & Mời Rời Bang."
+            "👑 **Quyền Bang Chủ:** Thăng/Giáng mọi chức vụ (`Bang Phó`, `Trưởng Lão`, `Thành Viên`), Nhường Ngôi, Sửa Thông Báo & **👢 Kick Khỏi Bang** mọi cấp dưới."
             if my_role == "leader"
             else (
-                "⚔️ **Quyền Bang Phó:** Thăng/Giáng **Trưởng Lão ↔ Thành Viên**, Sửa Thông Báo & Mời Thành Viên thường rời bang."
+                "⚔️ **Quyền Bang Phó:** Thăng/Giáng **Trưởng Lão ↔ Thành Viên**, Sửa Thông Báo & **👢 Kick Khỏi Bang** Trưởng Lão / Thành Viên."
                 if my_role == "co_leader"
-                else "ℹ️ Bạn đang giữ chức **" + rs.name_vi + "** (chỉ Bang Chủ / Bang Phó được quản lý chức vụ; bạn vẫn có thể tự Rời Bang bên dưới)."
+                else "ℹ️ Bạn đang giữ chức **" + rs.name_vi + "** (chỉ Bang Chủ / Bang Phó được quản lý chức vụ & kick; bạn vẫn có thể tự Rời Bang bên dưới)."
             )
         )
         return discord.Embed(
@@ -363,7 +363,7 @@ class AllianceManageView(discord.ui.View):
                 self.add_item(b_tr)
 
             b_kick = discord.ui.Button(
-                label="Mời Rời Bang", emoji="🚫", style=discord.ButtonStyle.danger, disabled=(not valid_target), row=2
+                label="Kick Khỏi Bang", emoji="👢", style=discord.ButtonStyle.danger, disabled=(not valid_target), row=2
             )
             b_kick.callback = self._on_kick
             self.add_item(b_kick)
@@ -448,7 +448,26 @@ class AllianceManageView(discord.ui.View):
             return
         try:
             res = await kick_alliance_member(self.bot.db, self.owner_id, tgt["user_id"])
-            await self.refresh_manage(interaction, note=f"🚫 Đã mời **{res['target_name']}** rời khỏi Bang Hội.")
+            # Advance selection to the next remaining member (avoid snapping back onto self)
+            remaining = [m["user_id"] for m in self.room["members"] if m["user_id"] not in (self.owner_id, tgt["user_id"])]
+            self.selected_target_id = remaining[0] if remaining else self.owner_id
+            await self.refresh_manage(
+                interaction,
+                note=(
+                    f"👢 Đã kick **{res['target_name']}** khỏi {res['alliance_emoji']} **{res['alliance_name']}** "
+                    f"(bị chặn vào lại bang này trong **{res['rejoin_cooldown_hours']} giờ**)."
+                ),
+            )
+            # Post a clear public announcement in the channel so the kicked member & guild are notified
+            if interaction.channel is not None:
+                try:
+                    actor_rs = ROLE_SPECS[res["actor_role"]]
+                    await interaction.channel.send(
+                        f"👢 {actor_rs.emoji} **{actor_rs.name_vi} {interaction.user.display_name}** đã kick "
+                        f"<@{res['target_id']}> (**{res['target_name']}**) khỏi {res['alliance_emoji']} **{res['alliance_name']}**!"
+                    )
+                except Exception:
+                    pass
         except ValueError as exc:
             await interaction.followup.send(f"⚠️ {exc}", ephemeral=True)
 

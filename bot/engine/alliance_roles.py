@@ -284,15 +284,19 @@ async def update_alliance_notice(
         raise
 
 
+KICK_REJOIN_COOLDOWN_SEC = 24 * 3600  # Bị kick khỏi Bang -> chờ 24h mới được vào lại chính Bang đó
+
+
 async def kick_alliance_member(
     db: aiosqlite.Connection,
     actor_id: int,
     target_id: int,
+    reason: str | None = None,
     now: int | None = None,
 ) -> dict[str, Any]:
-    """Kick a lower-ranked member from the Alliance (Bang Chủ can kick anyone; Bang Phó can kick Thành Viên)."""
+    """Kick a lower-ranked member from the Alliance (Bang Chủ: all below; Bang Phó: Trưởng Lão & Thành Viên)."""
     if actor_id == target_id:
-        raise ValueError("Không thể tự đuổi chính mình — hãy dùng nút **🚪 Rời Bang**!")
+        raise ValueError("Không thể tự kick chính mình — hãy dùng nút **🚪 Rời Bang**!")
     ts = int(now if now is not None else time.time())
     await ensure_alliance_leaders(db, now=ts)
 
@@ -301,27 +305,54 @@ async def kick_alliance_member(
         a_aid, a_role = await get_member_role(db, actor_id)
         t_aid, t_role = await get_member_role(db, target_id)
         if a_aid is None or t_aid != a_aid:
-            raise ValueError("Người chơi này không thuộc Bang Hội của bạn.")
+            raise ValueError("Người chơi này không thuộc cùng Bang Hội với bạn.")
         if a_role == "leader":
             if t_role == "leader":
-                raise ValueError("Không thể đuổi Bang Chủ.")
+                raise ValueError("Không thể kick Bang Chủ.")
         elif a_role == "co_leader":
-            if t_role != "member":
-                raise ValueError("⚔️ **Bang Phó** chỉ có thể đuổi **🐉 Thành Viên** thường.")
+            if t_role not in ("member", "elder"):
+                raise ValueError("⚔️ **Bang Phó** chỉ có thể kick **🛡️ Trưởng Lão** hoặc **🐉 Thành Viên**!")
         else:
-            raise ValueError("🚫 Chỉ **👑 Bang Chủ** hoặc **⚔️ Bang Phó** mới có quyền mời thành viên rời bang!")
+            raise ValueError("🚫 Chỉ **👑 Bang Chủ** hoặc **⚔️ Bang Phó** mới có quyền kick thành viên khỏi bang!")
 
         u_cur = await db.execute("SELECT username FROM players WHERE user_id = ?", (target_id,))
         urow = await u_cur.fetchone()
         t_name = urow["username"] if urow else f"Player {target_id}"
+        au_cur = await db.execute("SELECT username FROM players WHERE user_id = ?", (actor_id,))
+        aurow = await au_cur.fetchone()
+        a_name = aurow["username"] if aurow else f"Player {actor_id}"
 
+        kicked_until = ts + KICK_REJOIN_COOLDOWN_SEC
         await db.execute("DELETE FROM alliance_members WHERE user_id = ?", (target_id,))
         await db.execute(
-            "UPDATE alliance_member_profiles SET role = 'member', updated_at = ? WHERE user_id = ?",
-            (ts, target_id),
+            """
+            INSERT INTO alliance_member_profiles (user_id, role, total_points, kicked_from_alliance, kicked_until, updated_at)
+            VALUES (?, 'member', 0, ?, ?, ?)
+            ON CONFLICT(user_id) DO UPDATE SET
+                role = 'member',
+                kicked_from_alliance = excluded.kicked_from_alliance,
+                kicked_until = excluded.kicked_until,
+                updated_at = excluded.updated_at
+            """,
+            (target_id, a_aid, kicked_until, ts),
         )
         await db.execute("COMMIT")
-        return {"alliance_id": a_aid, "target_id": target_id, "target_name": t_name}
+        adef = ALLIANCES_BY_ID[a_aid]
+        clean_reason = " ".join((reason or "").strip().split())[:120]
+        return {
+            "alliance_id": a_aid,
+            "alliance_name": adef.name_vi,
+            "alliance_emoji": adef.emoji,
+            "actor_id": actor_id,
+            "actor_name": a_name,
+            "actor_role": a_role,
+            "target_id": target_id,
+            "target_name": t_name,
+            "target_old_role": t_role,
+            "reason": clean_reason,
+            "kicked_until": kicked_until,
+            "rejoin_cooldown_hours": KICK_REJOIN_COOLDOWN_SEC // 3600,
+        }
     except Exception:
         if db.in_transaction:
             await db.execute("ROLLBACK")

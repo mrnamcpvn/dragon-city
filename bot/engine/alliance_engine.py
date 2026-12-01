@@ -240,6 +240,26 @@ async def join_or_switch_alliance(
         )
         mrow = await mcur.fetchone()
         is_switch = mrow is not None
+        if not is_switch:
+            # Enforce 24h rejoin block if the player was recently kicked from this exact Alliance
+            kcur = await db.execute(
+                "SELECT kicked_from_alliance, kicked_until FROM alliance_member_profiles WHERE user_id = ?",
+                (user_id,),
+            )
+            krow = await kcur.fetchone()
+            if (
+                krow is not None
+                and krow["kicked_from_alliance"] == alliance_id
+                and int(krow["kicked_until"] or 0) > ts
+            ):
+                rem_sec = int(krow["kicked_until"]) - ts
+                hrs, rem = divmod(rem_sec, 3600)
+                mins = max(1, rem // 60)
+                t_str = f"{hrs}g {mins:02d}p" if hrs > 0 else f"{mins} phút"
+                raise ValueError(
+                    f"🚫 Bạn vừa bị kick khỏi {target.emoji} **{target.name_vi}** — "
+                    f"cần chờ **~{t_str}** nữa mới có thể xin vào lại bang này!"
+                )
         if is_switch:
             if str(mrow["alliance_id"]) == alliance_id:
                 raise ValueError(f"Bạn đang là thành viên của {target.emoji} **{target.name_vi}** rồi!")

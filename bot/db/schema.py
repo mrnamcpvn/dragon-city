@@ -405,10 +405,12 @@ CREATE TABLE IF NOT EXISTS alliance_scores (
 CREATE INDEX IF NOT EXISTS idx_alliance_scores_cycle ON alliance_scores(cycle_id, alliance_id);
 
 CREATE TABLE IF NOT EXISTS alliance_member_profiles (
-    user_id      INTEGER PRIMARY KEY REFERENCES players(user_id) ON DELETE CASCADE,
-    role         TEXT    NOT NULL DEFAULT 'member' CHECK (role IN ('leader', 'co_leader', 'elder', 'member')),
-    total_points INTEGER NOT NULL DEFAULT 0 CHECK (total_points >= 0),
-    updated_at   INTEGER NOT NULL DEFAULT 0
+    user_id              INTEGER PRIMARY KEY REFERENCES players(user_id) ON DELETE CASCADE,
+    role                 TEXT    NOT NULL DEFAULT 'member' CHECK (role IN ('leader', 'co_leader', 'elder', 'member')),
+    total_points         INTEGER NOT NULL DEFAULT 0 CHECK (total_points >= 0),
+    kicked_from_alliance TEXT,
+    kicked_until         INTEGER NOT NULL DEFAULT 0,
+    updated_at           INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS alliance_meta (
@@ -511,4 +513,11 @@ async def open_db(db_path: Path | str) -> SerializedTxConnection:
     conn = await aiosqlite.connect(str(path), isolation_level=None)
     conn.row_factory = aiosqlite.Row
     await conn.executescript(SCHEMA_SQL)
+    # Additive migrations for existing live SQLite databases
+    cur = await conn.execute("PRAGMA table_info(alliance_member_profiles)")
+    amp_cols = {str(r["name"]) for r in await cur.fetchall()}
+    if "kicked_from_alliance" not in amp_cols:
+        await conn.execute("ALTER TABLE alliance_member_profiles ADD COLUMN kicked_from_alliance TEXT")
+    if "kicked_until" not in amp_cols:
+        await conn.execute("ALTER TABLE alliance_member_profiles ADD COLUMN kicked_until INTEGER NOT NULL DEFAULT 0")
     return SerializedTxConnection(conn)

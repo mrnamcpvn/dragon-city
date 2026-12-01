@@ -79,7 +79,7 @@ COMMAND_GROUPS: list[dict[str, Any]] = [
     {
         "group": "🔥 Đại Chiến 2 Bang Hội, Sự Kiện & Giao Dịch",
         "commands": [
-            ("/banghoi", "Đại Bản Doanh riêng từng Bang (Bang Chủ/Phó/Trưởng Lão), bảng Quản Lý & Đại Chiến Rương 3 Ngày."),
+            ("/banghoi [kick] [ly_do]", "Đại Bản Doanh riêng từng Bang (Bang Chủ/Phó/Trưởng Lão), bảng Quản Lý, Kick thành viên (chặn vào lại 24h) & Đại Chiến Rương 3 Ngày."),
             ("/duarong [nhay_chang_gems]", "Bản đồ Heroic Race 5 Vòng săn Rồng Thần Heroic độc quyền của mùa."),
             ("/trade [hanh_dong]", "Chợ Tổng Hợp 3 tab: Mua/Bán Rồng, Mua/Bán Trái Cây (Vàng thuế 5% / Gem 0%) & Đổi Mảnh Rồng."),
             ("/thamhiem", "Cử rồng rảnh đi Thám Hiểm 4h / 8h / 12h (đúng hệ nhận +25%→+75% thưởng Vàng, Food & Mảnh)."),
