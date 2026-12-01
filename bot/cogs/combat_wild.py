@@ -268,8 +268,12 @@ class CombatWildCog(commands.Cog):
         team_info = await get_player_team(self.bot.db, self.bot.catalog, interaction.user.id)
         emb = build_team_embed(self.bot.catalog, interaction.user.display_name, team_info, week_id, rule)
         view = TeamBuilderView(self.bot, interaction.user.id, interaction.user.display_name, dragons, team_info, rule)
-        content = f"✅ Đã cập nhật đội hình: {' • '.join(notes)}" if notes else None
-        await interaction.followup.send(content=content, embed=emb, view=view)
+        if notes:
+            await interaction.followup.send(
+                content=f"✅ Đã cập nhật đội hình: {' • '.join(notes)}", embed=emb, view=view
+            )
+        else:
+            await interaction.followup.send(embed=emb, view=view)
 
     @app_commands.command(name="dau", description="Đấu Trường 3v3 theo Luật Tuần (tốn 1 Thể Lực Đấu Trường, tối đa 6/6, hồi 1 lượt/30p).")
     @app_commands.describe(doi_thu="Thách đấu đồng đội trong team (bỏ trống để đánh Bot Arena)", danh_nhanh="Bật True để Auto đánh xong ngay trong 1 giây")
