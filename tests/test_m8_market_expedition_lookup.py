@@ -74,10 +74,13 @@ async def test_market_dragon_and_food_trading_with_gold_and_gems(tmp_path: Path)
         # Put d_rare into SellerA's Arena Team slot 1 to verify team cleanup on sale!
         await set_team_slot(db, catalog, 9001, 1, d_rare, now=t0)
 
-        # 1. List d_rare for 20,000 Gold
+        # 1. List d_rare for 20,000 Gold (deducts 5,000 Gold non-refundable listing fee!)
+        s_gold_pre_list = (await get_balances(db, 9001))["gold"]
         listed = await list_dragon_for_sale(db, catalog, 9001, d_rare, "coin", 20_000, now=t0)
         assert listed["price_currency"] == "gold"
         assert listed["price_amount"] == 20_000
+        assert listed["listing_fee_gold"] == 5_000
+        assert (await get_balances(db, 9001))["gold"] == s_gold_pre_list - 5_000
 
         # Listed dragon is locked from recall, breeding, and duplicate listing
         with pytest.raises(ValueError, match="đăng bán"):
@@ -113,14 +116,14 @@ async def test_market_dragon_and_food_trading_with_gold_and_gems(tmp_path: Path)
         t_cur = await db.execute("SELECT COUNT(*) FROM player_arena_teams WHERE dragon_uid = ?", (d_rare,))
         assert int((await t_cur.fetchone())[0]) == 0
 
-        # 2. List d_extra for 15 Gems -> 0% tax on Gems (exact 1:1 transfer!)
+        # 2. List d_extra for 15 Gems -> 10% Gem tax (ceil(1.5) = 2 Gems -> seller nets 13 Gems!)
         listed_gem = await list_dragon_for_sale(db, catalog, 9001, d_extra, "gem", 15, now=t0 + 20)
         s_gem_0 = (await get_balances(db, 9001))["gems"]
         b_gem_0 = (await get_balances(db, 9002))["gems"]
         bought_gem = await buy_market_listing(db, catalog, listed_gem["listing_id"], 9002, now=t0 + 25)
-        assert bought_gem["tax_amount"] == 0
-        assert bought_gem["seller_net"] == 15
-        assert (await get_balances(db, 9001))["gems"] == s_gem_0 + 15
+        assert bought_gem["tax_amount"] == 2
+        assert bought_gem["seller_net"] == 13
+        assert (await get_balances(db, 9001))["gems"] == s_gem_0 + 13
         assert (await get_balances(db, 9002))["gems"] == b_gem_0 - 15
 
         # SellerA started with 2 starter dragons (#001, #004); sell 1 more -> down to 1 -> cannot list last dragon!
@@ -149,8 +152,10 @@ async def test_market_dragon_and_food_trading_with_gold_and_gems(tmp_path: Path)
         b_gem_1 = (await get_balances(db, 9002))["gems"]
         fbuy = await buy_market_listing(db, catalog, f_list2["listing_id"], 9002, now=t0 + 55)
         assert fbuy["food_amount"] == 4_000
+        assert fbuy["tax_amount"] == 1
+        assert fbuy["seller_net"] == 9
         assert (await get_balances(db, 9002))["food"] == b_food_0 + 4_000
-        assert (await get_balances(db, 9001))["gems"] == s_gem_1 + 10
+        assert (await get_balances(db, 9001))["gems"] == s_gem_1 + 9
         assert (await get_balances(db, 9002))["gems"] == b_gem_1 - 10
 
         # Insufficient funds guard

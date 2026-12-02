@@ -417,7 +417,7 @@ class SocialEventsCog(commands.Cog):
                 await interaction.followup.send(
                     f"📢 **Tin Bán Rồng `#M{res['listing_id']}`:** **{interaction.user.display_name}** đăng bán "
                     f"**`#{res['species_id']}` {res['name_vi']}** ({res['rarity']}{shiny_txt} • Lv.{res['level']}{star_txt}) "
-                    f"giá **{res['price_amount']:,} {curr_ico}**!\n"
+                    f"giá **{res['price_amount']:,} {curr_ico}** *(phí đăng tin: `5,000 🪙` • thuế sàn 10%, VIP 3+: 5%)*!\n"
                     f"*(Gõ `/trade` để mở Chợ bấm Mua Ngay hoặc `/trade hanh_dong:mua id_lenh:{res['listing_id']}`)*"
                 )
             elif act == "ban_food":
@@ -427,7 +427,7 @@ class SocialEventsCog(commands.Cog):
                 curr_ico = "💎" if res["price_currency"] == "gems" else "🪙"
                 await interaction.followup.send(
                     f"📢 **Tin Bán Trái Cây `#M{res['listing_id']}`:** **{interaction.user.display_name}** đăng bán "
-                    f"**🍖 {res['food_amount']:,} Trái Cây** giá **{res['price_amount']:,} {curr_ico}**!\n"
+                    f"**🍖 {res['food_amount']:,} Trái Cây** giá **{res['price_amount']:,} {curr_ico}** *(phí đăng tin: `5,000 🪙` • thuế sàn 10%, VIP 3+: 5%)*!\n"
                     f"*(Gõ `/trade` để mở Chợ bấm Mua Ngay hoặc `/trade hanh_dong:mua id_lenh:{res['listing_id']}`)*"
                 )
             elif act == "mua":

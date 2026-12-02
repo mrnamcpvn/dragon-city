@@ -108,14 +108,14 @@ async def test_vip_donation_backfill_and_all_tier_perks(tmp_path: Path):
         assert settled["gold_reward"] == int(round(600 * 1.30))
         assert settled["food_reward"] == int(round(350 * 1.30))
 
-        # 6. Market VIP 2+ (6 open listings allowed) & VIP 3+ (0% Gold tax!)
+        # 6. Market VIP 2+ (6 open listings allowed) & VIP 3+ (50% tax discount: 10% -> 5% Gold & Gems!)
         lids = []
         for i in range(6):
             l = await list_food_for_sale(db, 9501, 1000, "gold", 10_000, now=t0 + 40 + i)
             lids.append(l["listing_id"])
         assert len(lids) == 6  # VIP 0 would fail at #6!
         bought = await buy_market_listing(db, catalog, lids[0], 9502, now=t0 + 50)
-        assert bought["tax_amount"] == 0 and bought["seller_net"] == 10_000
+        assert bought["tax_amount"] == 500 and bought["seller_net"] == 9_500
 
         # 7. Expedition VIP 4+ (3 parallel missions & -30% duration)
         d1 = await _add_dragon(db, 9501, "001", 10, now=t0)

@@ -43,7 +43,7 @@ def build_market_embed(
             description="\n".join(lines) if lines else "*Chưa có ai rao bán Rồng! Dùng `/trade hanh_dong:ban_rong` để đăng bán bằng Vàng 🪙 hoặc Gem 💎.*",
             color=discord.Color.gold(),
         )
-        emb.set_footer(text="Chọn tin bên dưới để Mua Ngay hoặc Hủy tin của bạn • Rồng mua về giữ nguyên Cấp/Sao/Skill (phí sàn Vàng 5%, Gem 0%).")
+        emb.set_footer(text="Phí đăng tin: 5,000 🪙 • Thuế sàn: 10% Vàng & Gems (VIP 3+: 5%) • Rồng sau 1 lần trade sẽ Khóa Trade (🔒).")
         return emb
 
     if tab == "food":

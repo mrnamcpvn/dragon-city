@@ -22,7 +22,7 @@ SUMMON_ORB_COSTS: dict[str, int] = {
     "H": 200,
 }
 
-TRADE_FEE_GOLD = 200
+TRADE_FEE_GOLD = 5_000
 
 
 def calc_recall_orbs(level: int) -> int:

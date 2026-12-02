@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import time
 from typing import Any
 
@@ -12,12 +13,16 @@ from bot.engine.vip_engine import get_player_vip_level, get_vip_spec
 
 MARKET_MAX_OPEN_PER_PLAYER = 5
 MAX_DRAGON_TRADES = 1  # Soulbound: mỗi con rồng chỉ được giao dịch qua Chợ tối đa 1 lần!
-MARKET_GOLD_TAX_RATE = 0.05  # 5% Gold market fee (Gems have 0% tax so donated Gems transfer cleanly 1:1)
+MARKET_LISTING_FEE_GOLD = 5_000  # Phí đăng tin chống spam (không hoàn khi hủy)
+MARKET_GOLD_TAX_RATE = 0.10      # 10% thuế sàn Vàng
+MARKET_VIP_GOLD_TAX_RATE = 0.05  # VIP 3+ giảm còn 5% thuế sàn Vàng
+MARKET_GEM_TAX_RATE = 0.10       # 10% thuế sàn Gems (làm tròn lên tối thiểu 1 Gem)
+MARKET_VIP_GEM_TAX_RATE = 0.05   # VIP 3+ giảm còn 5% thuế sàn Gems (tối thiểu 1 Gem)
 FOOD_MIN_LIST_AMOUNT = 500
 FOOD_MAX_LIST_AMOUNT = 200_000
 GOLD_PRICE_MIN = 100
 GOLD_PRICE_MAX = 5_000_000
-GEM_PRICE_MIN = 1
+GEM_PRICE_MIN = 5
 GEM_PRICE_MAX = 10_000
 
 
@@ -109,6 +114,9 @@ async def list_dragon_for_sale(
             raise ValueError("Con rồng này hiện đã được đăng bán trên Chợ rồi!")
 
         sp = catalog.dragons[str(drow["species_id"])]
+        await mutate_currency_in_tx(
+            db, seller_id, "gold", -MARKET_LISTING_FEE_GOLD, reason="market_list_fee_dragon", ts=ts
+        )
         ins = await db.execute(
             """
             INSERT INTO market_listings
@@ -131,6 +139,7 @@ async def list_dragon_for_sale(
             "is_shiny": bool(drow["is_shiny"]),
             "price_currency": curr,
             "price_amount": int(price_amount),
+            "listing_fee_gold": MARKET_LISTING_FEE_GOLD,
         }
     except Exception:
         if db.in_transaction:
@@ -167,7 +176,10 @@ async def list_food_for_sale(
         if int((await open_cur.fetchone())[0]) >= max_open:
             raise ValueError(f"Bạn chỉ được treo tối đa **{max_open} tin bán** cùng lúc trên Chợ!")
 
-        # Escrow seller's food so it cannot be double-spent while listed
+        # Deduct non-refundable Gold listing fee + escrow seller's food atomically
+        await mutate_currency_in_tx(
+            db, seller_id, "gold", -MARKET_LISTING_FEE_GOLD, reason="market_list_fee_food", ts=ts
+        )
         rem_food = await mutate_currency_in_tx(db, seller_id, "food", -amt, reason="market_escrow_food", ts=ts)
         ins = await db.execute(
             """
@@ -186,6 +198,7 @@ async def list_food_for_sale(
             "price_currency": curr,
             "price_amount": int(price_amount),
             "remaining_food": rem_food,
+            "listing_fee_gold": MARKET_LISTING_FEE_GOLD,
         }
     except Exception:
         if db.in_transaction:
@@ -217,8 +230,13 @@ async def buy_market_listing(
         ver = int(row["version"])
         item_type = str(row["item_type"])
         seller_vip = await get_player_vip_level(db, seller_id)
-        tax_free = get_vip_spec(seller_vip).market_gold_tax_free
-        tax = 0 if (curr != "gold" or tax_free) else int(price * MARKET_GOLD_TAX_RATE)
+        vip_discount = get_vip_spec(seller_vip).market_gold_tax_free
+        if curr == "gold":
+            rate = MARKET_VIP_GOLD_TAX_RATE if vip_discount else MARKET_GOLD_TAX_RATE
+            tax = int(price * rate)
+        else:
+            rate = MARKET_VIP_GEM_TAX_RATE if vip_discount else MARKET_GEM_TAX_RATE
+            tax = min(price - 1, max(1, math.ceil(price * rate)))
         seller_net = max(1, price - tax)
 
         result_extra: dict[str, Any] = {}

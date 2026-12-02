@@ -546,7 +546,7 @@ async def api_portal_sell_dragon(request: Request) -> JSONResponse:
     try:
         res = await list_dragon_for_sale(db, catalog, uid, duid, curr, price)
         snap = await get_unified_trades_snapshot(db, catalog, include_history=False, limit=50)
-    except ValueError as exc:
+    except (ValueError, InsufficientFundsError) as exc:
         return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
     finally:
         await db.close()
@@ -554,7 +554,7 @@ async def api_portal_sell_dragon(request: Request) -> JSONResponse:
     return JSONResponse(
         {
             "ok": True,
-            "message": f"Đã treo bán Rồng #{res['species_id']} {res['name_vi']} Lv.{res['level']} giá {res['price_amount']:,} {icon} (Mã #{res['listing_id']})!",
+            "message": f"Đã treo bán Rồng #{res['species_id']} {res['name_vi']} Lv.{res['level']} giá {res['price_amount']:,} {icon} (phí đăng 5,000 🪙 • Mã #{res['listing_id']})!",
             "result": res,
             "snapshot": snap,
         }

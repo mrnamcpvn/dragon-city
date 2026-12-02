@@ -214,6 +214,7 @@ async def test_dragon_soulbound_after_one_trade_and_legacy_backfill(tmp_path: Pa
     try:
         await ensure_player(db, uid_a, "OwnerA")
         await ensure_player(db, uid_b, "BuyerB")
+        await apply_currency_delta(db, uid_a, "gold", 10_000, "seed_gold_a")
         await apply_currency_delta(db, uid_b, "gold", 20_000, "seed_gold_b")
 
         dragons_a = await list_player_dragons(db, catalog, uid_a)

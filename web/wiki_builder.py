@@ -87,7 +87,7 @@ COMMAND_GROUPS: list[dict[str, Any]] = [
         "commands": [
             ("/banghoi [kick] [them_vao_bang]", "Đại Bản Doanh riêng (Bang Chủ/Phó/Trưởng Lão), Quản Lý, Kick thành viên (chặn vào lại 24h), Admin thêm thành viên & Đại Chiến 2 Bang."),
             ("/duarong [nhay_chang_gems]", "Bản đồ Heroic Race 15 Vòng (Mốc thưởng Vòng 5 • Top 1: Rồng Thần H • Top 2: Rồng L ngẫu nhiên • Top 3: Rồng E ngẫu nhiên)."),
-            ("/trade [hanh_dong]", "Chợ Tổng Hợp 3 tab: Mua/Bán Rồng, Mua/Bán Trái Cây (Vàng thuế 5% / Gem 0%) & Đổi Mảnh Rồng."),
+            ("/trade [hanh_dong]", "Chợ Tổng Hợp 3 tab: Mua/Bán Rồng (Khóa sau 1 lần trade), Trái Cây & Đổi Mảnh (phí đăng 5,000 🪙 • thuế sàn 10%, VIP 3+: 5%)."),
             ("/thamhiem", "Cử rồng rảnh đi Thám Hiểm 4h / 8h / 12h (đúng hệ nhận +25%→+75% thưởng Vàng, Food & Mảnh)."),
             ("/trom [muc_tieu]", "Lẻn trộm tối đa 40% Trái Cây quả chín vườn đồng đội, xem Radar, Báo Thù x1.5 hoặc bật Khiên 8h (5💎, không cộng dồn)."),
         ],
