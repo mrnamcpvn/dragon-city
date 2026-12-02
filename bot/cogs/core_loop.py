@@ -18,6 +18,7 @@ from bot.engine.dragon_engine import (
 )
 from bot.engine.economy import InsufficientFundsError, ensure_player
 from bot.engine.island_engine import get_farms_status, get_island_snapshot
+from bot.engine.quest_engine import format_quest_credit_note, record_quest_action
 from bot.engine.race_engine import format_race_credit_note, record_race_action
 from bot.engine.skill_engine import get_active_training, get_dragon_effective_skills
 from bot.engine.vip_engine import get_player_vip_level, vip_badge
@@ -69,7 +70,7 @@ class CoreLoopCog(commands.Cog):
         storage_note = f" • 📦 Kho: **{in_storage} rồng** (bấm *Xếp Rồng Từ Kho*)" if in_storage > 0 else ""
         await interaction.followup.send(
             content=f"{vip_tag}🏝️ Đảo #{snap['island_slot']}/{snap['max_islands']} • Chờ thu: **{snap['total_collectable']:,} 🪙**{storage_note}",
-            file=discord.File(io.BytesIO(png), filename="island.png"),
+            file=self.bot.renderer.discord_file(png, "island"),
             view=view,
         )
 
@@ -192,9 +193,10 @@ class CoreLoopCog(commands.Cog):
             dragons=dragons,
             team_slots=team_slots,
         )
+        emb.set_image(url=self.bot.renderer.attachment_url("dragon_card"))
         await interaction.followup.send(
             embed=emb,
-            file=discord.File(io.BytesIO(png), filename="dragon_card.png"),
+            file=self.bot.renderer.discord_file(png, "dragon_card"),
             view=view,
         )
 
@@ -238,7 +240,8 @@ class CoreLoopCog(commands.Cog):
             )
             r_res = await record_race_action(self.bot.db, interaction.user.id, "breed_or_hatch", amount=1)
             a_res = await record_alliance_action(self.bot.db, interaction.user.id, "breed", amount=1)
-            race_note = format_race_credit_note(r_res) + format_alliance_credit_note(a_res)
+            q_res = await record_quest_action(self.bot.db, interaction.user.id, "breed_or_hatch", amount=1)
+            race_note = format_race_credit_note(r_res) + format_alliance_credit_note(a_res) + format_quest_credit_note(q_res)
             state = await get_breeding_and_hatchery_state(self.bot.db, self.bot.catalog, interaction.user.id)
             png = await self.bot.renderer.render_breeding_hatchery(interaction.user.display_name, state)
             hrs = res["duration_sec"] // 3600
@@ -255,7 +258,7 @@ class CoreLoopCog(commands.Cog):
             ) + race_note
             await interaction.followup.send(
                 content=hype,
-                file=discord.File(io.BytesIO(png), filename="breeding.png"),
+                file=self.bot.renderer.discord_file(png, "breeding"),
                 view=BreedingView(self.bot, interaction.user.id, interaction.user.display_name),
             )
         except ValueError as exc:
@@ -274,7 +277,7 @@ class CoreLoopCog(commands.Cog):
         )
         await interaction.followup.send(
             content=f"🥚 Hang Lai & Nhà Ấp của **{interaction.user.display_name}** • {pity_txt}",
-            file=discord.File(io.BytesIO(png), filename="breeding.png"),
+            file=self.bot.renderer.discord_file(png, "breeding"),
             view=BreedingView(self.bot, interaction.user.id, interaction.user.display_name),
         )
 
@@ -320,11 +323,11 @@ class CoreLoopCog(commands.Cog):
             custom_skills=d["skills"],
             skill_levels=d["skill_levels"],
         )
-        emb.set_image(url="attachment://dragon_training.png")
+        emb.set_image(url=self.bot.renderer.attachment_url("dragon_training"))
         view = SkillTrainingView(self.bot, interaction.user.id, interaction.user.display_name, d["dragon_uid"], dragons)
         await interaction.followup.send(
             embed=emb,
-            file=discord.File(io.BytesIO(card), filename="dragon_training.png"),
+            file=self.bot.renderer.discord_file(card, "dragon_training"),
             view=view,
         )
 

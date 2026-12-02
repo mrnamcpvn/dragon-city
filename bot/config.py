@@ -25,8 +25,16 @@ class Settings:
     data_dir: Path = ROOT_DIR / "data"
     assets_dir: Path = ROOT_DIR / "assets"
     active_phase: int = int(os.getenv("ACTIVE_PHASE", "1"))
+    render_format: str = os.getenv("RENDER_FORMAT", "webp")
+    render_quality: int = int(os.getenv("RENDER_QUALITY", "86"))
+    render_max_pages: int = int(os.getenv("RENDER_MAX_PAGES", "4"))
+    render_scale: float = float(os.getenv("RENDER_SCALE", "1.0"))
     web_admin_host: str = os.getenv("WEB_ADMIN_HOST", "127.0.0.1")
     web_admin_port: int = int(os.getenv("WEB_ADMIN_PORT", "8088"))
+    web_portal_url: str = os.getenv(
+        "WEB_PORTAL_URL",
+        f"http://{os.getenv('WEB_ADMIN_HOST', '127.0.0.1')}:{os.getenv('WEB_ADMIN_PORT', '8088')}",
+    )
     web_admin_secret: str = os.getenv("WEB_ADMIN_SECRET", "dev-secret-change-me")
     web_admin_password: str = os.getenv("WEB_ADMIN_PASSWORD", "admin123")
 

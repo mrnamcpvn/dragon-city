@@ -735,11 +735,11 @@ class SkillTrainingView(_OwnerGuardView):
             custom_skills=d["skills"],
             skill_levels=d["skill_levels"],
         )
-        emb.set_image(url="attachment://dragon_training.png")
+        emb.set_image(url=self.bot.renderer.attachment_url("dragon_training"))
         await interaction.edit_original_response(
             content=note or None,
             embed=emb,
-            attachments=[_png_file(card, "dragon_training.png")],
+            attachments=[self.bot.renderer.discord_file(card, "dragon_training")],
             view=self,
         )
 

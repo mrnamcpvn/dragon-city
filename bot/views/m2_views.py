@@ -17,6 +17,7 @@ from bot.engine.battle_engine import (
 )
 from bot.engine.economy import InsufficientFundsError, ensure_player
 from bot.engine.perk_rank_engine import record_dragon_kills
+from bot.engine.quest_engine import format_quest_credit_note, record_quest_action
 from bot.engine.race_engine import format_race_credit_note, record_race_action
 from bot.engine.wild_spawn import attempt_catch_wild
 
@@ -26,6 +27,75 @@ if TYPE_CHECKING:
 
 def _png(data: bytes, name: str) -> discord.File:
     return discord.File(io.BytesIO(data), filename=name)
+
+
+def _hp_bar(hp: int, max_hp: int, width: int = 10) -> str:
+    pct = max(0.0, min(1.0, hp / max(1, max_hp)))
+    filled = int(round(pct * width))
+    fill_sq = "🟥" if pct <= 0.25 else ("🟨" if pct <= 0.55 else "🟩")
+    return f"{fill_sq * filled}{'⬛' * (width - filled)} `{int(pct * 100)}%`"
+
+
+def build_fast_battle_embed(catalog: Any, state: BattleState, title: str) -> discord.Embed:
+    """Instant (<1ms) rich Discord Embed battle view for zero-lag turn-by-turn combat."""
+    st_labels = {
+        "burn": "🔥Đốt",
+        "poison": "☠️Độc",
+        "stun": "💫Choáng",
+        "freeze": "❄️Băng",
+        "stasis": "⏳Trệ",
+        "paralyze": "⚡Tê",
+        "blind": "☀️Chói",
+        "vulnerable": "💔Yếu",
+        "buff_atk": "⚔️+ATK",
+        "buff_spd": "💨+SPD",
+        "buff_dr": "🛡️+DEF",
+        "debuff_atk": "⬇️-ATK",
+        "debuff_spd": "🐌-SPD",
+        "anti_heal": "🚫Hồi",
+    }
+
+    def _side_block(team: list[Any], active_idx: int) -> str:
+        act = team[active_idx]
+        els = "".join(catalog.elements[e].emoji for e in act.elements)
+        lines = [
+            f"{els} **{act.name_vi}** *(Lv.{act.level} • {act.stars}★ • {act.rarity})*",
+            f"HP: `{act.hp:,}/{act.max_hp:,}`\n{_hp_bar(act.hp, act.max_hp)}",
+        ]
+        tags: list[str] = []
+        if act.titan_shield_active:
+            tags.append("🛡️Titan")
+        if act.shield > 0:
+            tags.append(f"💠Khiên {act.shield:,}")
+        for k in act.statuses.keys():
+            tags.append(st_labels.get(k, k))
+        if tags:
+            lines.append(" • ".join(tags))
+        bench = [u for i, u in enumerate(team) if i != active_idx]
+        if bench:
+            b_txt = " | ".join(
+                f"{'🟢' if u.alive else '💀'} {u.name_vi} ({int(u.hp / max(1, u.max_hp) * 100)}%)"
+                for u in bench
+            )
+            lines.append(f"Dự bị: {b_txt}")
+        return "\n".join(lines)
+
+    p1_pips = "".join("🟢" if u.alive else "⚫" for u in state.p1_team)
+    p2_pips = "".join("🟢" if u.alive else "⚫" for u in state.p2_team)
+    emb = discord.Embed(
+        title=f"⚡ Đấu Nhanh 3v3 — {title}",
+        description=f"Lượt **{state.turn}** • Chế độ siêu tốc không render ảnh (ảnh HD tự hiện khi kết thúc trận)",
+        color=discord.Color.gold() if state.winner_side is None else discord.Color.green(),
+    )
+    emb.add_field(name=f"🛡️ {state.p1_name} {p1_pips}", value=_side_block(state.p1_team, state.p1_active), inline=True)
+    emb.add_field(name=f"⚔️ {state.p2_name} {p2_pips}", value=_side_block(state.p2_team, state.p2_active), inline=True)
+    if state.logs:
+        emb.add_field(
+            name="📜 Diễn Biến Gần Nhất",
+            value="\n".join(f"• {line}" for line in state.logs[-3:]),
+            inline=False,
+        )
+    return emb
 
 
 class WildElementButton(discord.ui.Button):
@@ -73,7 +143,7 @@ class WildElementButton(discord.ui.Button):
         try:
             await interaction.message.edit(
                 content=f"🎉 **{interaction.user.display_name}** đã bắt thành công **{res['name_vi']}** ({res['rarity']}){shiny_txt} ({deliv})!{race_note}",
-                attachments=[_png(card, "caught.png")],
+                attachments=[self.bot.renderer.discord_file(card, "caught")],
                 view=self.view,
             )
         except Exception:
@@ -121,6 +191,7 @@ class Battle3v3View(discord.ui.View):
         self.on_finish = on_finish
         self.title_override = title_override
         self._finish_settled = False
+        self.fast_mode = False
         self._rebuild_buttons()
 
     def _rebuild_buttons(self) -> None:
@@ -157,6 +228,15 @@ class Battle3v3View(discord.ui.View):
         auto_btn.callback = self._on_auto
         self.add_item(auto_btn)
 
+        fast_btn = discord.ui.Button(
+            label="Siêu Nhanh: BẬT" if self.fast_mode else "Siêu Nhanh",
+            emoji="🚀",
+            style=discord.ButtonStyle.success if self.fast_mode else discord.ButtonStyle.secondary,
+            row=2,
+        )
+        fast_btn.callback = self._on_toggle_fast
+        self.add_item(fast_btn)
+
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id != self.owner_id:
             await interaction.response.send_message("Trận đấu này của người chơi khác!", ephemeral=True)
@@ -167,7 +247,6 @@ class Battle3v3View(discord.ui.View):
         rule = RULES_BY_ID[self.state.rule_id]
         self._rebuild_buttons()
         title = self.title_override or rule.name_vi
-        png = await self.bot.renderer.render_battle_3v3(self.state, title)
         note = self.state.logs[-1] if self.state.logs else ""
         if self.state.winner_side is not None and not self._finish_settled:
             self._finish_settled = True
@@ -195,12 +274,33 @@ class Battle3v3View(discord.ui.View):
                         )
                         rk_ups = await record_dragon_kills(self.bot.db, [u.uid for u in self.state.p1_team], kills_delta=1)
                         rk_note = " • 🏅 **Thăng Hạng Chiến Đấu!**" if rk_ups else ""
-                        race_note = format_race_credit_note(r_res) + format_alliance_credit_note(a_res) + rk_note
+                        q_res = await record_quest_action(self.bot.db, self.owner_id, "win_arena", amount=1)
+                        race_note = (
+                            format_race_credit_note(r_res)
+                            + format_alliance_credit_note(a_res)
+                            + format_quest_credit_note(q_res)
+                            + rk_note
+                        )
                     note += (
                         f"\n🎖️ ELO: **{settled['p1_elo_before']} → {settled['p1_elo_after']}** | "
                         f"Thưởng: **+{settled['gold_reward']:,} 🪙**, **+{settled['food_reward']:,} 🍖**{race_note}"
                     )
-        await interaction.edit_original_response(content=note, attachments=[_png(png, "battle.png")], view=self)
+        if self.fast_mode and self.state.winner_side is None:
+            emb = build_fast_battle_embed(self.bot.catalog, self.state, title)
+            await interaction.edit_original_response(content=note, embed=emb, attachments=[], view=self)
+            return
+        png = await self.bot.renderer.render_battle_3v3(self.state, title)
+        await interaction.edit_original_response(
+            content=note,
+            embed=None,
+            attachments=[self.bot.renderer.discord_file(png, "battle")],
+            view=self,
+        )
+
+    async def _on_toggle_fast(self, interaction: discord.Interaction) -> None:
+        await interaction.response.defer()
+        self.fast_mode = not self.fast_mode
+        await self._render_and_update(interaction)
 
     async def handle_turn(self, interaction: discord.Interaction, action: dict[str, Any]) -> None:
         await interaction.response.defer()

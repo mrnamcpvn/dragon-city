@@ -18,6 +18,7 @@ from bot.engine.dragon_engine import (
     list_player_dragons,
 )
 from bot.engine.economy import InsufficientFundsError
+from bot.engine.quest_engine import format_quest_credit_note, record_quest_action
 from bot.engine.island_engine import (
     FARM_CROPS,
     FARM_SLOT_COSTS_GEMS,
@@ -263,7 +264,7 @@ class IslandView(OwnerGuardView):
         vip_lv = await get_player_vip_level(self.bot.db, self.owner_id)
         vip_tag = f"{vip_badge(vip_lv)} • " if vip_lv > 0 else ""
         content = note or f"{vip_tag}🏝️ Đảo #{snap['island_slot']}/{snap['max_islands']} • Chờ thu: **{snap['total_collectable']:,} 🪙**"
-        await interaction.edit_original_response(content=content, attachments=[_png_file(png, "island.png")], view=self)
+        await interaction.edit_original_response(content=content, attachments=[self.bot.renderer.discord_file(png, "island")], view=self)
 
     @discord.ui.button(label="Thu Vàng", emoji="💰", style=discord.ButtonStyle.success)
     async def btn_collect(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
@@ -274,7 +275,10 @@ class IslandView(OwnerGuardView):
             r_res = await record_race_action(
                 self.bot.db, self.owner_id, "collect_gold", amount=max(1, int(res["habitats_collected"]))
             )
-            race_note = format_race_credit_note(r_res)
+            q_res = await record_quest_action(
+                self.bot.db, self.owner_id, "collect_gold", amount=max(1, int(res["habitats_collected"]))
+            )
+            race_note = format_race_credit_note(r_res) + format_quest_credit_note(q_res)
         msg = (
             f"💰 Đã thu hoạch **{res['collected_gold']:,} 🪙** từ {res['habitats_collected']} chuồng!{race_note}"
             if res["collected_gold"] > 0
@@ -437,7 +441,10 @@ class FarmView(OwnerGuardView):
             a_res = await record_alliance_action(
                 self.bot.db, self.owner_id, "harvest_food", amount=int(res["harvested_slots"])
             )
-            race_note = format_race_credit_note(r_res) + format_alliance_credit_note(a_res)
+            q_res = await record_quest_action(
+                self.bot.db, self.owner_id, "harvest_food", amount=int(res["harvested_slots"])
+            )
+            race_note = format_race_credit_note(r_res) + format_alliance_credit_note(a_res) + format_quest_credit_note(q_res)
         stolen_note = (
             f"\n⚠️ *(Có đạo chích vừa vặt bớt **{res['stolen_deducted']:,} 🍖** trước khi bạn thu hoạch — dùng `/trom` để 🔥 Báo Thù hoặc mua 🛡️ Khiên!)*"
             if int(res.get("stolen_deducted", 0)) > 0
@@ -539,7 +546,7 @@ class BreedingView(OwnerGuardView):
         )
         await interaction.edit_original_response(
             content=note or f"❤️ Hang Lai & Nhà Ấp • {pity_txt}",
-            attachments=[_png_file(png, "breeding.png")],
+            attachments=[self.bot.renderer.discord_file(png, "breeding")],
             view=self,
         )
 
@@ -574,14 +581,15 @@ class BreedingView(OwnerGuardView):
             a_res = await record_alliance_action(
                 self.bot.db, self.owner_id, "hatch", amount=1, rarity=res["rarity"]
             )
-            race_note = format_race_credit_note(r_res) + format_alliance_credit_note(a_res)
+            q_res = await record_quest_action(self.bot.db, self.owner_id, "breed_or_hatch", amount=1)
+            race_note = format_race_credit_note(r_res) + format_alliance_credit_note(a_res) + format_quest_credit_note(q_res)
             card = await self.bot.renderer.render_dragon_card(res["species_id"], level=1, stars=0, is_shiny=res["is_shiny"])
             shiny_txt = " ✨ **SHINY ĐỘT BIẾN!**" if res["is_shiny"] else ""
             loc_txt = "(đã vào Kho Rồng vì chưa có chuồng trống phù hợp)" if res["placed_in_storage"] else "(đã tự động đưa vào Chuồng)"
             await self._refresh(interaction, note=f"🐣 Chúc mừng nở ra **{res['name_vi']}** ({res['rarity']}){shiny_txt} {loc_txt}!{race_note}")
             await interaction.followup.send(
                 content=f"🎉 **{self.username}** vừa ấp nở **{res['name_vi']}** ({res['rarity']}){shiny_txt}!",
-                file=_png_file(card, "hatched.png"),
+                file=self.bot.renderer.discord_file(card, "hatched"),
             )
         except ValueError as exc:
             await interaction.followup.send(f"⚠️ {exc}", ephemeral=True)

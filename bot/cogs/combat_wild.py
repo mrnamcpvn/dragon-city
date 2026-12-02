@@ -28,9 +28,12 @@ from bot.engine.battle_engine import (
 from bot.engine.catalog import RARITY_META
 from bot.engine.dragon_engine import list_player_dragons, resolve_player_dragon
 from bot.engine.dungeon_engine import WING_ORDER, get_dungeon_overview
+from bot.engine.duel_engine import create_live_duel, get_duel_bet_summary
 from bot.engine.economy import ensure_player
 from bot.engine.perk_rank_engine import record_dragon_kills
+from bot.engine.quest_engine import format_quest_credit_note, record_quest_action
 from bot.engine.race_engine import format_race_credit_note, record_race_action
+from bot.engine.roguelike_engine import get_roguelike_leaderboard, get_roguelike_state
 from bot.engine.team_engine import (
     get_player_team,
     pick_auto_team_for_rule,
@@ -39,6 +42,7 @@ from bot.engine.team_engine import (
 )
 from bot.engine.wild_spawn import record_wild_spawn_activity, spawn_wild_dragon
 from bot.engine.world_boss_engine import get_world_boss_snapshot
+from bot.views.duel_views import DuelLobbyView, build_duel_lobby_embed
 from bot.views.m2_views import ArenaRefillView, Battle3v3View, WildSpawnView
 from bot.views.pve_views import (
     DungeonHubView,
@@ -47,6 +51,7 @@ from bot.views.pve_views import (
     build_world_boss_embed,
     get_boss_sprite_path,
 )
+from bot.views.roguelike_views import RoguelikeTowerView, build_roguelike_embed
 from bot.views.team_training_views import TeamBuilderView, TeamQuickFixView, build_team_embed
 
 if TYPE_CHECKING:
@@ -165,7 +170,7 @@ class CombatWildCog(commands.Cog):
         view = WildSpawnView(self.bot, sp["spawn_id"], sp["choices"])
         await channel.send(
             content="🕸️ **Một con Rồng Lạc bí ẩn vừa bay ngang qua!** Ai nhanh tay chọn đúng Nguyên Tố Chính sẽ bắt được!",
-            file=discord.File(io.BytesIO(png), filename="wild_spawn.png"),
+            file=self.bot.renderer.discord_file(png, "wild_spawn"),
             view=view,
         )
         return sp
@@ -394,20 +399,26 @@ class CombatWildCog(commands.Cog):
                 rk_note = (
                     " • 🏅 **Thăng Hạng Chiến Đấu!**" if rk_ups else ""
                 )
-                race_note = format_race_credit_note(r_res) + format_alliance_credit_note(a_res) + rk_note
+                q_res = await record_quest_action(self.bot.db, interaction.user.id, "win_arena", amount=1)
+                race_note = (
+                    format_race_credit_note(r_res)
+                    + format_alliance_credit_note(a_res)
+                    + format_quest_credit_note(q_res)
+                    + rk_note
+                )
             png = await self.bot.renderer.render_battle_3v3(state, rule.name_vi)
             note = (
                 f"{state.logs[-1]}\n🎖️ ELO: **{settled['p1_elo_before']} → {settled['p1_elo_after']}** | "
                 f"Thưởng: **+{settled['gold_reward']:,} 🪙**, **+{settled['food_reward']:,} 🍖** | {energy_tag}{race_note}"
             )
-            await interaction.followup.send(content=note, file=discord.File(io.BytesIO(png), filename="battle.png"))
+            await interaction.followup.send(content=note, file=self.bot.renderer.discord_file(png, "battle"))
             return
 
         png = await self.bot.renderer.render_battle_3v3(state, rule.name_vi)
         view = Battle3v3View(self.bot, interaction.user.id, p2_id, week_id, state)
         await interaction.followup.send(
             content=f"⚔️ **Trận 3v3 ({rule.name_vi})** • {energy_tag} — Chọn chiêu thức bên dưới hoặc bấm **⚡ Tự Đánh Nốt**!",
-            file=discord.File(io.BytesIO(png), filename="battle.png"),
+            file=self.bot.renderer.discord_file(png, "battle"),
             view=view,
         )
 
@@ -445,6 +456,61 @@ class CombatWildCog(commands.Cog):
             )
         else:
             await interaction.followup.send(embed=emb, view=view)
+
+    @app_commands.command(
+        name="thachdau",
+        description="Thách Đấu Trực Tiếp 3v3 theo lượt (chọn chiêu bí mật) + Cược Vàng & Khán Giả Đặt Cược!",
+    )
+    @app_commands.describe(
+        doi_thu="Tag người chơi bạn muốn thách đấu trực tiếp",
+        cuoc_vang="Mức cược Vàng mỗi bên (0 – 50,000 🪙, mặc định 0 = giao hữu)",
+    )
+    async def cmd_live_duel(
+        self,
+        interaction: discord.Interaction,
+        doi_thu: discord.Member,
+        cuoc_vang: int = 0,
+    ) -> None:
+        if doi_thu.bot or doi_thu.id == interaction.user.id:
+            await interaction.response.send_message("⚠️ Hãy chọn một đồng đội thật trong server để thách đấu nhé!", ephemeral=True)
+            return
+        await interaction.response.defer()
+        await ensure_player(self.bot.db, interaction.user.id, interaction.user.display_name)
+        await ensure_player(self.bot.db, doi_thu.id, doi_thu.display_name)
+        try:
+            duel = await create_live_duel(
+                self.bot.db,
+                interaction.user.id,
+                interaction.user.display_name,
+                doi_thu.id,
+                doi_thu.display_name,
+                wager_gold=cuoc_vang,
+            )
+        except ValueError as exc:
+            await interaction.followup.send(f"⚠️ {exc}", ephemeral=True)
+            return
+        bets = await get_duel_bet_summary(self.bot.db, duel["duel_id"])
+        view = DuelLobbyView(self.bot, duel)
+        await interaction.followup.send(
+            content=f"📣 {doi_thu.mention} nhận được lời thách đấu trực tiếp từ **{interaction.user.display_name}**!",
+            embed=build_duel_lobby_embed(duel, bets),
+            view=view,
+        )
+
+    @app_commands.command(
+        name="mecung",
+        description="Tháp Mê Cung Roguelike Tuần: leo tầng giữ nguyên HP, chọn 1/3 Thẻ Cổ Vật & đua Top Server!",
+    )
+    async def cmd_roguelike(self, interaction: discord.Interaction) -> None:
+        await interaction.response.defer()
+        await ensure_player(self.bot.db, interaction.user.id, interaction.user.display_name)
+        st = await get_roguelike_state(self.bot.db, self.bot.catalog, interaction.user.id)
+        lb = await get_roguelike_leaderboard(self.bot.db)
+        view = RoguelikeTowerView(self.bot, interaction.user.id, interaction.user.display_name, st, lb)
+        await interaction.followup.send(
+            embed=build_roguelike_embed(self.bot.catalog, interaction.user.display_name, st, lb),
+            view=view,
+        )
 
 
 async def setup(bot: "DragonRealmBot") -> None:

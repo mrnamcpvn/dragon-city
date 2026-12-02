@@ -12,6 +12,7 @@ from bot.engine.dragon_engine import calc_dragon_power, feed_dragon, list_player
 from bot.engine.economy import InsufficientFundsError
 from bot.engine.island_engine import list_compatible_habitats_for_dragon
 from bot.engine.perk_rank_engine import format_perk_short, get_rank_spec
+from bot.engine.quest_engine import format_quest_credit_note, record_quest_action
 from bot.engine.race_engine import format_race_credit_note, record_race_action
 
 if TYPE_CHECKING:
@@ -54,6 +55,19 @@ SORT_CYCLE = ("id", "power", "level")
 
 def _png_file(data: bytes, filename: str) -> discord.File:
     return discord.File(io.BytesIO(data), filename=filename)
+
+
+def next_feed_milestone_delta(level: int) -> tuple[int, int]:
+    """Return (levels_to_add, target_level) for 1-click evolution/milestone feeding."""
+    lv = max(1, int(level))
+    if lv >= MAX_LEVEL:
+        return (0, MAX_LEVEL)
+    if lv < 10:
+        return (10 - lv, 10)
+    if lv < 25:
+        return (25 - lv, 25)
+    target = min(MAX_LEVEL, lv + 10)
+    return (target - lv, target)
 
 
 def _hex_to_discord_color(hex_str: str) -> discord.Color:
@@ -331,13 +345,27 @@ class DragonDetailView(discord.ui.View):
             self.add_item(_DragonPageSelect(dd_slice, self.dragon_uid, ph, team_slots))
 
         # Row 1: Core Dragon Actions
-        b_f1 = discord.ui.Button(label="Cho Ăn +1", emoji="🍖", style=discord.ButtonStyle.success, row=1)
+        cur_dragon = ordered[cur_idx] if ordered else None
+        cur_lv = int(cur_dragon["level"]) if cur_dragon else MAX_LEVEL
+        ms_delta, ms_target = next_feed_milestone_delta(cur_lv)
+
+        b_f1 = discord.ui.Button(label="Cho Ăn +1", emoji="🍖", style=discord.ButtonStyle.success, disabled=(cur_lv >= MAX_LEVEL), row=1)
         b_f1.callback = self._on_feed1
         self.add_item(b_f1)
 
-        b_f5 = discord.ui.Button(label="Cho Ăn +5", emoji="🍗", style=discord.ButtonStyle.primary, row=1)
+        b_f5 = discord.ui.Button(label="Cho Ăn +5", emoji="🍗", style=discord.ButtonStyle.primary, disabled=(cur_lv >= MAX_LEVEL), row=1)
         b_f5.callback = self._on_feed5
         self.add_item(b_f5)
+
+        b_fms = discord.ui.Button(
+            label=f"Lên Lv.{ms_target}" if ms_delta > 0 else "Max Lv.40",
+            emoji="⚡",
+            style=discord.ButtonStyle.primary,
+            disabled=(ms_delta <= 0),
+            row=1,
+        )
+        b_fms.callback = self._on_feed_milestone
+        self.add_item(b_fms)
 
         b_move = discord.ui.Button(label="Chuồng / Kho", emoji="🏝️", style=discord.ButtonStyle.secondary, row=1)
         b_move.callback = self._on_move_habitat
@@ -493,10 +521,11 @@ class DragonDetailView(discord.ui.View):
             kills=d.get("kills", 0),
             perks=d.get("perks"),
         )
+        emb.set_image(url=self.bot.renderer.attachment_url("dragon_card"))
         await interaction.edit_original_response(
             content=note,
             embed=emb,
-            attachments=[_png_file(png, "dragon_card.png")],
+            attachments=[self.bot.renderer.discord_file(png, "dragon_card")],
             view=self,
         )
 
@@ -505,7 +534,8 @@ class DragonDetailView(discord.ui.View):
         try:
             res = await feed_dragon(self.bot.db, self.bot.catalog, self.owner_id, self.dragon_uid, levels=levels)
             r_res = await record_race_action(self.bot.db, self.owner_id, "feed_dragon", amount=max(1, levels))
-            race_note = format_race_credit_note(r_res)
+            q_res = await record_quest_action(self.bot.db, self.owner_id, "feed_dragon", amount=max(1, levels))
+            race_note = format_race_credit_note(r_res) + format_quest_credit_note(q_res)
             msg = (
                 f"🍖 **`#{res['species_id']}` {res['name_vi']}** đã lên **Lv.{res['new_level']}** "
                 f"(-{res['food_spent']:,} 🍖 | Còn: {res['new_food_balance']:,} 🍖){race_note}"
@@ -523,7 +553,7 @@ class DragonDetailView(discord.ui.View):
                 )
                 await interaction.followup.send(
                     content=f"🎉⚡ **{self.username}** vừa giúp **{res['name_vi']}** LỘT XÁC TIẾN HÓA lên **Lv.{res['new_level']}**!",
-                    file=_png_file(splash, "evolution.png"),
+                    file=self.bot.renderer.discord_file(splash, "evolution"),
                 )
         except (ValueError, InsufficientFundsError) as exc:
             await interaction.followup.send(f"⚠️ {exc}", ephemeral=True)
@@ -533,6 +563,18 @@ class DragonDetailView(discord.ui.View):
 
     async def _on_feed5(self, interaction: discord.Interaction) -> None:
         await self._do_feed(interaction, 5)
+
+    async def _on_feed_milestone(self, interaction: discord.Interaction) -> None:
+        dragons = await list_player_dragons(self.bot.db, self.bot.catalog, self.owner_id)
+        d = next((x for x in dragons if x["dragon_uid"] == self.dragon_uid), None)
+        if d is None:
+            await interaction.response.send_message("⚠️ Không tìm thấy con rồng này!", ephemeral=True)
+            return
+        delta, _ = next_feed_milestone_delta(int(d["level"]))
+        if delta <= 0:
+            await interaction.response.send_message("👑 Rồng đã đạt cấp tối đa Lv.40!", ephemeral=True)
+            return
+        await self._do_feed(interaction, delta)
 
     async def _on_prev_dragon(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer()
@@ -648,11 +690,11 @@ class DragonDetailView(discord.ui.View):
             custom_skills=d["skills"],
             skill_levels=d["skill_levels"],
         )
-        emb.set_image(url="attachment://dragon_training.png")
+        emb.set_image(url=self.bot.renderer.attachment_url("dragon_training"))
         view = SkillTrainingView(self.bot, self.owner_id, self.username, d["dragon_uid"], dragons)
         await interaction.followup.send(
             embed=emb,
-            file=_png_file(card, "dragon_training.png"),
+            file=self.bot.renderer.discord_file(card, "dragon_training"),
             view=view,
             ephemeral=True,
         )

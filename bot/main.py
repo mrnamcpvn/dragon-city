@@ -22,7 +22,12 @@ class DragonRealmBot(commands.Bot):
         intents.message_content = True
         super().__init__(command_prefix="!", intents=intents)
         self.catalog = load_catalog(settings.data_dir, active_phase=settings.active_phase)
-        self.render_pool = RenderPool(max_pages=2)
+        self.render_pool = RenderPool(
+            max_pages=settings.render_max_pages,
+            default_format=settings.render_format,
+            quality=settings.render_quality,
+            device_scale_factor=settings.render_scale,
+        )
         self.renderer: CardRenderer | None = None
         self.db = None
         self._guilds_synced = False
@@ -30,6 +35,7 @@ class DragonRealmBot(commands.Bot):
     async def setup_hook(self) -> None:
         self.db = await open_db(settings.database_path)
         await self.render_pool.start()
+        await self.render_pool.warmup()
         self.renderer = CardRenderer(
             pool=self.render_pool,
             catalog=self.catalog,

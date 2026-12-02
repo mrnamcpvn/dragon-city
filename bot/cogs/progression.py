@@ -6,6 +6,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from bot.config import settings
 from bot.engine.alliance_engine import get_alliance_hub_snapshot
 from bot.engine.alliance_roles import (
     ROLE_SPECS,
@@ -19,12 +20,21 @@ from bot.engine.catalog import RARITY_META
 from bot.engine.collection_engine import get_player_collections_status
 from bot.engine.dragon_engine import list_player_dragons, resolve_player_dragon
 from bot.engine.economy import ensure_player
+from bot.engine.hub_engine import get_player_hub_snapshot
 from bot.engine.inventory_engine import get_player_inventory_snapshot
 from bot.engine.perk_rank_engine import get_player_perks
+from bot.engine.quest_engine import get_quest_hub_state
+from bot.engine.web_companion_engine import issue_web_login_code
 from bot.views.alliance_views import (
     AllianceHubView,
     build_alliance_hub_embed,
     build_alliance_room_embed,
+)
+from bot.views.hub_quest_views import (
+    PlayerHubView,
+    QuestHubView,
+    build_hub_embed,
+    build_quest_embed,
 )
 from bot.views.inventory_views import InventoryHubView
 from bot.views.progression_views import (
@@ -227,6 +237,65 @@ class ProgressionCog(commands.Cog):
         snap = await get_player_inventory_snapshot(self.bot.db, self.bot.catalog, target.id)
         view = InventoryHubView(self.bot, interaction.user.id, target.id, snap, tab="overview")
         await interaction.followup.send(embed=view._last_embed, view=view)
+
+    @app_commands.command(
+        name="hub",
+        description="Trung Tâm 1-Click: xem trạng thái Đảo, Farm, Ấp Trứng, Boss, Arena & Thu Hoạch Tất Cả!",
+    )
+    async def cmd_hub(self, interaction: discord.Interaction) -> None:
+        await interaction.response.defer()
+        await ensure_player(self.bot.db, interaction.user.id, interaction.user.display_name)
+        snap = await get_player_hub_snapshot(self.bot.db, self.bot.catalog, interaction.user.id)
+        view = PlayerHubView(self.bot, interaction.user.id, interaction.user.display_name, snap)
+        await interaction.followup.send(embed=build_hub_embed(snap), view=view)
+
+    @app_commands.command(
+        name="nhiemvu",
+        description="Điểm Danh Chuỗi 7 Ngày, Nhiệm Vụ Ngày / Tuần & Dragon Pass Tháng (15 mốc thưởng)!",
+    )
+    @app_commands.describe(tab="Chọn tab mở đầu: ngay, tuan, pass, chuoi")
+    @app_commands.choices(
+        tab=[
+            app_commands.Choice(name="📅 Nhiệm Vụ Ngày", value="daily"),
+            app_commands.Choice(name="📆 Nhiệm Vụ Tuần", value="weekly"),
+            app_commands.Choice(name="🎖️ Dragon Pass Tháng", value="pass"),
+            app_commands.Choice(name="🎁 Chuỗi Điểm Danh 7 Ngày", value="streak"),
+        ]
+    )
+    async def cmd_quests(self, interaction: discord.Interaction, tab: str = "daily") -> None:
+        await interaction.response.defer()
+        await ensure_player(self.bot.db, interaction.user.id, interaction.user.display_name)
+        st = await get_quest_hub_state(self.bot.db, interaction.user.id)
+        safe_tab = tab if tab in ("daily", "weekly", "pass", "streak") else "daily"
+        view = QuestHubView(self.bot, interaction.user.id, interaction.user.display_name, st, tab=safe_tab)
+        await interaction.followup.send(embed=build_quest_embed(interaction.user.display_name, st, safe_tab), view=view)
+
+    @app_commands.command(
+        name="web",
+        description="Lấy mã đăng nhập 1-Click Web Portal (Máy Tính Lai Thông Minh, Xếp Team & Mở Rương 60fps)!",
+    )
+    async def cmd_web_login(self, interaction: discord.Interaction) -> None:
+        await interaction.response.defer(ephemeral=True)
+        await ensure_player(self.bot.db, interaction.user.id, interaction.user.display_name)
+        otp = await issue_web_login_code(self.bot.db, interaction.user.id)
+        base_url = settings.web_portal_url.rstrip("/")
+        magic_url = f"{base_url}/portal/auth?code={otp['code']}"
+        emb = discord.Embed(
+            title="🌐 Đăng Nhập Nhanh Web Portal Companion",
+            description=(
+                f"🔑 **Mã đăng nhập (dùng 1 lần, hiệu lực 10 phút):** **`{otp['code']}`**\n\n"
+                f"👉 **Đăng nhập 1-Click:** {magic_url}\n"
+                f"*(Hoặc mở `{base_url}/portal` và nhập mã `{otp['code']}` ở góc trên bên phải!)*\n\n"
+                "**Tính năng sau khi đăng nhập trên Web:**\n"
+                "• 🧬 **Máy Tính Lai Tạo Thông Minh**: tự quét rồng của bạn & chỉ ra cặp lai ra rồng còn thiếu tỉ lệ cao nhất!\n"
+                "• 🛡️ **Sắp Xếp Đội Hình 3v3 Trực Tiếp**: lưu đồng bộ ngay lập tức về Discord `/dau`!\n"
+                "• 🎁 **Sân Khấu Mở Rương Mythic Thật 60fps**: trừ Gems thật & nhận thưởng thật vào DB!\n"
+                "• ✅ **Đánh dấu rồng đã sở hữu** ngay trên Dragon Book 126 loài!"
+            ),
+            color=discord.Color.teal(),
+        )
+        emb.set_footer(text="Tin nhắn chỉ mình bạn thấy — không chia sẻ mã này cho người khác!")
+        await interaction.followup.send(embed=emb, ephemeral=True)
 
 
 async def setup(bot: "DragonRealmBot") -> None:

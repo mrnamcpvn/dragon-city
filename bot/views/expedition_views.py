@@ -16,6 +16,7 @@ from bot.engine.expedition_engine import (
     start_expedition,
 )
 from bot.engine.lookup_engine import get_dragon_lookup_info
+from bot.engine.quest_engine import record_quest_action
 
 if TYPE_CHECKING:
     from bot.main import DragonRealmBot
@@ -220,6 +221,8 @@ class ExpeditionHubView(discord.ui.View):
         await interaction.response.defer()
         try:
             claimed_list = await claim_expedition(self.bot.db, self.bot.catalog, self.owner_id)
+            if claimed_list:
+                await record_quest_action(self.bot.db, self.owner_id, "claim_expedition", amount=len(claimed_list))
             await self.refresh_message(interaction)
             lines: list[str] = []
             for r in claimed_list:
@@ -322,9 +325,10 @@ class DragonLookupView(discord.ui.View):
         emb = build_lookup_embed(
             self.bot.catalog, self.species_id, preview_level=self.preview_level, preview_shiny=self.preview_shiny
         )
+        emb.set_image(url=self.bot.renderer.attachment_url("lookup_card"))
         await interaction.edit_original_response(
             embed=emb,
-            attachments=[discord.File(io.BytesIO(png), filename="lookup_card.png")],
+            attachments=[self.bot.renderer.discord_file(png, "lookup_card")],
             view=self,
         )
 

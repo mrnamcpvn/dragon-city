@@ -6,16 +6,23 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
+from itsdangerous import BadSignature, URLSafeTimedSerializer
 
 from bot.config import settings
 from bot.db.schema import open_db
 from bot.engine.arena_rules import get_current_week_info
 from bot.engine.catalog import RARITY_META, calc_stats, load_catalog
-from bot.engine.dragon_engine import get_dragon_leaderboards
+from bot.engine.dragon_engine import get_dragon_leaderboards, list_player_dragons
+from bot.engine.economy import InsufficientFundsError
 from bot.engine.empower_engine import list_open_trades
+from bot.engine.quest_engine import get_quest_hub_state
 from bot.engine.race_engine import enroll_all_players_in_race, get_active_race, get_race_leaderboard
+from bot.engine.shop_engine import buy_gem_shop_item
+from bot.engine.team_engine import clear_team_slot, get_player_team, set_team_slot
+from bot.engine.vip_engine import get_player_vip_level, vip_badge
+from bot.engine.web_companion_engine import compute_smart_breeding_plan, consume_web_login_code
 from bot.engine.world_boss_engine import _vn_day_key
 from web.counter_guide import build_counter_guide_context
 from web.wiki_builder import build_wiki_context
@@ -23,6 +30,30 @@ from web.wiki_builder import build_wiki_context
 router = APIRouter()
 WEB_DIR = Path(__file__).resolve().parent.parent
 templates = Jinja2Templates(directory=str(WEB_DIR / "templates"))
+player_serializer = URLSafeTimedSerializer(settings.web_admin_secret, salt="dragon-realm-player")
+PLAYER_COOKIE = "dr_player_session"
+
+
+def _get_player_user_id(request: Request) -> int | None:
+    token = request.cookies.get(PLAYER_COOKIE)
+    if not token:
+        return None
+    try:
+        data = player_serializer.loads(token, max_age=86400 * 7)
+        uid = data.get("uid")
+        return int(uid) if uid is not None else None
+    except (BadSignature, ValueError, TypeError):
+        return None
+
+
+def _set_player_cookie(resp: JSONResponse | RedirectResponse, user_id: int) -> None:
+    resp.set_cookie(
+        PLAYER_COOKIE,
+        player_serializer.dumps({"uid": int(user_id), "ts": int(time.time())}),
+        httponly=True,
+        samesite="lax",
+        max_age=86400 * 7,
+    )
 
 
 def _db_path(request: Request) -> Path:
@@ -233,3 +264,176 @@ async def api_demo_gacha() -> dict[str, Any]:
         "passive_name": catalog.passives[d.passive_id].name_vi if d.passive_id else "",
         "passive_desc": catalog.passives[d.passive_id].description_vi if d.passive_id else "",
     }
+
+
+@router.get("/portal/auth")
+async def portal_magic_auth(request: Request, code: str = ""):
+    db = await open_db(_db_path(request))
+    try:
+        uid = await consume_web_login_code(db, code)
+    finally:
+        await db.close()
+    if uid is None:
+        return RedirectResponse(url="/portal?auth_err=expired", status_code=303)
+    resp = RedirectResponse(url="/portal?tab=my", status_code=303)
+    _set_player_cookie(resp, uid)
+    return resp
+
+
+@router.post("/api/portal/auth/otp")
+async def api_portal_otp_login(request: Request) -> JSONResponse:
+    body = await request.json()
+    code = str(body.get("code", "")).strip()
+    db = await open_db(_db_path(request))
+    try:
+        uid = await consume_web_login_code(db, code)
+    finally:
+        await db.close()
+    if uid is None:
+        return JSONResponse({"ok": False, "error": "Mã đăng nhập không hợp lệ hoặc đã hết hạn (hãy gõ /web trong Discord để lấy mã mới)!"}, status_code=401)
+    resp = JSONResponse({"ok": True, "user_id": uid})
+    _set_player_cookie(resp, uid)
+    return resp
+
+
+@router.post("/api/portal/auth/logout")
+async def api_portal_logout() -> JSONResponse:
+    resp = JSONResponse({"ok": True})
+    resp.delete_cookie(PLAYER_COOKIE)
+    return resp
+
+
+@router.get("/api/portal/me")
+async def api_portal_me(request: Request) -> dict[str, Any]:
+    uid = _get_player_user_id(request)
+    if uid is None:
+        return {"logged_in": False}
+    catalog = load_catalog(settings.data_dir, active_phase=4)
+    db = await open_db(_db_path(request))
+    try:
+        pcur = await db.execute("SELECT * FROM players WHERE user_id = ?", (uid,))
+        prow = await pcur.fetchone()
+        if prow is None:
+            return {"logged_in": False}
+        p = dict(prow)
+        dragons = await list_player_dragons(db, catalog, uid)
+        dragons_out = []
+        for d in dragons:
+            sp = catalog.dragons[str(d["species_id"])]
+            rmeta = RARITY_META[sp.rarity]
+            dragons_out.append(
+                {
+                    "dragon_uid": d["dragon_uid"],
+                    "species_id": sp.id,
+                    "name_vi": d["nickname"] or sp.name_vi,
+                    "rarity": sp.rarity,
+                    "rarity_color": rmeta["color"],
+                    "level": int(d["level"]),
+                    "stars": int(d["stars"]),
+                    "is_shiny": bool(d["is_shiny"]),
+                    "sprite": f"/assets/dragons/{sp.id}_{sp.slug}/lord.webp",
+                    "on_island": d["habitat_id"] is not None,
+                }
+            )
+        team_info = await get_player_team(db, catalog, uid)
+        team_slots = {
+            str(idx): (team_info["slots"][idx]["dragon_uid"] if team_info["slots"].get(idx) else "")
+            for idx in (1, 2, 3)
+        }
+        plan = await compute_smart_breeding_plan(db, catalog, uid, limit=24)
+        qst = await get_quest_hub_state(db, uid)
+        vip_lv = await get_player_vip_level(db, uid)
+    finally:
+        await db.close()
+
+    return {
+        "logged_in": True,
+        "player": {
+            "user_id": int(p["user_id"]),
+            "username": str(p["username"] or f"Player {uid}"),
+            "gold": int(p["gold"]),
+            "food": int(p["food"]),
+            "gems": int(p["gems"]),
+            "arena_elo": int(p["arena_elo"]),
+            "pity_breed": int(p["pity_breed"]),
+            "pity_gacha": int(p["pity_gacha"]),
+            "vip_level": vip_lv,
+            "vip_badge": vip_badge(vip_lv) if vip_lv > 0 else "",
+        },
+        "owned_species_ids": sorted({d["species_id"] for d in dragons_out}),
+        "dragons": dragons_out,
+        "team_slots": team_slots,
+        "breeding_plan": plan,
+        "quest_summary": {
+            "checked_in_today": qst["checked_in_today"],
+            "current_streak": qst["current_streak"],
+            "pass_points": qst["pass_points"],
+            "pass_max_points": qst["pass_max_points"],
+            "total_claimable": qst["total_claimable"],
+        },
+    }
+
+
+@router.post("/api/portal/me/team")
+async def api_portal_save_team(request: Request) -> JSONResponse:
+    uid = _get_player_user_id(request)
+    if uid is None:
+        return JSONResponse({"ok": False, "error": "Bạn chưa đăng nhập bằng mã /web!"}, status_code=401)
+    body = await request.json()
+    catalog = load_catalog(settings.data_dir, active_phase=4)
+    db = await open_db(_db_path(request))
+    try:
+        for idx in (1, 2, 3):
+            duid = str(body.get(f"slot_{idx}", "")).strip()
+            if duid:
+                await set_team_slot(db, catalog, uid, idx, duid)
+            else:
+                await clear_team_slot(db, catalog, uid, idx)
+        team_info = await get_player_team(db, catalog, uid)
+    except ValueError as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+    finally:
+        await db.close()
+    return JSONResponse(
+        {
+            "ok": True,
+            "team_slots": {
+                str(idx): (team_info["slots"][idx]["dragon_uid"] if team_info["slots"].get(idx) else "")
+                for idx in (1, 2, 3)
+            },
+        }
+    )
+
+
+@router.post("/api/portal/me/real_gacha")
+async def api_portal_real_gacha(request: Request) -> JSONResponse:
+    uid = _get_player_user_id(request)
+    if uid is None:
+        return JSONResponse({"ok": False, "error": "Hãy đăng nhập bằng mã `/web` để mở Rương Thật!"}, status_code=401)
+    catalog = load_catalog(settings.data_dir, active_phase=settings.active_phase)
+    db = await open_db(_db_path(request))
+    try:
+        res = await buy_gem_shop_item(db, catalog, uid, "mythic_chest")
+        sp = catalog.dragons[str(res["species_id"])]
+        rmeta = RARITY_META[sp.rarity]
+    except (ValueError, InsufficientFundsError) as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+    finally:
+        await db.close()
+
+    return JSONResponse(
+        {
+            "ok": True,
+            "tier": res.get("gacha_tier", "MYTHIC_ORBS"),
+            "id": sp.id,
+            "name_vi": sp.name_vi,
+            "name_en": sp.name_en,
+            "rarity": sp.rarity,
+            "rarity_name": rmeta["name_vi"],
+            "rarity_color": rmeta["color"],
+            "sprite": f"/assets/dragons/{sp.id}_{sp.slug}/lord.webp",
+            "summary": res["summary"],
+            "gems_after": int(res["new_gems_balance"]),
+            "pity_after": int(res.get("pity_after", 0)),
+        }
+    )

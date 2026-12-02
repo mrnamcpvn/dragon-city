@@ -8,6 +8,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from bot.engine.auction_engine import create_server_auction, get_active_auctions
 from bot.engine.catalog import RARITY_META
 from bot.engine.dragon_engine import get_dragon_leaderboards, list_player_dragons, resolve_player_dragon
 from bot.engine.economy import InsufficientFundsError, ensure_player
@@ -41,6 +42,7 @@ from bot.engine.race_engine import (
 from bot.engine.raid_engine import attempt_farm_raid, get_raid_hub_state
 from bot.engine.shop_engine import SHOP_ITEMS, buy_gem_shop_item
 from bot.engine.vip_engine import VIP_TIERS, get_player_vip_info
+from bot.views.auction_views import AuctionHouseView, build_auction_embed
 from bot.views.market_views import MarketHubView, build_market_embed
 from bot.views.raid_views import RaidHubView, build_raid_hub_embed, build_raid_outcome_embed
 
@@ -118,7 +120,7 @@ class HeroicRaceView(discord.ui.View):
                 f"{prefix}🏆 **Heroic Race Mùa #{race['season_no']} ({MAX_RACE_LAP} Vòng — Mốc thưởng Vòng {QUALIFY_LAP})**\n"
                 f"🥇 Top 1: **Rồng Thần (H)** • 🥈 Top 2: **1 Rồng L ngẫu nhiên** • 🥉 Top 3: **1 Rồng E ngẫu nhiên**{my_task}"
             ),
-            attachments=[discord.File(io.BytesIO(png), filename="heroic_race.png")],
+            attachments=[self.bot.renderer.discord_file(png, "heroic_race")],
             view=self,
         )
 
@@ -319,7 +321,7 @@ class SocialEventsCog(commands.Cog):
             )
             await interaction.followup.send(
                 content=f"⭐ **{interaction.user.display_name}** vừa nâng sao **`#{d['species_id']}` {res['name_vi']}** lên **{res['new_stars']}★** (-{res['orbs_spent']} mảnh{jk_note})!",
-                file=discord.File(io.BytesIO(png), filename="empowered.png"),
+                file=self.bot.renderer.discord_file(png, "empowered"),
             )
         except ValueError as exc:
             await interaction.followup.send(f"⚠️ {exc}", ephemeral=True)
@@ -520,7 +522,7 @@ class SocialEventsCog(commands.Cog):
                 f"{note}🏆 **Heroic Race Mùa #{race['season_no']} ({MAX_RACE_LAP} Vòng — Mốc thưởng Vòng {QUALIFY_LAP})**\n"
                 f"🥇 Top 1: **Rồng Thần (H)** • 🥈 Top 2: **1 Rồng L ngẫu nhiên** • 🥉 Top 3: **1 Rồng E ngẫu nhiên**{my_task}"
             ),
-            file=discord.File(io.BytesIO(png), filename="heroic_race.png"),
+            file=self.bot.renderer.discord_file(png, "heroic_race"),
             view=view,
         )
 
@@ -667,6 +669,78 @@ class SocialEventsCog(commands.Cog):
         emb.add_field(name="📋 Bảng 6 Cấp VIP Tích Lũy", value="\n".join(tier_lines), inline=False)
         emb.set_footer(text="VIP tự động tăng khi Admin duyệt nạp Gems • Không cộng chỉ số HP/ATK trong PvP để giữ công bằng!")
         await interaction.followup.send(embed=emb)
+
+    @app_commands.command(
+        name="daugia",
+        description="Sàn Đấu Giá Server Trực Tiếp (trả giá Vàng, tự hoàn tiền khi bị vượt, chống cướp +30s)!",
+    )
+    @app_commands.describe(
+        tao_phien="[Admin] Bật True để mở phiên đấu giá mới trên server",
+        loai_qua="[Admin] Loại vật phẩm đấu giá",
+        ma_qua="[Admin] Mã rồng (vd 056), bậc Vạn Năng (L/M/H), hoặc loại Ngọc (phoenix/damage/health/breeding)",
+        so_luong="[Admin] Số lượng vật phẩm (mặc định 1)",
+        gia_khoi_diem="[Admin] Giá khởi điểm bằng Vàng (mặc định 5,000 🪙)",
+        buoc_gia="[Admin] Bước giá tối thiểu (mặc định 1,000 🪙)",
+        thoi_luong_phut="[Admin] Thời lượng phiên tính bằng phút (mặc định 30 phút)",
+    )
+    @app_commands.choices(
+        loai_qua=[
+            app_commands.Choice(name="🐉 Rồng Thường", value="dragon"),
+            app_commands.Choice(name="✨ Rồng SHINY Độc Bản", value="dragon_shiny"),
+            app_commands.Choice(name="🃏 Gói Mảnh Vạn Năng", value="joker"),
+            app_commands.Choice(name="🔥 Ngọc Rồng (Perk)", value="perk"),
+            app_commands.Choice(name="🕸️ Lưới Hoàng Kim", value="golden_net"),
+            app_commands.Choice(name="🪨 Đá Bảo Toàn Lai", value="breed_stone"),
+        ]
+    )
+    async def cmd_auction(
+        self,
+        interaction: discord.Interaction,
+        tao_phien: bool = False,
+        loai_qua: str | None = None,
+        ma_qua: str = "",
+        so_luong: int = 1,
+        gia_khoi_diem: int = 5_000,
+        buoc_gia: int = 1_000,
+        thoi_luong_phut: int = 30,
+    ) -> None:
+        await interaction.response.defer()
+        await ensure_player(self.bot.db, interaction.user.id, interaction.user.display_name)
+        header_note = None
+        selected_id = None
+        if tao_phien:
+            perms = getattr(interaction.user, "guild_permissions", None)
+            if not interaction.guild or not perms or not perms.administrator:
+                await interaction.followup.send("🚫 Chỉ **Admin** mới có quyền mở phiên Đấu Giá Server!", ephemeral=True)
+                return
+            if not loai_qua:
+                await interaction.followup.send("⚠️ Hãy chọn `loai_qua` khi mở phiên đấu giá!", ephemeral=True)
+                return
+            try:
+                created = await create_server_auction(
+                    self.bot.db,
+                    self.bot.catalog,
+                    created_by=interaction.user.id,
+                    reward_type=loai_qua,
+                    reward_code=ma_qua,
+                    reward_amount=so_luong,
+                    start_price=gia_khoi_diem,
+                    min_increment=buoc_gia,
+                    duration_sec=max(60, int(thoi_luong_phut) * 60),
+                )
+                selected_id = int(created["auction_id"])
+                header_note = f"📣🔥 **SÀN ĐẤU GIÁ SERVER VỪA MỞ PHIÊN #{selected_id}: {created['title_vi']}!** Cả server vào tranh giá ngay!"
+            except ValueError as exc:
+                await interaction.followup.send(f"⚠️ {exc}", ephemeral=True)
+                return
+
+        auctions = await get_active_auctions(self.bot.db)
+        view = AuctionHouseView(self.bot, auctions, selected_id=selected_id)
+        await interaction.followup.send(
+            content=header_note,
+            embed=build_auction_embed(auctions, selected_id=selected_id),
+            view=view,
+        )
 
 
 async def setup(bot: "DragonRealmBot") -> None:

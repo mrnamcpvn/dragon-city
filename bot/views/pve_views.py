@@ -20,6 +20,7 @@ from bot.engine.dungeon_engine import (
 )
 from bot.engine.economy import ensure_player
 from bot.engine.perk_rank_engine import record_dragon_kills
+from bot.engine.quest_engine import format_quest_credit_note, record_quest_action
 from bot.engine.team_engine import get_player_team, resolve_battle_team
 from bot.engine.world_boss_engine import (
     CLEAR_REWARD_FOOD,
@@ -272,7 +273,7 @@ class DungeonHubView(discord.ui.View):
         )
         await interaction.followup.send(
             content=f"🏰 **Phó Bản {wing_info['name_vi']} — {stage.title_vi}** • Chọn chiêu thức hoặc bấm **⚡ Tự Đánh Nốt**!",
-            file=_png(png, "battle.png"),
+            file=self.bot.renderer.discord_file(png, "battle"),
             view=battle_view,
         )
 
@@ -311,7 +312,7 @@ class DungeonHubView(discord.ui.View):
         await self.refresh_message(interaction)
         await interaction.followup.send(
             content=f"{state.logs[-1]}\n{outcome}",
-            file=_png(png, "battle.png"),
+            file=self.bot.renderer.discord_file(png, "battle"),
         )
 
     async def _on_team(self, interaction: discord.Interaction) -> None:
@@ -457,6 +458,8 @@ class WorldBossView(discord.ui.View):
         try:
             res = await attack_world_boss(self.bot.db, self.bot.catalog, uid, uname, team_res["team"])
             await record_dragon_kills(self.bot.db, [u.uid for u in res["battle_state"].p1_team], kills_delta=1)
+            q_res = await record_quest_action(self.bot.db, uid, "attack_boss", amount=1)
+            q_note = format_quest_credit_note(q_res)
         except ValueError as exc:
             await self._refresh_board(interaction, uid, uname)
             await interaction.followup.send(f"{exc}", ephemeral=True)
@@ -470,7 +473,7 @@ class WorldBossView(discord.ui.View):
             msg = (
                 f"🏆🔥 **CHIẾN THẮNG TOÀN SERVER!** **{uname}** vừa tung đòn quyết định gây **{res['damage_dealt']:,} sát thương**, "
                 f"chính thức hạ gục **{res['boss_name']}**!\n"
-                f"🎁 Thưởng lượt đánh: **+{res['hit_gold']:,} 🪙**, **+{res['hit_food']:,} 🍖**\n"
+                f"🎁 Thưởng lượt đánh: **+{res['hit_gold']:,} 🪙**, **+{res['hit_food']:,} 🍖**{q_note}\n"
                 f"📣 *Tất cả đồng đội đã tham gia đánh Boss hôm nay hãy bấm nút **🎁 Nhận Quà Hạ Boss** trên bảng Boss để nhận thưởng + thưởng Top 1–3 Sát Thương!*"
             )
         else:
@@ -478,9 +481,9 @@ class WorldBossView(discord.ui.View):
                 f"⚔️ **{uname}** xuất kích gây **{res['damage_dealt']:,} sát thương** lên **{res['boss_name']}**!\n"
                 f"❤️ HP Boss còn lại: **{res['hp_after']:,}/{res['max_hp']:,}** (`{hp_pct}%`) • "
                 f"Lượt còn lại của bạn: **{res['attacks_left']}/{res.get('attacks_max', 3)}**\n"
-                f"🎁 Thưởng lượt đánh: **+{res['hit_gold']:,} 🪙**, **+{res['hit_food']:,} 🍖**"
+                f"🎁 Thưởng lượt đánh: **+{res['hit_gold']:,} 🪙**, **+{res['hit_food']:,} 🍖**{q_note}"
             )
-        await interaction.followup.send(content=msg, file=_png(png, "boss_battle.png"))
+        await interaction.followup.send(content=msg, file=self.bot.renderer.discord_file(png, "boss_battle"))
 
     @discord.ui.button(label="Nhận Quà Hạ Boss", emoji="🎁", style=discord.ButtonStyle.success, row=0)
     async def btn_claim(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:

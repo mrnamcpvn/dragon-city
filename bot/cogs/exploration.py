@@ -70,10 +70,11 @@ class ExplorationCog(commands.Cog):
             return
         png = await self.bot.renderer.render_dragon_card(sp.id, level=40, stars=0, is_shiny=False)
         emb = build_lookup_embed(self.bot.catalog, sp.id, preview_level=40, preview_shiny=False)
+        emb.set_image(url=self.bot.renderer.attachment_url("lookup_card"))
         view = DragonLookupView(self.bot, sp.id)
         await interaction.followup.send(
             embed=emb,
-            file=discord.File(io.BytesIO(png), filename="lookup_card.png"),
+            file=self.bot.renderer.discord_file(png, "lookup_card"),
             view=view,
         )
 

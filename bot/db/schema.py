@@ -420,6 +420,108 @@ CREATE TABLE IF NOT EXISTS alliance_meta (
     updated_by  INTEGER,
     updated_at  INTEGER NOT NULL DEFAULT 0
 );
+
+CREATE TABLE IF NOT EXISTS player_daily_streaks (
+    user_id          INTEGER PRIMARY KEY REFERENCES players(user_id) ON DELETE CASCADE,
+    streak_day       INTEGER NOT NULL DEFAULT 0 CHECK (streak_day BETWEEN 0 AND 7),
+    total_checkins   INTEGER NOT NULL DEFAULT 0 CHECK (total_checkins >= 0),
+    last_checkin_day TEXT,
+    updated_at       INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS player_quest_progress (
+    user_id     INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
+    period_key  TEXT    NOT NULL,
+    quest_id    TEXT    NOT NULL,
+    progress    INTEGER NOT NULL DEFAULT 0 CHECK (progress >= 0),
+    claimed     INTEGER NOT NULL DEFAULT 0,
+    updated_at  INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (user_id, period_key, quest_id)
+);
+
+CREATE TABLE IF NOT EXISTS player_dragon_pass (
+    user_id            INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
+    season_key         TEXT    NOT NULL,
+    points             INTEGER NOT NULL DEFAULT 0 CHECK (points >= 0),
+    claimed_tiers_json TEXT    NOT NULL DEFAULT '[]',
+    updated_at         INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (user_id, season_key)
+);
+
+CREATE TABLE IF NOT EXISTS live_duels (
+    duel_id        TEXT    PRIMARY KEY,
+    p1_id          INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
+    p1_name        TEXT    NOT NULL DEFAULT '',
+    p2_id          INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
+    p2_name        TEXT    NOT NULL DEFAULT '',
+    wager_gold     INTEGER NOT NULL DEFAULT 0 CHECK (wager_gold >= 0),
+    status         TEXT    NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN', 'ACTIVE', 'SETTLED', 'CANCELLED')),
+    winner_side    INTEGER,
+    created_at     INTEGER NOT NULL,
+    settled_at     INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS live_duel_bets (
+    duel_id        TEXT    NOT NULL REFERENCES live_duels(duel_id) ON DELETE CASCADE,
+    user_id        INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
+    username       TEXT    NOT NULL DEFAULT '',
+    side           INTEGER NOT NULL CHECK (side IN (1, 2)),
+    amount_gold    INTEGER NOT NULL CHECK (amount_gold > 0),
+    created_at     INTEGER NOT NULL,
+    PRIMARY KEY (duel_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS server_auctions (
+    auction_id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_by         INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
+    reward_type        TEXT    NOT NULL CHECK (reward_type IN ('dragon', 'dragon_shiny', 'joker', 'perk', 'golden_net', 'breed_stone')),
+    reward_code        TEXT    NOT NULL DEFAULT '',
+    reward_amount      INTEGER NOT NULL DEFAULT 1 CHECK (reward_amount >= 1),
+    title_vi           TEXT    NOT NULL DEFAULT '',
+    start_price        INTEGER NOT NULL CHECK (start_price > 0),
+    min_increment      INTEGER NOT NULL DEFAULT 500 CHECK (min_increment > 0),
+    current_bid        INTEGER NOT NULL DEFAULT 0,
+    highest_bidder_id  INTEGER REFERENCES players(user_id) ON DELETE SET NULL,
+    highest_bidder_name TEXT   NOT NULL DEFAULT '',
+    bid_count          INTEGER NOT NULL DEFAULT 0,
+    status             TEXT    NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN', 'SETTLED', 'EXPIRED', 'CANCELLED')),
+    ends_at            INTEGER NOT NULL,
+    created_at         INTEGER NOT NULL,
+    settled_at         INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS roguelike_runs (
+    user_id            INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
+    week_id            TEXT    NOT NULL,
+    current_floor      INTEGER NOT NULL DEFAULT 1 CHECK (current_floor >= 1),
+    status             TEXT    NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'PICK_RELIC', 'DEFEATED')),
+    team_json          TEXT    NOT NULL DEFAULT '[]',
+    team_hp_json       TEXT    NOT NULL DEFAULT '[]',
+    relics_json        TEXT    NOT NULL DEFAULT '[]',
+    pending_relics_json TEXT   NOT NULL DEFAULT '[]',
+    total_gold_earned  INTEGER NOT NULL DEFAULT 0,
+    total_food_earned  INTEGER NOT NULL DEFAULT 0,
+    updated_at         INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (user_id, week_id)
+);
+
+CREATE TABLE IF NOT EXISTS roguelike_weekly_records (
+    week_id            TEXT    NOT NULL,
+    user_id            INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
+    username           TEXT    NOT NULL DEFAULT '',
+    best_floor         INTEGER NOT NULL DEFAULT 0,
+    best_floor_rewarded INTEGER NOT NULL DEFAULT 0,
+    updated_at         INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (week_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS web_login_codes (
+    code        TEXT    PRIMARY KEY,
+    user_id     INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
+    expires_at  INTEGER NOT NULL,
+    used        INTEGER NOT NULL DEFAULT 0,
+    created_at  INTEGER NOT NULL
+);
 """
 
 

@@ -1,13 +1,18 @@
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
+import io
 import json
+import time
 from collections import OrderedDict
 from pathlib import Path
 from typing import Any
 
+import discord
 from jinja2 import Environment, FileSystemLoader, select_autoescape
+from PIL import Image
 
 from bot.engine.catalog import (
     GameCatalog,
@@ -31,8 +36,25 @@ STAGE_LABEL_VI = {
 }
 
 
+def _write_bytes_safe(path: Path, data: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+
+
+def _read_or_make_thumb_webp(src: Path, thumb_path: Path, max_dim: int) -> bytes:
+    if thumb_path.exists() and thumb_path.stat().st_mtime >= src.stat().st_mtime:
+        return thumb_path.read_bytes()
+    with Image.open(src) as im:
+        im.thumbnail((max_dim, max_dim), Image.Resampling.BILINEAR)
+        buf = io.BytesIO()
+        im.save(buf, format="WEBP", quality=82, method=1)
+        out = buf.getvalue()
+    _write_bytes_safe(thumb_path, out)
+    return out
+
+
 class CardRenderer:
-    """High-craft HTML/CSS -> PNG renderer with Content-Hash Disk + LRU caching."""
+    """High-craft HTML/CSS -> WebP/JPEG/PNG renderer with Thumbnail + 7/7 Content-Hash Caching."""
 
     def __init__(
         self,
@@ -40,16 +62,19 @@ class CardRenderer:
         catalog: GameCatalog,
         assets_dir: Path,
         cache_dir: Path,
-        lru_size: int = 128,
+        lru_size: int = 256,
     ) -> None:
         self.pool = pool
         self.catalog = catalog
         self.assets_dir = Path(assets_dir)
         self.cache_dir = Path(cache_dir)
         self.cache_dir.mkdir(parents=True, exist_ok=True)
-        self._lru_size = lru_size
+        self._thumbs_dir = self.cache_dir / "thumbs"
+        self._thumbs_dir.mkdir(parents=True, exist_ok=True)
+        self._lru_size = max(32, int(lru_size))
         self._lru: OrderedDict[str, bytes] = OrderedDict()
-        self._asset_b64_cache: dict[str, str] = {}
+        self._race_ttl_cache: dict[str, tuple[float, int, bytes]] = {}
+        self._asset_b64_cache: dict[tuple[str, int | None], str] = {}
 
         tpl_dir = Path(__file__).resolve().parent / "templates"
         self.env = Environment(
@@ -57,23 +82,65 @@ class CardRenderer:
             autoescape=select_autoescape(["html"]),
         )
 
-    def _to_data_uri(self, path: Path) -> str:
-        key = str(path.resolve())
-        if key in self._asset_b64_cache:
-            return self._asset_b64_cache[key]
+    @property
+    def image_ext(self) -> str:
+        fmt = getattr(self.pool, "default_format", "png")
+        if fmt == "jpeg":
+            return "jpg"
+        return str(fmt)
+
+    def filename(self, stem: str) -> str:
+        clean = stem.rsplit(".", 1)[0] if "." in stem else stem
+        return f"{clean}.{self.image_ext}"
+
+    def attachment_url(self, stem: str) -> str:
+        return f"attachment://{self.filename(stem)}"
+
+    def discord_file(self, data: bytes, stem: str) -> discord.File:
+        return discord.File(io.BytesIO(data), filename=self.filename(stem))
+
+    def _to_data_uri(self, path: Path, max_dim: int | None = None) -> str:
         if not path.exists():
             return ""
-        mime = "image/webp" if path.suffix.lower() == ".webp" else "image/png"
-        b64 = base64.b64encode(path.read_bytes()).decode("ascii")
-        uri = f"data:{mime};base64,{b64}"
-        self._asset_b64_cache[key] = uri
+        resolved = str(path.resolve())
+        cache_key = (resolved, max_dim)
+        cached = self._asset_b64_cache.get(cache_key)
+        if cached is not None:
+            return cached
+
+        if max_dim is not None:
+            h = hashlib.md5(resolved.encode("utf-8")).hexdigest()[:12]
+            thumb_path = self._thumbs_dir / f"{path.stem}_{h}_{max_dim}.webp"
+            raw = _read_or_make_thumb_webp(path, thumb_path, max_dim)
+            mime = "image/webp"
+        else:
+            raw = path.read_bytes()
+            mime = "image/webp" if path.suffix.lower() == ".webp" else "image/png"
+
+        uri = f"data:{mime};base64,{base64.b64encode(raw).decode('ascii')}"
+        self._asset_b64_cache[cache_key] = uri
         return uri
 
-    def _cache_get(self, key: str) -> bytes | None:
-        if key in self._lru:
+    def _cache_key(self, payload: dict[str, Any]) -> str:
+        tagged = {
+            "_fmt": getattr(self.pool, "default_format", "png"),
+            "_q": getattr(self.pool, "quality", 86),
+            "_dsf": getattr(self.pool, "device_scale_factor", 1.0),
+            **payload,
+        }
+        return hashlib.md5(json.dumps(tagged, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+
+    def _cache_get_mem(self, key: str) -> bytes | None:
+        data = self._lru.get(key)
+        if data is not None:
             self._lru.move_to_end(key)
-            return self._lru[key]
-        disk_path = self.cache_dir / f"{key}.png"
+        return data
+
+    def _cache_get(self, key: str) -> bytes | None:
+        mem = self._cache_get_mem(key)
+        if mem is not None:
+            return mem
+        disk_path = self.cache_dir / f"{key}.{self.image_ext}"
         if disk_path.exists():
             data = disk_path.read_bytes()
             self._cache_put_mem(key, data)
@@ -86,9 +153,11 @@ class CardRenderer:
         while len(self._lru) > self._lru_size:
             self._lru.popitem(last=False)
 
-    def _cache_set(self, key: str, data: bytes) -> None:
+    async def _cache_set(self, key: str, data: bytes, *, persist_disk: bool = True) -> None:
         self._cache_put_mem(key, data)
-        (self.cache_dir / f"{key}.png").write_bytes(data)
+        if persist_disk:
+            disk_path = self.cache_dir / f"{key}.{self.image_ext}"
+            await asyncio.to_thread(_write_bytes_safe, disk_path, data)
 
     async def render_dragon_card(
         self,
@@ -120,21 +189,22 @@ class CardRenderer:
         sprite_path = self.assets_dir / "dragons" / f"{species.id}_{species.slug}" / f"{stage}.webp"
         sprite_mtime = int(sprite_path.stat().st_mtime) if sprite_path.exists() else 0
 
-        cache_payload = {
-            "v": 3,
-            "kind": "dragon_card",
-            "species_id": species_id,
-            "level": level,
-            "stars": stars,
-            "is_shiny": bool(is_shiny),
-            "nickname": nickname or "",
-            "skills": eff_skills,
-            "skill_levels": eff_levels,
-            "kills": eff_kills,
-            "perks": eff_perks,
-            "sprite_mtime": sprite_mtime,
-        }
-        cache_key = hashlib.md5(json.dumps(cache_payload, sort_keys=True).encode()).hexdigest()
+        cache_key = self._cache_key(
+            {
+                "v": 4,
+                "kind": "dragon_card",
+                "species_id": species_id,
+                "level": level,
+                "stars": stars,
+                "is_shiny": bool(is_shiny),
+                "nickname": nickname or "",
+                "skills": eff_skills,
+                "skill_levels": eff_levels,
+                "kills": eff_kills,
+                "perks": eff_perks,
+                "sprite_mtime": sprite_mtime,
+            }
+        )
         if use_cache:
             cached = self._cache_get(cache_key)
             if cached is not None:
@@ -228,10 +298,10 @@ class CardRenderer:
             combat_rank=rank_ctx,
             perks=perks_ctx,
         )
-        png_bytes = await self.pool.render_html_to_png(html_str, width=960, height=560, selector="#canvas")
+        img_bytes = await self.pool.render_html(html_str, width=960, height=560, selector="#canvas")
         if use_cache:
-            self._cache_set(cache_key, png_bytes)
-        return png_bytes
+            await self._cache_set(cache_key, img_bytes, persist_disk=True)
+        return img_bytes
 
     async def render_island_view(
         self,
@@ -243,9 +313,64 @@ class CardRenderer:
         gems: int,
         arena_elo: int,
         habitats: list[dict[str, Any]],
+        use_cache: bool = True,
     ) -> bytes:
         """Render 1200x720 2.5D Floating Island screen showing up to 6 habitat plots and perched dragons."""
         slots_by_idx = {h["grid_slot"]: h for h in habitats}
+        cache_plots: list[dict[str, Any]] = []
+        for idx in range(1, 7):
+            h = slots_by_idx.get(idx)
+            if h is None:
+                cache_plots.append({"slot": idx, "occ": False})
+                continue
+            el = self.catalog.elements[h["element"]]
+            all_hab_dragons = h.get("dragons", [])
+            hab_lv = int(h.get("level", 1))
+            max_d = int(
+                h.get(
+                    "max_dragons",
+                    el.habitat.max_dragons_lv3
+                    if hab_lv >= 3
+                    else (el.habitat.max_dragons_lv2 if hab_lv == 2 else el.habitat.max_dragons_lv1),
+                )
+            )
+            cap = max(1, int(h.get("capacity_gold", el.habitat.base_capacity_gold)))
+            stored = min(cap, int(h.get("stored_gold", 0)))
+            cache_plots.append(
+                {
+                    "slot": idx,
+                    "el": el.code,
+                    "lv": hab_lv,
+                    "cnt": len(all_hab_dragons),
+                    "max_d": max_d,
+                    "stored": stored,
+                    "cap": cap,
+                    "dragons": [
+                        [str(d["species_id"]), int(d["level"]), int(d.get("stars", 0)), bool(d.get("is_shiny", False))]
+                        for d in all_hab_dragons[:4]
+                    ],
+                }
+            )
+
+        cache_key = self._cache_key(
+            {
+                "v": 2,
+                "kind": "island_view",
+                "username": username,
+                "island_slot": int(island_slot),
+                "max_islands": int(max_islands),
+                "gold": int(gold),
+                "food": int(food),
+                "gems": int(gems),
+                "arena_elo": int(arena_elo),
+                "plots": cache_plots,
+            }
+        )
+        if use_cache:
+            cached = self._cache_get_mem(cache_key)
+            if cached is not None:
+                return cached
+
         plots: list[dict[str, Any]] = []
         for idx in range(1, 7):
             h = slots_by_idx.get(idx)
@@ -266,7 +391,7 @@ class CardRenderer:
                         "level": d["level"],
                         "stars": d.get("stars", 0),
                         "is_shiny": d.get("is_shiny", False),
-                        "sprite_uri": self._to_data_uri(sp_path),
+                        "sprite_uri": self._to_data_uri(sp_path, max_dim=144),
                     }
                 )
             hab_lv = int(h.get("level", 1))
@@ -309,7 +434,10 @@ class CardRenderer:
             arena_elo=arena_elo,
             plots=plots,
         )
-        return await self.pool.render_html_to_png(html_str, width=1200, height=720, selector="#canvas")
+        img_bytes = await self.pool.render_html(html_str, width=1200, height=720, selector="#canvas")
+        if use_cache:
+            self._cache_put_mem(cache_key, img_bytes)
+        return img_bytes
 
     @staticmethod
     def _fmt_duration(seconds: int) -> str:
@@ -324,9 +452,11 @@ class CardRenderer:
         self,
         username: str,
         state: dict[str, Any],
+        use_cache: bool = True,
     ) -> bytes:
         """Render 1000x560 Breeding Chamber & Hatchery visual status (species stays hidden!)."""
         primary_breed = None
+        cache_breed = None
         if state["breeding_slots"]:
             b = state["breeding_slots"][0]
             sp1 = self.catalog.dragons[b["parent1_species_id"]]
@@ -334,44 +464,79 @@ class CardRenderer:
             el = self.catalog.elements[b["egg_element"]]
             p1_stage = get_evolution_stage(b["parent1_level"])
             p2_stage = get_evolution_stage(b["parent2_level"])
+            rem_str = self._fmt_duration(b["remaining_sec"])
             primary_breed = {
                 "p1_name": sp1.name_vi,
                 "p1_level": b["parent1_level"],
-                "p1_uri": self._to_data_uri(self.assets_dir / "dragons" / f"{sp1.id}_{sp1.slug}" / f"{p1_stage}.webp"),
+                "p1_uri": self._to_data_uri(
+                    self.assets_dir / "dragons" / f"{sp1.id}_{sp1.slug}" / f"{p1_stage}.webp", max_dim=256
+                ),
                 "p2_name": sp2.name_vi,
                 "p2_level": b["parent2_level"],
-                "p2_uri": self._to_data_uri(self.assets_dir / "dragons" / f"{sp2.id}_{sp2.slug}" / f"{p2_stage}.webp"),
+                "p2_uri": self._to_data_uri(
+                    self.assets_dir / "dragons" / f"{sp2.id}_{sp2.slug}" / f"{p2_stage}.webp", max_dim=256
+                ),
                 "egg_el_emoji": el.emoji,
-                "egg_uri": self._to_data_uri(self.assets_dir / "eggs" / f"{el.code.lower()}.webp"),
-                "remaining_str": self._fmt_duration(b["remaining_sec"]),
+                "egg_uri": self._to_data_uri(self.assets_dir / "eggs" / f"{el.code.lower()}.webp", max_dim=160),
+                "remaining_str": rem_str,
                 "ready": b["ready"],
                 "speedup_gems": b["speedup_gems"],
             }
+            cache_breed = [
+                sp1.id, int(b["parent1_level"]), sp2.id, int(b["parent2_level"]),
+                el.code, rem_str, bool(b["ready"]), int(b["speedup_gems"]),
+            ]
 
         hatch_by_idx = {h["slot_index"]: h for h in state["hatchery_slots"]}
         max_hatch = int(state["max_hatch_slots"])
         hatch_cards = []
+        cache_hatch = []
         for idx in range(1, 5):
             if idx > max_hatch:
                 hatch_cards.append({"slot_index": idx, "state": "LOCKED"})
+                cache_hatch.append([idx, "LOCKED"])
             elif idx not in hatch_by_idx:
                 hatch_cards.append({"slot_index": idx, "state": "EMPTY"})
+                cache_hatch.append([idx, "EMPTY"])
             else:
                 h = hatch_by_idx[idx]
                 el = self.catalog.elements[h["egg_element"]]
+                rem_str = self._fmt_duration(h["remaining_sec"])
                 hatch_cards.append(
                     {
                         "slot_index": idx,
                         "state": "ACTIVE",
                         "egg_el_emoji": el.emoji,
-                        "egg_uri": self._to_data_uri(self.assets_dir / "eggs" / f"{el.code.lower()}.webp"),
+                        "egg_uri": self._to_data_uri(self.assets_dir / "eggs" / f"{el.code.lower()}.webp", max_dim=128),
                         "source": h["source"],
                         "progress_pct": h["progress_pct"],
                         "ready": h["ready"],
-                        "remaining_str": self._fmt_duration(h["remaining_sec"]),
+                        "remaining_str": rem_str,
                         "speedup_gems": h["speedup_gems"],
                     }
                 )
+                cache_hatch.append(
+                    [idx, "ACTIVE", el.code, str(h["source"]), int(h["progress_pct"]), bool(h["ready"]), rem_str, int(h["speedup_gems"])]
+                )
+
+        cache_key = self._cache_key(
+            {
+                "v": 2,
+                "kind": "breeding_hatchery",
+                "username": username,
+                "max_breed": int(state["max_breed_slots"]),
+                "max_hatch": max_hatch,
+                "active_breed": len(state["breeding_slots"]),
+                "active_hatch": len(state["hatchery_slots"]),
+                "pity": int(state["pity_breed"]),
+                "breed": cache_breed,
+                "hatch": cache_hatch,
+            }
+        )
+        if use_cache:
+            cached = self._cache_get_mem(cache_key)
+            if cached is not None:
+                return cached
 
         tpl = self.env.get_template("breeding_hatchery.html")
         html_str = tpl.render(
@@ -384,7 +549,10 @@ class CardRenderer:
             primary_breed=primary_breed,
             hatch_cards=hatch_cards,
         )
-        return await self.pool.render_html_to_png(html_str, width=1000, height=560, selector="#canvas")
+        img_bytes = await self.pool.render_html(html_str, width=1000, height=560, selector="#canvas")
+        if use_cache:
+            self._cache_put_mem(cache_key, img_bytes)
+        return img_bytes
 
     async def render_evolution_splash(
         self,
@@ -395,11 +563,39 @@ class CardRenderer:
         stars: int = 0,
         is_shiny: bool = False,
         nickname: str | None = None,
+        use_cache: bool = True,
     ) -> bytes:
         """Render 960x520 Evolution Splash screen when crossing Lv10 (Warrior) or Lv25 (Lord)."""
         species = self.catalog.dragons[species_id]
         old_stage = get_evolution_stage(old_level)
         new_stage = get_evolution_stage(new_level)
+        ddir = self.assets_dir / "dragons" / f"{species.id}_{species.slug}"
+        old_path = ddir / f"{old_stage}.webp"
+        new_path = ddir / f"{new_stage}.webp"
+        mtime_pair = (
+            int(old_path.stat().st_mtime) if old_path.exists() else 0,
+            int(new_path.stat().st_mtime) if new_path.exists() else 0,
+        )
+
+        cache_key = self._cache_key(
+            {
+                "v": 2,
+                "kind": "evolution_splash",
+                "username": username,
+                "species_id": species_id,
+                "old_level": int(old_level),
+                "new_level": int(new_level),
+                "stars": int(stars),
+                "is_shiny": bool(is_shiny),
+                "nickname": nickname or "",
+                "mtimes": mtime_pair,
+            }
+        )
+        if use_cache:
+            cached = self._cache_get(cache_key)
+            if cached is not None:
+                return cached
+
         new_stats = calc_stats(species, new_level, stars)
         rarity = RARITY_META[species.rarity]
 
@@ -411,7 +607,6 @@ class CardRenderer:
             sk = self.catalog.skills[species.skills[3]]
             unlocked_skill = {"name_vi": sk.name_vi, "power": sk.power, "emoji": self.catalog.elements[sk.element].emoji}
 
-        ddir = self.assets_dir / "dragons" / f"{species.id}_{species.slug}"
         tpl = self.env.get_template("evolution_splash.html")
         html_str = tpl.render(
             username=username,
@@ -423,24 +618,45 @@ class CardRenderer:
             new_level=new_level,
             old_stage_label=STAGE_LABEL_VI[old_stage],
             new_stage_label=STAGE_LABEL_VI[new_stage],
-            old_uri=self._to_data_uri(ddir / f"{old_stage}.webp"),
-            new_uri=self._to_data_uri(ddir / f"{new_stage}.webp"),
+            old_uri=self._to_data_uri(old_path),
+            new_uri=self._to_data_uri(new_path),
             new_stats=new_stats,
             unlocked_skill=unlocked_skill,
         )
-        return await self.pool.render_html_to_png(html_str, width=960, height=520, selector="#canvas")
+        img_bytes = await self.pool.render_html(html_str, width=960, height=520, selector="#canvas")
+        if use_cache:
+            await self._cache_set(cache_key, img_bytes, persist_disk=True)
+        return img_bytes
 
     async def render_wild_spawn(
         self,
         species_id: str,
         is_shiny: bool = False,
         party_buff_active: bool = False,
+        use_cache: bool = True,
     ) -> bytes:
         """Render 880x480 Wild Chat Spawn silhouette + elemental color clue."""
         species = self.catalog.dragons[species_id]
+        sil_path = self.assets_dir / "dragons" / f"{species.id}_{species.slug}" / "silhouette.webp"
+        sil_mtime = int(sil_path.stat().st_mtime) if sil_path.exists() else 0
+
+        cache_key = self._cache_key(
+            {
+                "v": 2,
+                "kind": "wild_spawn",
+                "species_id": species_id,
+                "is_shiny": bool(is_shiny),
+                "party_buff_active": bool(party_buff_active),
+                "sil_mtime": sil_mtime,
+            }
+        )
+        if use_cache:
+            cached = self._cache_get(cache_key)
+            if cached is not None:
+                return cached
+
         hint_el = self.catalog.elements[species.primary_element]
         rarity = RARITY_META[species.rarity]
-        sil_path = self.assets_dir / "dragons" / f"{species.id}_{species.slug}" / "silhouette.webp"
 
         tpl = self.env.get_template("wild_spawn.html")
         html_str = tpl.render(
@@ -451,33 +667,38 @@ class CardRenderer:
             party_buff_active=party_buff_active,
             silhouette_uri=self._to_data_uri(sil_path),
         )
-        return await self.pool.render_html_to_png(html_str, width=880, height=480, selector="#canvas")
+        img_bytes = await self.pool.render_html(html_str, width=880, height=480, selector="#canvas")
+        if use_cache:
+            await self._cache_set(cache_key, img_bytes, persist_disk=True)
+        return img_bytes
 
-    async def render_battle_3v3(self, state: Any, rule_name: str) -> bytes:
+    async def render_battle_3v3(self, state: Any, rule_name: str, use_cache: bool = True) -> bytes:
         """Render 1200x640 3v3 Colosseum screen from BattleState."""
-        def _serialize_unit(u: Any) -> dict[str, Any]:
+        st_labels = {
+            "burn": "🔥 Đốt",
+            "poison": "☠️ Độc",
+            "stun": "💫 Choáng",
+            "freeze": "❄️ Băng",
+            "stasis": "⏳ Đình Trệ",
+            "paralyze": "⚡ Tê Liệt",
+            "blind": "☀️ Chói",
+            "vulnerable": "💔 Dễ Tổn",
+            "buff_atk": "⚔️ +ATK",
+            "buff_spd": "💨 +SPD",
+            "buff_dr": "🛡️ +DEF",
+            "debuff_atk": "⬇️ -ATK",
+            "debuff_spd": "🐌 -SPD",
+            "anti_heal": "🚫 Hồi Máu",
+        }
+
+        def _serialize_unit(u: Any, is_active: bool) -> tuple[dict[str, Any], list[Any]]:
             sp = self.catalog.dragons[u.species_id]
             stage = get_evolution_stage(u.level)
             sp_path = self.assets_dir / "dragons" / f"{sp.id}_{sp.slug}" / f"{stage}.webp"
             hp_pct = max(0, min(100, int(u.hp / max(1, u.max_hp) * 100)))
             hp_cls = "low" if hp_pct <= 25 else ("mid" if hp_pct <= 55 else "")
-            st_labels = {
-                "burn": "🔥 Đốt",
-                "poison": "☠️ Độc",
-                "stun": "💫 Choáng",
-                "freeze": "❄️ Băng",
-                "stasis": "⏳ Đình Trệ",
-                "paralyze": "⚡ Tê Liệt",
-                "blind": "☀️ Chói",
-                "vulnerable": "💔 Dễ Tổn",
-                "buff_atk": "⚔️ +ATK",
-                "buff_spd": "💨 +SPD",
-                "buff_dr": "🛡️ +DEF",
-                "debuff_atk": "⬇️ -ATK",
-                "debuff_spd": "🐌 -SPD",
-                "anti_heal": "🚫 Hồi Máu",
-            }
-            return {
+            tags = [st_labels.get(k, k) for k in u.statuses.keys()]
+            view_dict = {
                 "name_vi": u.name_vi,
                 "rarity": u.rarity,
                 "level": u.level,
@@ -490,12 +711,19 @@ class CardRenderer:
                 "shield": u.shield,
                 "titan_shield": u.titan_shield_active,
                 "elements_str": "".join(self.catalog.elements[e].emoji for e in u.elements),
-                "status_tags": [st_labels.get(k, k) for k in u.statuses.keys()],
-                "sprite_uri": self._to_data_uri(sp_path),
+                "status_tags": tags,
+                "sprite_uri": self._to_data_uri(sp_path, max_dim=None if is_active else 128),
             }
+            sig = [
+                sp.id, stage, int(u.level), int(u.stars), int(u.hp), int(u.max_hp),
+                bool(u.alive), int(u.shield), bool(u.titan_shield_active), tags,
+            ]
+            return view_dict, sig
 
-        p1_ser = [_serialize_unit(u) for u in state.p1_team]
-        p2_ser = [_serialize_unit(u) for u in state.p2_team]
+        p1_pairs = [_serialize_unit(u, i == state.p1_active) for i, u in enumerate(state.p1_team)]
+        p2_pairs = [_serialize_unit(u, i == state.p2_active) for i, u in enumerate(state.p2_team)]
+        p1_ser = [p[0] for p in p1_pairs]
+        p2_ser = [p[0] for p in p2_pairs]
         p1_act = p1_ser[state.p1_active]
         p2_act = p2_ser[state.p2_active]
         p1_bench = [u for i, u in enumerate(p1_ser) if i != state.p1_active]
@@ -503,6 +731,29 @@ class CardRenderer:
         winner_name = (
             state.p1_name if state.winner_side == 1 else (state.p2_name if state.winner_side == 2 else None)
         )
+        recent_logs = [line.replace("**", "") for line in state.logs[-3:]]
+
+        cache_key = self._cache_key(
+            {
+                "v": 2,
+                "kind": "battle_3v3",
+                "p1_name": state.p1_name,
+                "p2_name": state.p2_name,
+                "p1_act": int(state.p1_active),
+                "p2_act": int(state.p2_active),
+                "p1_sig": [p[1] for p in p1_pairs],
+                "p2_sig": [p[1] for p in p2_pairs],
+                "rule_name": rule_name,
+                "turn": int(state.turn),
+                "winner": winner_name or "",
+                "last_hit": state.last_hit or {},
+                "logs": recent_logs,
+            }
+        )
+        if use_cache:
+            cached = self._cache_get_mem(cache_key)
+            if cached is not None:
+                return cached
 
         tpl = self.env.get_template("battle_3v3.html")
         html_str = tpl.render(
@@ -518,9 +769,12 @@ class CardRenderer:
             turn=state.turn,
             winner_name=winner_name,
             last_hit=state.last_hit,
-            recent_logs=[line.replace("**", "") for line in state.logs[-3:]],
+            recent_logs=recent_logs,
         )
-        return await self.pool.render_html_to_png(html_str, width=1200, height=640, selector="#canvas")
+        img_bytes = await self.pool.render_html(html_str, width=1200, height=640, selector="#canvas")
+        if use_cache:
+            self._cache_put_mem(cache_key, img_bytes)
+        return img_bytes
 
     async def render_heroic_race(
         self,
@@ -528,8 +782,9 @@ class CardRenderer:
         heroic_species_id: str,
         remaining_sec: int,
         leaderboard: list[dict[str, Any]],
+        use_cache: bool = True,
     ) -> bytes:
-        """Render 1200x680 13-Player Heroic Race Track & Standings PNG."""
+        """Render 1200x680 13-Player Heroic Race Track & Standings (shared 15s TTL cache)."""
         sp = self.catalog.dragons[heroic_species_id]
         heroic_path = self.assets_dir / "dragons" / f"{sp.id}_{sp.slug}" / "lord.webp"
         palette = [
@@ -561,7 +816,25 @@ class CardRenderer:
                 }
             )
 
-        days, rem = divmod(max(0, int(remaining_sec)), 86400)
+        # Shared 15s TTL cache keyed by standings (so 13 players opening /duarong share 1 render)
+        race_sig = self._cache_key(
+            {
+                "v": 2,
+                "kind": "heroic_race",
+                "season_no": int(season_no),
+                "heroic_species_id": heroic_species_id,
+                "total": len(leaderboard),
+                "racers": racers,
+            }
+        )
+        now_mono = time.monotonic()
+        rem_int = max(0, int(remaining_sec))
+        if use_cache and race_sig in self._race_ttl_cache:
+            ts, cached_rem, cached_bytes = self._race_ttl_cache[race_sig]
+            if (now_mono - ts) < 15.0 and abs(cached_rem - rem_int) <= 20:
+                return cached_bytes
+
+        days, rem = divmod(rem_int, 86400)
         hrs = rem // 3600
         time_left_str = f"{days} ngày {hrs} giờ" if days > 0 else self._fmt_duration(rem)
 
@@ -572,8 +845,13 @@ class CardRenderer:
             max_lap=MAX_RACE_LAP,
             qualify_lap=QUALIFY_LAP,
             heroic_name=sp.name_vi,
-            heroic_uri=self._to_data_uri(heroic_path),
+            heroic_uri=self._to_data_uri(heroic_path, max_dim=160),
             time_left_str=time_left_str,
             racers=racers,
         )
-        return await self.pool.render_html_to_png(html_str, width=1200, height=680, selector="#canvas")
+        img_bytes = await self.pool.render_html(html_str, width=1200, height=680, selector="#canvas")
+        if use_cache:
+            if len(self._race_ttl_cache) > 16:
+                self._race_ttl_cache.clear()
+            self._race_ttl_cache[race_sig] = (now_mono, rem_int, img_bytes)
+        return img_bytes

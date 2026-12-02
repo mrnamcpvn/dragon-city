@@ -128,6 +128,35 @@
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
   th, td { padding: 8px 10px; text-align: left; border-bottom: 1px solid rgba(255,255,255,0.08); }
   th { color: #94a3b8; font-size: 11px; text-transform: uppercase; }
+
+  /* Companion Auth & My Realm */
+  .auth-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .otp-in {
+    width: 116px; padding: 7px 10px; border-radius: 9px; border: 1px solid #475569;
+    background: #0c1124; color: #fde047; font-weight: 800; font-size: 12.5px; letter-spacing: 1px; text-transform: uppercase;
+  }
+  .btn-sm {
+    padding: 7px 12px; border-radius: 9px; border: none; font-size: 12.5px; font-weight: 800; cursor: pointer;
+    background: linear-gradient(90deg, #10b981, #06b6d4); color: #090d1a;
+  }
+  .btn-sm.sec { background: rgba(255,255,255,0.10); color: #e2e8f0; }
+  .owned-badge {
+    position: absolute; top: 38px; right: 10px; font-size: 10.5px; font-weight: 900;
+    padding: 2px 7px; border-radius: 999px; background: rgba(34,197,94,0.22);
+    border: 1px solid #4ade80; color: #86efac;
+  }
+  .planner-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 14px; margin-top: 12px; }
+  .plan-card {
+    background: rgba(13, 19, 42, 0.9); border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 10px;
+  }
+  .plan-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .plan-sprite { width: 52px; height: 52px; object-fit: contain; }
+  .team-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 10px; }
+  .team-grid select {
+    width: 100%; padding: 9px 10px; border-radius: 10px; background: #0c1124;
+    border: 1px solid #334155; color: #f8fafc; font-size: 13px;
+  }
 </style>
 </head>
 <body>
@@ -139,12 +168,17 @@
     </div>
   </div>
   <div class="tabs">
-    <button class="tab-btn active" onclick="switchTab('book', this)">📖 Dragon Book (126)</button>
-    <button class="tab-btn" onclick="switchTab('counter', this)">⚔️ Bảng Khắc Chế &amp; Boss</button>
-    <button class="tab-btn" onclick="switchTab('gacha', this)">🎁 Sân Khấu Gacha</button>
-    <button class="tab-btn" onclick="switchTab('live', this)">🏆 Heroic Race &amp; Chợ Trade</button>
-    <a class="admin-link" href="/wiki" style="background:rgba(245,158,11,0.22); color:#fde047; border:1px solid rgba(250,204,21,0.45);">📚 Wiki Hướng Dẫn</a>
-    <a class="admin-link" href="/admin">⚙️ Web Admin</a>
+    <button class="tab-btn active" data-tab="book" onclick="switchTab('book', this)">📖 Dragon Book (126)</button>
+    <button class="tab-btn" data-tab="my" onclick="switchTab('my', this)">🧬 Của Tôi &amp; Lai Thông Minh</button>
+    <button class="tab-btn" data-tab="counter" onclick="switchTab('counter', this)">⚔️ Bảng Khắc Chế &amp; Boss</button>
+    <button class="tab-btn" data-tab="gacha" onclick="switchTab('gacha', this)">🎁 Sân Khấu Gacha</button>
+    <button class="tab-btn" data-tab="live" onclick="switchTab('live', this)">🏆 Heroic Race &amp; Chợ Trade</button>
+    <a class="admin-link" href="/wiki" style="background:rgba(245,158,11,0.22); color:#fde047; border:1px solid rgba(250,204,21,0.45);">📚 Wiki</a>
+    <a class="admin-link" href="/admin">⚙️ Admin</a>
+    <div id="player-auth-bar" class="auth-bar">
+      <input id="otp-input" class="otp-in" maxlength="6" placeholder="Mã /web">
+      <button class="btn-sm" onclick="submitOtpLogin()">🔑 Đăng Nhập</button>
+    </div>
   </div>
 </header>
 
@@ -185,12 +219,28 @@
   <section id="tab-gacha" class="panel">
     <div class="gacha-stage">
       <h2 style="font-size:24px; color:#fde047; margin-bottom:6px;">✨ SÂN KHẤU MỞ RƯƠNG THẦN THOẠI ✨</h2>
-      <p style="font-size:13px; color:#cbd5e1;">Trải nghiệm hiệu ứng nổ Rương Mythic / Heroic (Chế độ Mô Phỏng — quay thật dùng lệnh <code>/shop mua_ma:mythic_chest</code> trên Discord)</p>
+      <p id="gacha-sub" style="font-size:13px; color:#cbd5e1;">Trải nghiệm hiệu ứng nổ Rương Mythic 60fps — đăng nhập bằng <code>/web</code> để mở Rương Thật (80 💎) lưu trực tiếp vào tài khoản!</p>
       <div class="chest-box" id="chest-box">
         <div class="chest-emoji" id="chest-icon">🧰</div>
       </div>
       <div id="gacha-result" style="min-height:66px; margin-bottom:14px; font-size:14px;"></div>
-      <button class="gacha-btn" id="btn-open-chest" onclick="openDemoChest()">💎 MỞ RƯƠNG NGAY!</button>
+      <div style="display:flex; gap:12px; justify-content:center; flex-wrap:wrap;">
+        <button class="gacha-btn" id="btn-open-chest" onclick="openDemoChest()">🎲 MỞ THỬ MIỄN PHÍ</button>
+        <button class="gacha-btn" id="btn-real-chest" style="background:linear-gradient(90deg,#10b981,#06b6d4); display:none;" onclick="openRealChest()">💎 MỞ RƯƠNG THẬT (80 💎)</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB MY REALM & SMART BREEDING PLANNER -->
+  <section id="tab-my" class="panel">
+    <div id="my-realm-root" class="live-card">
+      <h2>🧬 Vương Quốc Của Tôi &amp; Máy Tính Lai Tạo Thông Minh</h2>
+      <p style="color:#94a3b8; margin-bottom:14px;">Gõ lệnh <code>/web</code> trong Discord để lấy mã 6 ký tự (hoặc bấm link 1-Click) rồi đăng nhập để quét đàn rồng của bạn, tính công thức lai các loài còn thiếu, xếp Đội Hình 3v3 &amp; mở Rương Gacha Thật 60fps!</p>
+      <div class="auth-bar">
+        <input id="otp-input-panel" class="otp-in" maxlength="6" placeholder="Nhập mã /web">
+        <button class="btn-sm" onclick="submitOtpLogin('otp-input-panel')">🔑 Đăng Nhập Ngay</button>
+      </div>
+      <div id="otp-err-msg" style="color:#f87171; font-size:13px; margin-top:8px;"></div>
     </div>
   </section>
 
@@ -235,13 +285,21 @@ let ALL_DRAGONS = [];
 let CURRENT_MODAL_DRAGON = null;
 let MODAL_STAGE = 'lord';
 let MODAL_SHINY = false;
+let ME_DATA = { logged_in: false };
+let OWNED_SET = new Set();
 
 function switchTab(id, btn) {
   document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
   document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
-  document.getElementById('tab-' + id).classList.add('active');
-  btn.classList.add('active');
+  const panel = document.getElementById('tab-' + id);
+  if (panel) panel.classList.add('active');
+  if (btn) btn.classList.add('active');
+  else {
+    const matched = document.querySelector(`.tab-btn[data-tab="${id}"]`);
+    if (matched) matched.classList.add('active');
+  }
   if (id === 'live') loadLive();
+  if (id === 'my') loadMe();
 }
 
 async function initPortal() {
@@ -255,7 +313,216 @@ async function initPortal() {
     opt.textContent = `${e.emoji} ${e.name_vi} (${e.name_en})`;
     elSel.appendChild(opt);
   });
+  await loadMe();
   renderBook();
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('tab') === 'my') switchTab('my');
+}
+
+async function loadMe() {
+  try {
+    const data = await fetch('/api/portal/me').then(r => r.json());
+    ME_DATA = data;
+    OWNED_SET = new Set(data.logged_in ? (data.owned_species_ids || []) : []);
+    renderAuthBar();
+    renderMyRealm();
+    updateRealGachaBtn();
+  } catch (e) {}
+}
+
+function renderAuthBar() {
+  const bar = document.getElementById('player-auth-bar');
+  if (!ME_DATA.logged_in) {
+    bar.innerHTML = `
+      <input id="otp-input" class="otp-in" maxlength="6" placeholder="Mã /web">
+      <button class="btn-sm" onclick="submitOtpLogin('otp-input')">🔑 Đăng Nhập</button>
+    `;
+    return;
+  }
+  const p = ME_DATA.player;
+  bar.innerHTML = `
+    <span style="font-size:12.5px;font-weight:800;color:#86efac;">🐉 ${p.username}</span>
+    <span style="font-size:12px;color:#fde047;font-weight:800;">🪙 ${p.gold.toLocaleString()} • 💎 ${p.gems.toLocaleString()}</span>
+    <button class="btn-sm sec" onclick="logoutPlayer()">Đăng xuất</button>
+  `;
+}
+
+function updateRealGachaBtn() {
+  const btn = document.getElementById('btn-real-chest');
+  const sub = document.getElementById('gacha-sub');
+  if (!btn) return;
+  if (ME_DATA.logged_in) {
+    const p = ME_DATA.player;
+    btn.style.display = 'inline-block';
+    btn.textContent = `💎 MỞ RƯƠNG THẬT (80 💎 • Pity ${p.pity_gacha}/10)`;
+    sub.innerHTML = `Xin chào <strong>${p.username}</strong> • Đang có <strong>${p.gems.toLocaleString()} 💎</strong> • Pity Mythic: <strong>${p.pity_gacha}/10</strong> (chắc chắn nổ Mythic ở lần thứ 10!)`;
+  } else {
+    btn.style.display = 'none';
+  }
+}
+
+async function submitOtpLogin(inputId = 'otp-input') {
+  const el = document.getElementById(inputId);
+  const code = (el ? el.value : '').trim().toUpperCase();
+  if (!code) return;
+  const res = await fetch('/api/portal/auth/otp', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code }),
+  }).then(r => r.json());
+  if (!res.ok) {
+    const errEl = document.getElementById('otp-err-msg');
+    if (errEl) errEl.textContent = res.error || 'Mã không hợp lệ!';
+    else alert(res.error || 'Mã không hợp lệ!');
+    return;
+  }
+  await loadMe();
+  renderBook();
+  switchTab('my');
+}
+
+async function logoutPlayer() {
+  await fetch('/api/portal/auth/logout', { method: 'POST' });
+  await loadMe();
+  renderBook();
+}
+
+function renderMyRealm() {
+  const root = document.getElementById('my-realm-root');
+  if (!root) return;
+  if (!ME_DATA.logged_in) {
+    root.innerHTML = `
+      <h2>🧬 Vương Quốc Của Tôi &amp; Máy Tính Lai Tạo Thông Minh</h2>
+      <p style="color:#94a3b8; margin-bottom:14px;">Gõ lệnh <code>/web</code> trong Discord để lấy mã 6 ký tự (hoặc bấm link 1-Click) rồi đăng nhập để quét đàn rồng của bạn, tính công thức lai các loài còn thiếu, xếp Đội Hình 3v3 &amp; mở Rương Gacha Thật 60fps!</p>
+      <div class="auth-bar">
+        <input id="otp-input-panel" class="otp-in" maxlength="6" placeholder="Nhập mã /web">
+        <button class="btn-sm" onclick="submitOtpLogin('otp-input-panel')">🔑 Đăng Nhập Ngay</button>
+      </div>
+      <div id="otp-err-msg" style="color:#f87171; font-size:13px; margin-top:8px;"></div>
+    `;
+    return;
+  }
+  const p = ME_DATA.player;
+  const plan = ME_DATA.breeding_plan;
+  const q = ME_DATA.quest_summary;
+  const drOptions = (selectedUid) =>
+    `<option value="">— Trống —</option>` +
+    ME_DATA.dragons.map(d =>
+      `<option value="${d.dragon_uid}" ${d.dragon_uid === selectedUid ? 'selected' : ''}>#${d.species_id} ${d.name_vi} (${d.rarity} • Lv.${d.level}${d.stars ? ' ' + d.stars + '★' : ''})</option>`
+    ).join('');
+
+  const recsHtml = plan.recommendations.length ? plan.recommendations.map(r => `
+    <div class="plan-card" style="border-color:${r.target_rarity_color}66;">
+      <div class="plan-row">
+        <div style="display:flex;align-items:center;gap:10px;">
+          <img class="plan-sprite" src="${r.target_sprite}" alt="${r.target_name}">
+          <div>
+            <div style="font-weight:900;font-size:14.5px;color:${r.target_rarity_color};">#${r.target_id} ${r.target_name} (${r.target_rarity})</div>
+            <div style="font-size:11.5px;color:#94a3b8;">${r.is_recipe ? '✨ Công thức độc quyền' : '🧪 Lai nguyên tố'} • Tỉ lệ: <strong style="color:#4ade80;">${r.chance_pct}%</strong></div>
+          </div>
+        </div>
+      </div>
+      <div class="plan-row" style="background:rgba(255,255,255,0.04);padding:8px 10px;border-radius:10px;font-size:12px;">
+        <div style="display:flex;align-items:center;gap:6px;">
+          <img src="${r.parent1_sprite}" style="width:32px;height:32px;object-fit:contain;">
+          <span>#${r.parent1_id} ${r.parent1_name} <small style="color:#94a3b8;">Lv.${r.parent1_level}</small></span>
+        </div>
+        <span style="color:#f472b6;font-weight:900;">❤️</span>
+        <div style="display:flex;align-items:center;gap:6px;">
+          <img src="${r.parent2_sprite}" style="width:32px;height:32px;object-fit:contain;">
+          <span>#${r.parent2_id} ${r.parent2_name} <small style="color:#94a3b8;">Lv.${r.parent2_level}</small></span>
+        </div>
+      </div>
+    </div>
+  `).join('') : `<p style="color:#94a3b8;margin-top:8px;">Hãy nâng ít nhất 2 loài rồng lên <strong>Lv.4</strong> để Máy Tính Lai Tạo gợi ý các loài còn thiếu!</p>`;
+
+  root.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:16px;">
+      <div>
+        <h2 style="margin-bottom:4px;">👑 Vương Quốc của ${p.username} ${p.vip_badge}</h2>
+        <div style="font-size:13px;color:#cbd5e1;">
+          🪙 <strong>${p.gold.toLocaleString()}</strong> • 🍖 <strong>${p.food.toLocaleString()}</strong> • 💎 <strong>${p.gems.toLocaleString()}</strong> •
+          🏆 <strong>${p.arena_elo} ELO</strong> • 📚 Đã sưu tầm <strong>${plan.owned_unique_count}/${plan.total_catalog_count}</strong> loài (Còn thiếu ${plan.missing_count})
+        </div>
+        <div style="font-size:12px;color:#94a3b8;margin-top:3px;">
+          🛡️ Pity Lai: ${p.pity_breed}/10 • 💎 Pity Mythic: ${p.pity_gacha}/10 • 🎖️ Pass Tháng: ${q.pass_points}/${q.pass_max_points} XP (${q.total_claimable} quà chờ nhận trong <code>/nhiemvu</code>)
+        </div>
+      </div>
+    </div>
+
+    <div style="background:rgba(10,15,32,0.65);border:1px solid rgba(255,255,255,0.1);border-radius:14px;padding:16px;margin-bottom:18px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+        <h3 style="color:#7dd3fc;font-size:15px;">🛡️ Sắp Xếp Đội Hình 3v3 Trực Tiếp (Đồng Bộ Ngay Về Discord)</h3>
+        <button class="btn-sm" onclick="saveWebTeam()">💾 Lưu Đội Hình 3v3</button>
+      </div>
+      <div class="team-grid">
+        <div><label style="font-size:11.5px;color:#94a3b8;">Slot 1 (Tiên Phong)</label><select id="team-s1">${drOptions(ME_DATA.team_slots['1'])}</select></div>
+        <div><label style="font-size:11.5px;color:#94a3b8;">Slot 2 (Trung Quân)</label><select id="team-s2">${drOptions(ME_DATA.team_slots['2'])}</select></div>
+        <div><label style="font-size:11.5px;color:#94a3b8;">Slot 3 (Hậu Vệ)</label><select id="team-s3">${drOptions(ME_DATA.team_slots['3'])}</select></div>
+      </div>
+      <div id="team-save-msg" style="font-size:12.5px;margin-top:8px;color:#4ade80;"></div>
+    </div>
+
+    <h3 style="color:#fde047;font-size:16px;">🧬 Máy Tính Lai Tạo Thông Minh (${plan.recommendations.length} Loài Chưa Có Bạn Lai Được Ngay!)</h3>
+    <div class="planner-grid">${recsHtml}</div>
+  `;
+}
+
+async function saveWebTeam() {
+  const payload = {
+    slot_1: document.getElementById('team-s1').value,
+    slot_2: document.getElementById('team-s2').value,
+    slot_3: document.getElementById('team-s3').value,
+  };
+  const msg = document.getElementById('team-save-msg');
+  const res = await fetch('/api/portal/me/team', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  }).then(r => r.json());
+  if (!res.ok) {
+    msg.style.color = '#f87171';
+    msg.textContent = '⚠️ ' + (res.error || 'Lỗi lưu đội hình!');
+    return;
+  }
+  await loadMe();
+  const msgAfter = document.getElementById('team-save-msg');
+  if (msgAfter) {
+    msgAfter.style.color = '#4ade80';
+    msgAfter.textContent = '✅ Đã lưu đội hình 3v3 thành công! Vào Discord gõ /dau để chiến ngay!';
+  }
+}
+
+async function openRealChest() {
+  if (!ME_DATA.logged_in) return;
+  const box = document.getElementById('chest-box');
+  const resDiv = document.getElementById('gacha-result');
+  const btn = document.getElementById('btn-real-chest');
+  btn.disabled = true;
+  box.innerHTML = `<div class="chest-emoji shaking">🧰</div>`;
+  resDiv.innerHTML = `<span style="color:#fde047; font-weight:800;">💎 Đang trừ 80 Gems &amp; mở Rương Mythic thật...</span>`;
+
+  const [resp] = await Promise.all([
+    fetch('/api/portal/me/real_gacha', { method: 'POST' }).then(r => r.json()),
+    new Promise(r => setTimeout(r, 750)),
+  ]);
+  if (!resp.ok) {
+    box.innerHTML = `<div class="chest-emoji">🧰</div>`;
+    resDiv.innerHTML = `<span style="color:#f87171;font-weight:800;">⚠️ ${resp.error || 'Không đủ 80 Gems!'}</span>`;
+    btn.disabled = false;
+    return;
+  }
+  box.innerHTML = `<img class="reveal-img" src="${resp.sprite}" alt="${resp.name_vi}">`;
+  const cleanSummary = String(resp.summary || '').replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+  resDiv.innerHTML = `
+    <div style="font-size:20px; font-weight:900; color:${resp.rarity_color};">
+      🌟 [${resp.tier}] #${resp.id} ${resp.name_vi} (${resp.rarity})
+    </div>
+    <div style="color:#e2e8f0; margin-top:4px;">${cleanSummary}</div>
+    <div style="color:#7dd3fc; font-size:12.5px; margin-top:4px;">💎 Gems còn lại: <strong>${resp.gems_after.toLocaleString()}</strong> • Pity Mythic: <strong>${resp.pity_after}/10</strong></div>
+  `;
+  await loadMe();
+  btn.disabled = false;
 }
 
 function renderBook() {
@@ -280,6 +547,7 @@ function renderBook() {
         <span>#${d.id} • GĐ ${d.phase}</span>
         <span class="rar-pill" style="background:${d.rarity_color}">${d.rarity}</span>
       </div>
+      ${OWNED_SET.has(d.id) ? '<span class="owned-badge">✅ Đã có</span>' : ''}
       <div class="d-img-wrap"><img src="${d.sprites.lord}" loading="lazy" alt="${d.name_vi}"></div>
       <div class="d-name">${d.name_vi}</div>
       <div class="d-en">${d.name_en}</div>
