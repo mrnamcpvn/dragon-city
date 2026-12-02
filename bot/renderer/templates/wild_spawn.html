@@ -62,7 +62,8 @@
   .captcha-img { width: 172px; height: 50px; border-radius: 7px; object-fit: contain; display: block; }
   .rar-badge {
     padding: 6px 12px; border-radius: 10px; font-size: 12.5px; font-weight: 900;
-    background: {{ rarity.color }}; color: #090d1a; white-space: nowrap;
+    background: rgba(30,41,59,0.92); border: 1.5px solid rgba(148,163,184,0.45);
+    color: #e2e8f0; white-space: nowrap;
   }
 </style>
 </head>
@@ -94,7 +95,7 @@
       <img class="captcha-img" src="{{ captcha_uri }}" alt="CODE">
     </div>
     {% endif %}
-    <span class="rar-badge">Bậc: {{ rarity.name_vi }} ({{ rarity_code }})</span>
+    <span class="rar-badge">❓ Bậc: Bí Ẩn</span>
   </div>
 </div>
 </body>

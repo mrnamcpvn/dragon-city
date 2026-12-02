@@ -714,7 +714,7 @@ class CardRenderer:
         effective_cache = use_cache and not bool(captcha_code)
         cache_key = self._cache_key(
             {
-                "v": 3,
+                "v": 4,
                 "kind": "wild_spawn",
                 "species_id": species_id,
                 "is_shiny": bool(is_shiny),
@@ -728,15 +728,12 @@ class CardRenderer:
                 return cached
 
         hint_el = self.catalog.elements[species.primary_element]
-        rarity = RARITY_META[species.rarity]
         rng = random.SystemRandom() if captcha_code else random.Random(f"{species_id}:{is_shiny}")
         captcha_uri = _make_wild_captcha_data_uri(captcha_code) if captcha_code else ""
 
         tpl = self.env.get_template("wild_spawn.html")
         html_str = tpl.render(
             hint_el=hint_el.model_dump(),
-            rarity=rarity,
-            rarity_code=species.rarity,
             is_shiny=is_shiny,
             party_buff_active=party_buff_active,
             silhouette_uri=self._to_data_uri(sil_path),

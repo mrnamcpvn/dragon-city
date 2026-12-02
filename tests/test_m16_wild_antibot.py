@@ -153,5 +153,21 @@ async def test_wild_spawn_render_has_neutral_border_and_captcha_image(tmp_path: 
             # Top border pixel must be neutral steel (not Flame orange #FF5722 / #FFAB91!)
             r, g, b = im.convert("RGB").getpixel((440, 1))
             assert r < 120, f"Expected neutral border color to defeat pixel bots, got RGB=({r},{g},{b})"
+
+        # Wild spawn template must hide rarity text & color for suspense (never leak Legendary/Epic/Common!)
+        tpl_html = renderer.env.get_template("wild_spawn.html").render(
+            hint_el=catalog.elements["FL"].model_dump(),
+            is_shiny=False,
+            party_buff_active=False,
+            silhouette_uri="",
+            captcha_uri="",
+            ring_dx=0,
+            ring_dy=0,
+            bg_x=50,
+            bg_y=48,
+        )
+        assert "Bí Ẩn" in tpl_html
+        assert "Huyền Thoại" not in tpl_html
+        assert "(L)" not in tpl_html
     finally:
         await pool.close()
