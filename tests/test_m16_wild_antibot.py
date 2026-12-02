@@ -36,7 +36,8 @@ async def test_wild_antibot_one_strike_lockout_captcha_and_speed_trap(tmp_path: 
 
         sp = await spawn_wild_dragon(db, catalog, channel_id=999, now=t0, rng=random.Random(11))
         code = sp["captcha_code"]
-        assert len(code) == 4 and all(ch in CAPTCHA_ALPHABET for ch in code)
+        assert 1 <= len(code) <= 4
+        assert sp["challenge"]["answer"] == code
         sent_ms = t0 * 1000 + 200
         await mark_wild_spawn_sent(db, sp["spawn_id"], sent_ms=sent_ms)
 
@@ -169,5 +170,82 @@ async def test_wild_spawn_render_has_neutral_border_and_captcha_image(tmp_path: 
         assert "Bí Ẩn" in tpl_html
         assert "Huyền Thoại" not in tpl_html
         assert "(L)" not in tpl_html
+
+        # Render all 4 dynamic challenge modes (COLOR_FILTER, MATH, REVERSE, DIRECT) cleanly!
+        from bot.engine.wild_spawn import CHALLENGE_MODES, generate_wild_challenge
+
+        for mode in CHALLENGE_MODES:
+            ch = generate_wild_challenge(rng=random.Random(17), mode=mode)
+            assert ch["mode"] == mode
+            assert len(ch["answer"]) >= 1
+            if mode == "COLOR_FILTER":
+                assert len(ch["glyphs"]) == 5
+                assert len(ch["answer"]) == 3
+            elif mode == "REVERSE":
+                assert ch["answer"] == ch["display_text"][::-1]
+                assert ch["answer"] != ch["display_text"]
+            elif mode == "MATH":
+                assert ch["answer"].isdigit()
+            img_mode = await renderer.render_wild_spawn("001", captcha_code=ch["answer"], challenge=ch)
+            with Image.open(io.BytesIO(img_mode)) as im_m:
+                assert im_m.size == (880, 480)
     finally:
         await pool.close()
+
+
+@pytest.mark.asyncio
+async def test_wild_split_timing_catches_sleep_bots_fast_click_and_fast_submit(tmp_path: Path):
+    catalog = load_catalog(ROOT / "data", active_phase=1)
+    db = await open_db(tmp_path / "m16_split_timing.db")
+    t0 = 1_796_500_000
+    sent_ms = t0 * 1000
+    try:
+        for uid, name in ((911, "FastClickBot"), (912, "FastSubmitBot"), (913, "RealHuman")):
+            await ensure_player(db, uid, name, now=t0)
+
+        sp = await spawn_wild_dragon(db, catalog, channel_id=777, forced_rarity="C", now=t0, rng=random.Random(11))
+        await mark_wild_spawn_sent(db, sp["spawn_id"], sent_ms=sent_ms)
+        ans_el = sp["answer_element"]
+        code = sp["captcha_code"]
+
+        # 1. Sleep-bot clicks element button in 250ms (< 550ms!), then sleeps 2250ms before submit (total 2500ms > 1500ms) -> CAUGHT AS FAST_CLICK!
+        r_fc = await attempt_catch_wild(
+            db, catalog, 911, sp["spawn_id"], ans_el,
+            captcha_input=code, enforce_antibot=True,
+            clicked_at_ms=sent_ms + 250, now_ms=sent_ms + 2500, username="FastClickBot",
+        )
+        assert r_fc["status"] == "TOO_FAST"
+        assert r_fc["reason_code"] == "FAST_CLICK"
+        assert r_fc["button_click_ms"] == 250
+        assert r_fc["typing_ms"] == 2250
+
+        # 2. Bot waits 1800ms to click button, then submits modal in 200ms (< 450ms!) -> CAUGHT AS FAST_SUBMIT!
+        r_fs = await attempt_catch_wild(
+            db, catalog, 912, sp["spawn_id"], ans_el,
+            captcha_input=code, enforce_antibot=True,
+            clicked_at_ms=sent_ms + 1800, now_ms=sent_ms + 2000, username="FastSubmitBot",
+        )
+        assert r_fs["status"] == "TOO_FAST"
+        assert r_fs["reason_code"] == "FAST_SUBMIT"
+
+        # 3. Real human clicks at 1100ms, solves & submits at 3200ms (typing 2100ms) -> CAUGHT cleanly with flagged_bot=0!
+        r_ok = await attempt_catch_wild(
+            db, catalog, 913, sp["spawn_id"], ans_el,
+            captcha_input=code, enforce_antibot=True,
+            clicked_at_ms=sent_ms + 1100, now_ms=sent_ms + 3200, username="RealHuman",
+        )
+        assert r_ok["status"] == "CAUGHT"
+
+        logs = await get_wild_audit_logs(db, limit=10)
+        by_user = {row["username"]: row for row in logs}
+        assert by_user["FastClickBot"]["outcome"] == "FAST_CLICK"
+        assert by_user["FastClickBot"]["flagged_bot"] == 1
+        assert by_user["FastClickBot"]["button_click_ms"] == 250
+        assert by_user["FastSubmitBot"]["outcome"] == "FAST_SUBMIT"
+        assert by_user["FastSubmitBot"]["typing_ms"] == 200
+        assert by_user["RealHuman"]["outcome"] == "CAUGHT"
+        assert by_user["RealHuman"]["flagged_bot"] == 0
+        assert by_user["RealHuman"]["button_click_ms"] == 1100
+        assert by_user["RealHuman"]["typing_ms"] == 2100
+    finally:
+        await db.close()

@@ -107,6 +107,7 @@ async def _execute_wild_catch(
     element_code: str,
     use_golden: bool,
     captcha_input: str | None,
+    clicked_at_ms: int | None = None,
 ) -> None:
     await ensure_player(bot.db, interaction.user.id, interaction.user.display_name)
     res = await attempt_catch_wild(
@@ -118,6 +119,7 @@ async def _execute_wild_catch(
         use_golden_net=use_golden,
         captcha_input=captcha_input,
         enforce_antibot=True,
+        clicked_at_ms=clicked_at_ms,
         username=interaction.user.display_name,
     )
     if res["status"] != "CAUGHT":
@@ -149,13 +151,13 @@ async def _execute_wild_catch(
     await interaction.followup.send(f"🕸️ Bắt thành công **{res['name_vi']}** {deliv}{speed_tag}!{race_note}", ephemeral=True)
 
 
-class _WildCatchCaptchaModal(discord.ui.Modal, title="🔐 Nhập Mã 4 Ký Tự Trên Ảnh Rồng Lạc"):
+class _WildCatchCaptchaModal(discord.ui.Modal, title="🔐 Xác Minh Bắt Rồng Lạc"):
     code_input = discord.ui.TextInput(
-        label="Mã Bắt Rồng (4 ký tự ở khung góc dưới phải)",
-        placeholder="Ví dụ: K7M4 (không phân biệt hoa/thường)",
+        label="Nhập đáp án theo yêu cầu trong khung 🔐 trên ảnh",
+        placeholder="Đọc kỹ dòng hướng dẫn trong khung thử thách trên ảnh...",
         required=True,
-        min_length=4,
-        max_length=6,
+        min_length=1,
+        max_length=8,
     )
 
     def __init__(
@@ -166,6 +168,7 @@ class _WildCatchCaptchaModal(discord.ui.Modal, title="🔐 Nhập Mã 4 Ký Tự
         spawn_id: int,
         element_code: str,
         use_golden: bool,
+        clicked_at_ms: int,
     ) -> None:
         super().__init__()
         self.bot = bot
@@ -174,6 +177,7 @@ class _WildCatchCaptchaModal(discord.ui.Modal, title="🔐 Nhập Mã 4 Ký Tự
         self.spawn_id = spawn_id
         self.element_code = element_code
         self.use_golden = use_golden
+        self.clicked_at_ms = clicked_at_ms
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer(ephemeral=True)
@@ -186,6 +190,7 @@ class _WildCatchCaptchaModal(discord.ui.Modal, title="🔐 Nhập Mã 4 Ký Tự
             self.element_code,
             self.use_golden,
             captcha_input=self.code_input.value,
+            clicked_at_ms=self.clicked_at_ms,
         )
 
 
@@ -205,6 +210,9 @@ class WildElementButton(discord.ui.Button):
         self.use_golden = use_golden
 
     async def callback(self, interaction: discord.Interaction) -> None:
+        import time
+
+        clicked_ms = int(time.time() * 1000)
         att = await get_wild_user_attempt_state(self.bot.db, self.spawn_id, interaction.user.id)
         if att["locked"]:
             await interaction.response.send_message(
@@ -223,6 +231,7 @@ class WildElementButton(discord.ui.Button):
                 self.element_code,
                 self.use_golden,
                 captcha_input=None,
+                clicked_at_ms=clicked_ms,
             )
             return
         await interaction.response.send_modal(
@@ -233,6 +242,7 @@ class WildElementButton(discord.ui.Button):
                 self.spawn_id,
                 self.element_code,
                 self.use_golden,
+                clicked_at_ms=clicked_ms,
             )
         )
 

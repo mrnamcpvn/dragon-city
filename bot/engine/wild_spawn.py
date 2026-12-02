@@ -32,8 +32,78 @@ WILD_SPAWN_MAX_INTERVAL_SEC = 3600  # 60 phút (1 tiếng)
 # Anti-Bot Wild Spawn Defense constants
 CAPTCHA_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # excludes confusing 0/O/1/I
 CAPTCHA_LENGTH = 4
-MIN_HUMAN_REACTION_MS = 1500  # < 1.5s for viewing image + clicking + typing 4-char modal = bot
+MIN_HUMAN_REACTION_MS = 1500  # < 1.5s total (spawn -> modal submit) = bot
+MIN_HUMAN_CLICK_MS = 550      # < 550ms (spawn -> element button click) = bot
+MIN_HUMAN_TYPING_MS = 450     # < 450ms (button click -> modal submit) = bot
 RETRY_COOLDOWN_MS = 2000      # 2s cooldown between normal-net retries after passing CAPTCHA
+
+CHALLENGE_MODES: tuple[str, ...] = ("COLOR_FILTER", "MATH", "REVERSE", "DIRECT")
+CHALLENGE_MODE_WEIGHTS: tuple[float, ...] = (35.0, 25.0, 25.0, 15.0)
+
+
+def generate_wild_challenge(
+    rng: random.Random | None = None,
+    mode: str | None = None,
+) -> dict[str, Any]:
+    """
+    Generate a dynamic in-image anti-bot challenge (human-fast, OCR-breaking, Vision-slowing):
+      - COLOR_FILTER: 3 bright YELLOW target chars + 2 RED decoy chars interleaved -> answer = 3 yellow chars.
+      - MATH: clean mental arithmetic inside image (e.g. '17 + 8 = ?') -> answer = '25'.
+      - REVERSE: 4 distorted chars with in-image rule 'GÕ NGƯỢC PHẢI → TRÁI' -> answer = reversed string.
+      - DIRECT: 4 distorted chars with in-image rule 'GÕ ĐÚNG 4 KÝ TỰ' -> answer = string.
+    """
+    rand = rng or random.SystemRandom()
+    picked = mode if mode in CHALLENGE_MODES else rand.choices(CHALLENGE_MODES, weights=CHALLENGE_MODE_WEIGHTS, k=1)[0]
+
+    if picked == "COLOR_FILTER":
+        targets = [rand.choice(CAPTCHA_ALPHABET) for _ in range(3)]
+        decoys = [rand.choice(CAPTCHA_ALPHABET) for _ in range(2)]
+        slots = [("target", ch) for ch in targets] + [("decoy", ch) for ch in decoys]
+        rand.shuffle(slots)
+        answer = "".join(ch for role, ch in slots if role == "target")
+        return {
+            "mode": "COLOR_FILTER",
+            "answer": answer,
+            "prompt_vi": "CHỈ GÕ 3 CHỮ MÀU VÀNG",
+            "glyphs": [{"ch": ch, "role": role} for role, ch in slots],
+            "display_text": "".join(ch for _, ch in slots),
+        }
+
+    if picked == "MATH":
+        op = rand.choice(("+", "-"))
+        a = rand.randint(11, 29)
+        b = rand.randint(3, 9)
+        ans = a + b if op == "+" else a - b
+        expr = f"{a} {op} {b} = ?"
+        return {
+            "mode": "MATH",
+            "answer": str(ans),
+            "prompt_vi": "TÍNH NHẨM KẾT QUẢ",
+            "glyphs": [{"ch": ch, "role": "math"} for ch in expr],
+            "display_text": expr,
+        }
+
+    if picked == "REVERSE":
+        code = "".join(rand.choice(CAPTCHA_ALPHABET) for _ in range(CAPTCHA_LENGTH))
+        # Avoid palindromes so reverse strictly differs from forward OCR
+        while code == code[::-1]:
+            code = "".join(rand.choice(CAPTCHA_ALPHABET) for _ in range(CAPTCHA_LENGTH))
+        return {
+            "mode": "REVERSE",
+            "answer": code[::-1],
+            "prompt_vi": "GÕ NGƯỢC PHẢI -> TRÁI",
+            "glyphs": [{"ch": ch, "role": "normal"} for ch in code],
+            "display_text": code,
+        }
+
+    code = "".join(rand.choice(CAPTCHA_ALPHABET) for _ in range(CAPTCHA_LENGTH))
+    return {
+        "mode": "DIRECT",
+        "answer": code,
+        "prompt_vi": "GÕ ĐÚNG 4 KÝ TỰ",
+        "glyphs": [{"ch": ch, "role": "normal"} for ch in code],
+        "display_text": code,
+    }
 
 
 async def record_wild_spawn_activity(
@@ -159,7 +229,8 @@ async def spawn_wild_dragon(
     choices = [answer_el, *distractors]
     rand.shuffle(choices)
 
-    captcha_code = "".join(secrets.choice(CAPTCHA_ALPHABET) for _ in range(CAPTCHA_LENGTH))
+    challenge = generate_wild_challenge(rng=rand if rng is not None else None)
+    captcha_code = str(challenge["answer"])
     expires_at = ts + ttl_seconds
     await db.execute("BEGIN IMMEDIATE")
     try:
@@ -190,6 +261,7 @@ async def spawn_wild_dragon(
         "answer_element": answer_el,
         "choices": choices,
         "captcha_code": captcha_code,
+        "challenge": challenge,
         "spawned_at_ms": ts_ms,
         "party_buff_active": party_buff_active,
         "expires_at": expires_at,
@@ -236,7 +308,8 @@ async def get_wild_user_attempt_state(
 async def get_wild_audit_logs(db: aiosqlite.Connection, limit: int = 30) -> list[dict[str, Any]]:
     cur = await db.execute(
         """
-        SELECT audit_id, spawn_id, user_id, username, species_id, rarity, outcome, reaction_ms, flagged_bot, created_at
+        SELECT audit_id, spawn_id, user_id, username, species_id, rarity, outcome,
+               button_click_ms, typing_ms, reaction_ms, flagged_bot, created_at
         FROM wild_catch_audit
         ORDER BY audit_id DESC
         LIMIT ?
@@ -258,13 +331,30 @@ async def _log_wild_audit_in_tx(
     reaction_ms: int,
     flagged_bot: int,
     ts: int,
+    button_click_ms: int = 0,
+    typing_ms: int = 0,
 ) -> None:
     await db.execute(
         """
-        INSERT INTO wild_catch_audit (spawn_id, user_id, username, species_id, rarity, outcome, reaction_ms, flagged_bot, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO wild_catch_audit (
+            spawn_id, user_id, username, species_id, rarity, outcome,
+            button_click_ms, typing_ms, reaction_ms, flagged_bot, created_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
-        (spawn_id, user_id, username, species_id, rarity, outcome, int(reaction_ms), int(flagged_bot), ts),
+        (
+            spawn_id,
+            user_id,
+            username,
+            species_id,
+            rarity,
+            outcome,
+            int(button_click_ms),
+            int(typing_ms),
+            int(reaction_ms),
+            int(flagged_bot),
+            ts,
+        ),
     )
 
 
@@ -304,13 +394,14 @@ async def attempt_catch_wild(
     captcha_input: str | None = None,
     enforce_antibot: bool = False,
     now_ms: int | None = None,
+    clicked_at_ms: int | None = None,
     username: str = "",
 ) -> dict[str, Any]:
     """
     Atomic catch attempt protected by BEGIN IMMEDIATE so concurrent clicks can NEVER double-claim.
     When `enforce_antibot=True` (live Discord flow):
-      - 1-strike lockout on wrong element or wrong 4-char CAPTCHA (defeats 4-button spam tools).
-      - Speed floor (< 1500ms) silently fails, locks user, and flags in `wild_catch_audit`.
+      - 1-strike lockout on wrong element or wrong dynamic challenge answer.
+      - Split timing telemetry (`button_click_ms` + `typing_ms` + total `reaction_ms`) defeats sleep-delayed bots.
       - Verified users who missed a Normal Net roll can retry with a 2s cooldown without re-typing CAPTCHA.
     """
     cur_ms = int(now_ms if now_ms is not None else (now * 1000 if now is not None else time.time() * 1000))
@@ -340,6 +431,8 @@ async def attempt_catch_wild(
         species = catalog.dragons[sp_row["species_id"]]
         spawned_ms = int(sp_row["spawned_at_ms"] or (int(sp_row["spawned_at"]) * 1000))
         reaction_ms = max(0, cur_ms - spawned_ms)
+        button_click_ms = max(0, int(clicked_at_ms) - spawned_ms) if clicked_at_ms is not None else 0
+        typing_ms = max(0, cur_ms - int(clicked_at_ms)) if clicked_at_ms is not None else 0
         expected_code = str(sp_row["captcha_code"] or "").strip().upper()
 
         if enforce_antibot:
@@ -367,8 +460,16 @@ async def attempt_catch_wild(
                         "message": "⏳ Chờ 2 giây giữa mỗi lần tung lưới lại nhé!",
                     }
             else:
-                # First-time verification checks: Speed Trap -> CAPTCHA -> Element
-                if reaction_ms < MIN_HUMAN_REACTION_MS:
+                # First-time verification checks: Split Speed Traps (Total / Click / Submit) -> Challenge -> Element
+                fast_outcome: str | None = None
+                if clicked_at_ms is not None and button_click_ms < MIN_HUMAN_CLICK_MS:
+                    fast_outcome = "FAST_CLICK"
+                elif clicked_at_ms is not None and typing_ms < MIN_HUMAN_TYPING_MS:
+                    fast_outcome = "FAST_SUBMIT"
+                elif reaction_ms < MIN_HUMAN_REACTION_MS:
+                    fast_outcome = "TOO_FAST"
+
+                if fast_outcome is not None:
                     await _upsert_attempt_in_tx(db, spawn_id=spawn_id, user_id=user_id, locked=1, verified=0, attempt_ms=cur_ms)
                     await _log_wild_audit_in_tx(
                         db,
@@ -377,7 +478,9 @@ async def attempt_catch_wild(
                         username=username,
                         species_id=species.id,
                         rarity=species.rarity,
-                        outcome="TOO_FAST",
+                        outcome=fast_outcome,
+                        button_click_ms=button_click_ms,
+                        typing_ms=typing_ms,
                         reaction_ms=reaction_ms,
                         flagged_bot=1,
                         ts=ts,
@@ -385,11 +488,14 @@ async def attempt_catch_wild(
                     await db.execute("COMMIT")
                     return {
                         "status": "TOO_FAST",
+                        "reason_code": fast_outcome,
+                        "button_click_ms": button_click_ms,
+                        "typing_ms": typing_ms,
                         "reaction_ms": reaction_ms,
-                        "message": "⚡ Bạn ném lưới quá vội làm Rồng Lạc giật mình né mất! Hãy chờ con tiếp theo nhé.",
+                        "message": "⚡ Bạn thao tác quá vội làm Rồng Lạc giật mình né mất! Hãy chờ con tiếp theo nhé.",
                     }
 
-                norm_input = (captcha_input or "").strip().upper()
+                norm_input = "".join((captcha_input or "").strip().upper().split())
                 if expected_code and norm_input != expected_code:
                     await _upsert_attempt_in_tx(db, spawn_id=spawn_id, user_id=user_id, locked=1, verified=0, attempt_ms=cur_ms)
                     await _log_wild_audit_in_tx(
@@ -400,6 +506,8 @@ async def attempt_catch_wild(
                         species_id=species.id,
                         rarity=species.rarity,
                         outcome="WRONG_CAPTCHA",
+                        button_click_ms=button_click_ms,
+                        typing_ms=typing_ms,
                         reaction_ms=reaction_ms,
                         flagged_bot=0,
                         ts=ts,
@@ -408,7 +516,7 @@ async def attempt_catch_wild(
                     return {
                         "status": "WRONG_CAPTCHA",
                         "reaction_ms": reaction_ms,
-                        "message": "❌ Sai mã 4 ký tự trên ảnh! Bạn đã mất lượt bắt con Rồng Lạc này.",
+                        "message": "❌ Sai đáp án thử thách trên ảnh! Bạn đã mất lượt bắt con Rồng Lạc này.",
                     }
 
         if guessed_element != sp_row["answer_element"]:
@@ -422,6 +530,8 @@ async def attempt_catch_wild(
                     species_id=species.id,
                     rarity=species.rarity,
                     outcome="WRONG_ELEMENT",
+                    button_click_ms=button_click_ms,
+                    typing_ms=typing_ms,
                     reaction_ms=reaction_ms,
                     flagged_bot=0,
                     ts=ts,
@@ -467,7 +577,7 @@ async def attempt_catch_wild(
                 "status": "ESCAPED_NET",
                 "species_rarity": species.rarity,
                 "reaction_ms": reaction_ms,
-                "message": f"🕸️ Lưới Thường trượt mất con Rồng bậc **{species.rarity}**! Chờ 2s bấm thử lại (không cần nhập lại mã) hoặc tung **✨ Lưới Hoàng Kim (100%)**!",
+                "message": "🕸️ Lưới Thường trượt mất con Rồng Lạc bí ẩn! Chờ 2s bấm thử lại (không cần nhập lại mã) hoặc tung **✨ Lưới Hoàng Kim (100%)**!",
             }
 
         # Atomic claim guard
@@ -480,6 +590,11 @@ async def attempt_catch_wild(
             return {"status": "ALREADY_CLAIMED", "message": "Chậm tay 1 nhịp! Người khác vừa bắt mất."}
 
         if enforce_antibot:
+            suspicious = (
+                reaction_ms < 2000
+                or (button_click_ms > 0 and button_click_ms < 750)
+                or (typing_ms > 0 and typing_ms < 650)
+            )
             await _log_wild_audit_in_tx(
                 db,
                 spawn_id=spawn_id,
@@ -488,8 +603,10 @@ async def attempt_catch_wild(
                 species_id=species.id,
                 rarity=species.rarity,
                 outcome="CAUGHT",
+                button_click_ms=button_click_ms,
+                typing_ms=typing_ms,
                 reaction_ms=reaction_ms,
-                flagged_bot=1 if reaction_ms < 2000 else 0,
+                flagged_bot=1 if suspicious else 0,
                 ts=ts,
             )
 

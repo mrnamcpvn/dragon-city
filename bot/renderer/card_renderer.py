@@ -73,22 +73,45 @@ def _load_captcha_font(size: int = 34) -> ImageFont.FreeTypeFont | ImageFont.Ima
         return ImageFont.load_default()
 
 
-def _make_wild_captcha_data_uri(code: str) -> str:
-    """Generate a human-clear, anti-OCR distorted 4-char CAPTCHA badge as an inline data URI."""
+def _make_wild_captcha_data_uri(code: str, challenge: dict[str, Any] | None = None) -> str:
+    """
+    Generate a human-clear, anti-OCR distorted challenge image with IN-IMAGE Vietnamese instructions:
+      - COLOR_FILTER: 3 YELLOW target chars + 2 RED decoy chars
+      - MATH: mental arithmetic expression (e.g. '17 + 8 = ?')
+      - REVERSE: 4 chars to type right-to-left
+      - DIRECT: 4 chars to type left-to-right
+    """
     rng = random.SystemRandom()
-    w, h = 216, 64
-    bg_r, bg_g, bg_b = rng.randint(12, 26), rng.randint(18, 34), rng.randint(38, 60)
+    w, h = 268, 92
+    bg_r, bg_g, bg_b = rng.randint(12, 24), rng.randint(18, 32), rng.randint(38, 58)
     img = Image.new("RGBA", (w, h), (bg_r, bg_g, bg_b, 255))
     draw = ImageDraw.Draw(img)
 
+    spec = challenge or {
+        "mode": "DIRECT",
+        "prompt_vi": "GÕ ĐÚNG 4 KÝ TỰ",
+        "glyphs": [{"ch": ch, "role": "normal"} for ch in code[:6]],
+        "display_text": code[:6],
+    }
+    mode = str(spec.get("mode", "DIRECT"))
+    prompt_vi = str(spec.get("prompt_vi", "GÕ ĐÚNG 4 KÝ TỰ"))
+
     # Background noise dots & thin interference lines
-    for _ in range(70):
-        x, y = rng.randint(0, w - 1), rng.randint(0, h - 1)
+    for _ in range(85):
+        x, y = rng.randint(0, w - 1), rng.randint(24, h - 1)
         draw.point((x, y), fill=(rng.randint(70, 140), rng.randint(80, 150), rng.randint(110, 180), 160))
     for _ in range(4):
-        x1, y1 = rng.randint(0, w // 3), rng.randint(0, h)
-        x2, y2 = rng.randint(w * 2 // 3, w), rng.randint(0, h)
-        draw.line((x1, y1, x2, y2), fill=(rng.randint(80, 140), rng.randint(95, 160), rng.randint(130, 200), 140), width=2)
+        x1, y1 = rng.randint(0, w // 3), rng.randint(26, h - 2)
+        x2, y2 = rng.randint(w * 2 // 3, w - 1), rng.randint(26, h - 2)
+        draw.line((x1, y1, x2, y2), fill=(rng.randint(80, 140), rng.randint(95, 160), rng.randint(130, 200), 135), width=2)
+
+    # Top in-image instruction strip (forces Vision AI to read Vietnamese semantics, defeats plain OCR)
+    header_bg = (30, 41, 59, 245) if mode != "COLOR_FILTER" else (48, 38, 14, 245)
+    header_fg = (253, 224, 71, 255) if mode in ("COLOR_FILTER", "REVERSE") else (125, 211, 252, 255)
+    draw.rectangle((0, 0, w, 24), fill=header_bg)
+    draw.line((0, 24, w, 24), fill=(250, 204, 21, 140), width=1)
+    hfont = _load_captcha_font(13)
+    draw.text((w // 2, 12), prompt_vi, font=hfont, fill=header_fg, anchor="mm")
 
     palette = [
         (253, 224, 71, 255),
@@ -98,24 +121,48 @@ def _make_wild_captcha_data_uri(code: str) -> str:
         (253, 186, 116, 255),
         (248, 250, 252, 255),
     ]
-    font = _load_captcha_font(34)
-    start_x = 16
-    step_x = 46
-    for idx, ch in enumerate(code[:6]):
-        glyph = Image.new("RGBA", (54, 54), (0, 0, 0, 0))
-        gd = ImageDraw.Draw(glyph)
-        col = rng.choice(palette)
-        gd.text((10, 6), ch, font=font, fill=col)
-        rotated = glyph.rotate(rng.uniform(-17.0, 17.0), resample=Image.Resampling.BICUBIC, expand=False)
-        px = start_x + idx * step_x + rng.randint(-3, 3)
-        py = 5 + rng.randint(-4, 5)
-        img.alpha_composite(rotated, (px, py))
+
+    if mode == "MATH":
+        expr = str(spec.get("display_text", code))
+        tokens = [t for t in expr.split(" ") if t]
+        font = _load_captcha_font(31)
+        step_x = max(40, (w - 28) // max(1, len(tokens)))
+        start_x = max(12, (w - step_x * len(tokens)) // 2)
+        for idx, tok in enumerate(tokens):
+            glyph = Image.new("RGBA", (62, 56), (0, 0, 0, 0))
+            gd = ImageDraw.Draw(glyph)
+            col = (253, 224, 71, 255) if tok.isdigit() else (125, 211, 252, 255)
+            gd.text((31, 28), tok, font=font, fill=col, anchor="mm")
+            rotated = glyph.rotate(rng.uniform(-11.0, 11.0), resample=Image.Resampling.BICUBIC, expand=False)
+            px = start_x + idx * step_x + rng.randint(-2, 2) - 8
+            py = 28 + rng.randint(-3, 4)
+            img.alpha_composite(rotated, (px, py))
+    else:
+        glyphs = list(spec.get("glyphs") or [{"ch": ch, "role": "normal"} for ch in code[:6]])
+        n = max(1, len(glyphs))
+        font = _load_captcha_font(34 if n <= 4 else 32)
+        step_x = (w - 32) // n
+        start_x = 16
+        for idx, g in enumerate(glyphs):
+            ch = str(g["ch"])
+            role = str(g.get("role", "normal"))
+            glyph = Image.new("RGBA", (56, 56), (0, 0, 0, 0))
+            gd = ImageDraw.Draw(glyph)
+            if mode == "COLOR_FILTER":
+                col = (253, 224, 71, 255) if role == "target" else (244, 63, 94, 255)
+            else:
+                col = rng.choice(palette)
+            gd.text((28, 28), ch, font=font, fill=col, anchor="mm")
+            rotated = glyph.rotate(rng.uniform(-17.0, 17.0), resample=Image.Resampling.BICUBIC, expand=False)
+            px = start_x + idx * step_x + rng.randint(-3, 3) - 4
+            py = 28 + rng.randint(-4, 5)
+            img.alpha_composite(rotated, (px, py))
 
     # Subtle foreground strike-through lines to break simple glyph-box OCR
     for _ in range(2):
-        y1 = rng.randint(12, h - 12)
-        y2 = rng.randint(12, h - 12)
-        draw.line((8, y1, w - 8, y2), fill=(rng.randint(160, 220), rng.randint(170, 230), rng.randint(190, 240), 115), width=2)
+        y1 = rng.randint(32, h - 10)
+        y2 = rng.randint(32, h - 10)
+        draw.line((8, y1, w - 8, y2), fill=(rng.randint(160, 220), rng.randint(170, 230), rng.randint(190, 240), 105), width=2)
 
     buf = io.BytesIO()
     img.save(buf, format="PNG")
@@ -704,17 +751,19 @@ class CardRenderer:
         party_buff_active: bool = False,
         use_cache: bool = True,
         captcha_code: str = "",
+        challenge: dict[str, Any] | None = None,
     ) -> bytes:
-        """Render 880x480 Wild Chat Spawn silhouette + anti-pixel aura + distorted 4-char CAPTCHA."""
+        """Render 880x480 Wild Chat Spawn silhouette + anti-pixel aura + floating dynamic challenge."""
         species = self.catalog.dragons[species_id]
         sil_path = self.assets_dir / "dragons" / f"{species.id}_{species.slug}" / "silhouette.webp"
         sil_mtime = int(sil_path.stat().st_mtime) if sil_path.exists() else 0
 
-        # Unique per-spawn CAPTCHA renders bypass disk cache to avoid bloat & ensure fresh noise
-        effective_cache = use_cache and not bool(captcha_code)
+        # Unique per-spawn CAPTCHA renders bypass disk cache to avoid bloat & ensure fresh noise/position
+        has_challenge = bool(captcha_code or challenge)
+        effective_cache = use_cache and not has_challenge
         cache_key = self._cache_key(
             {
-                "v": 4,
+                "v": 5,
                 "kind": "wild_spawn",
                 "species_id": species_id,
                 "is_shiny": bool(is_shiny),
@@ -728,8 +777,20 @@ class CardRenderer:
                 return cached
 
         hint_el = self.catalog.elements[species.primary_element]
-        rng = random.SystemRandom() if captcha_code else random.Random(f"{species_id}:{is_shiny}")
-        captcha_uri = _make_wild_captcha_data_uri(captcha_code) if captcha_code else ""
+        rng = random.SystemRandom() if has_challenge else random.Random(f"{species_id}:{is_shiny}")
+        captcha_uri = _make_wild_captcha_data_uri(captcha_code, challenge=challenge) if has_challenge else ""
+
+        # Randomize floating CAPTCHA box corner + jitter to defeat fixed-coordinate crop scripts
+        corner = rng.choice(("tl", "tr", "bl", "br"))
+        hx = rng.randint(4, 34)
+        vy = rng.randint(6, 26)
+        pos_map = {
+            "tl": f"top:{vy}px; left:{hx}px;",
+            "tr": f"top:{vy}px; right:{hx}px;",
+            "bl": f"bottom:{vy}px; left:{hx}px;",
+            "br": f"bottom:{vy}px; right:{hx}px;",
+        }
+        captcha_style = pos_map[corner]
 
         tpl = self.env.get_template("wild_spawn.html")
         html_str = tpl.render(
@@ -738,8 +799,9 @@ class CardRenderer:
             party_buff_active=party_buff_active,
             silhouette_uri=self._to_data_uri(sil_path),
             captcha_uri=captcha_uri,
-            ring_dx=rng.randint(-42, 42),
-            ring_dy=rng.randint(-14, 14),
+            captcha_style=captcha_style,
+            ring_dx=rng.randint(-36, 36),
+            ring_dy=rng.randint(-12, 12),
             bg_x=rng.randint(36, 64),
             bg_y=rng.randint(38, 56),
         )

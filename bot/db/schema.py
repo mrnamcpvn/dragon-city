@@ -535,16 +535,18 @@ CREATE TABLE IF NOT EXISTS wild_spawn_attempts (
 );
 
 CREATE TABLE IF NOT EXISTS wild_catch_audit (
-    audit_id    INTEGER PRIMARY KEY AUTOINCREMENT,
-    spawn_id    INTEGER NOT NULL,
-    user_id     INTEGER NOT NULL,
-    username    TEXT    NOT NULL DEFAULT '',
-    species_id  TEXT    NOT NULL DEFAULT '',
-    rarity      TEXT    NOT NULL DEFAULT '',
-    outcome     TEXT    NOT NULL,
-    reaction_ms INTEGER NOT NULL DEFAULT 0,
-    flagged_bot INTEGER NOT NULL DEFAULT 0,
-    created_at  INTEGER NOT NULL
+    audit_id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    spawn_id        INTEGER NOT NULL,
+    user_id         INTEGER NOT NULL,
+    username        TEXT    NOT NULL DEFAULT '',
+    species_id      TEXT    NOT NULL DEFAULT '',
+    rarity          TEXT    NOT NULL DEFAULT '',
+    outcome         TEXT    NOT NULL,
+    button_click_ms INTEGER NOT NULL DEFAULT 0,
+    typing_ms       INTEGER NOT NULL DEFAULT 0,
+    reaction_ms     INTEGER NOT NULL DEFAULT 0,
+    flagged_bot     INTEGER NOT NULL DEFAULT 0,
+    created_at      INTEGER NOT NULL
 );
 """
 
@@ -655,6 +657,13 @@ async def open_db(db_path: Path | str) -> SerializedTxConnection:
         await conn.execute("ALTER TABLE wild_spawns ADD COLUMN spawned_at_ms INTEGER NOT NULL DEFAULT 0")
     if "reaction_ms" not in ws_cols:
         await conn.execute("ALTER TABLE wild_spawns ADD COLUMN reaction_ms INTEGER")
+
+    wa_cur = await conn.execute("PRAGMA table_info(wild_catch_audit)")
+    wa_cols = {str(r["name"]) for r in await wa_cur.fetchall()}
+    if "button_click_ms" not in wa_cols:
+        await conn.execute("ALTER TABLE wild_catch_audit ADD COLUMN button_click_ms INTEGER NOT NULL DEFAULT 0")
+    if "typing_ms" not in wa_cols:
+        await conn.execute("ALTER TABLE wild_catch_audit ADD COLUMN typing_ms INTEGER NOT NULL DEFAULT 0")
 
     pd_cur = await conn.execute("PRAGMA table_info(player_dragons)")
     pd_cols = {str(r["name"]) for r in await pd_cur.fetchall()}

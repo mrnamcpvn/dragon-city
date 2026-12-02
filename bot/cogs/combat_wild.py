@@ -169,10 +169,11 @@ class CombatWildCog(commands.Cog):
             is_shiny=sp["is_shiny"],
             party_buff_active=party_on,
             captcha_code=sp["captcha_code"],
+            challenge=sp.get("challenge"),
         )
         view = WildSpawnView(self.bot, sp["spawn_id"], sp["choices"])
         await channel.send(
-            content="🕸️ **Một con Rồng Lạc bí ẩn vừa bay ngang qua!** Nhanh tay chọn đúng Nguyên Tố & nhập **Mã 4 ký tự** trên ảnh để bắt!",
+            content="🕸️ **Một con Rồng Lạc bí ẩn vừa bay ngang qua!** Nhanh tay chọn đúng Nguyên Tố & giải **khung thử thách 🔐** trên ảnh để bắt!",
             file=self.bot.renderer.discord_file(png, "wild_spawn"),
             view=view,
         )

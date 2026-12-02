@@ -337,11 +337,11 @@
     </div>
   </div>
 
-  <div class="card">
-    <h2>🛡️ Nhật Ký Chống Tool Săn Rồng Lạc (Anti-Bot Reaction Audit)</h2>
+  <div class="card" style="margin-bottom:20px;">
+    <h2>🛡️ Nhật Ký Chống Tool Săn Rồng Lạc (Anti-Bot Split-Timing Audit)</h2>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>#</th><th>Spawn</th><th>Người Chơi</th><th>Rồng</th><th>Kết Quả</th><th>Phản Xạ (ms)</th><th>Trạng Thái</th></tr></thead>
+        <thead><tr><th>#</th><th>Spawn</th><th>Người Chơi</th><th>Rồng</th><th>Kết Quả</th><th>Bấm Nút (ms)</th><th>Gõ Mã (ms)</th><th>Tổng (ms)</th><th>Trạng Thái</th></tr></thead>
         <tbody>
           {% for a in wild_audit %}
           <tr>
@@ -350,6 +350,8 @@
             <td>{{ a.username or a.user_id }}</td>
             <td>#{{ a.species_id }} ({{ a.rarity }})</td>
             <td><code>{{ a.outcome }}</code></td>
+            <td style="font-weight:800; color:{{ '#f87171' if (a.button_click_ms and a.button_click_ms < 750) else '#cbd5e1' }};">{{ "{:,} ms".format(a.button_click_ms) if a.button_click_ms else "—" }}</td>
+            <td style="font-weight:800; color:{{ '#f87171' if (a.typing_ms and a.typing_ms < 650) else '#cbd5e1' }};">{{ "{:,} ms".format(a.typing_ms) if a.typing_ms else "—" }}</td>
             <td style="font-weight:800; color:{{ '#f87171' if a.reaction_ms < 2000 else '#4ade80' }};">{{ "{:,}".format(a.reaction_ms) }} ms</td>
             <td>
               {% if a.flagged_bot %}
@@ -360,7 +362,7 @@
             </td>
           </tr>
           {% else %}
-          <tr><td colspan="7" style="color:#94a3b8;">Chưa có dữ liệu săn Rồng Lạc nào được ghi nhận.</td></tr>
+          <tr><td colspan="9" style="color:#94a3b8;">Chưa có dữ liệu săn Rồng Lạc nào được ghi nhận.</td></tr>
           {% endfor %}
         </tbody>
       </table>
