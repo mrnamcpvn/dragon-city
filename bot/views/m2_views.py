@@ -153,8 +153,8 @@ async def _execute_wild_catch(
 
 class _WildCatchCaptchaModal(discord.ui.Modal, title="🔐 Xác Minh Bắt Rồng Lạc"):
     code_input = discord.ui.TextInput(
-        label="Nhập đáp án theo yêu cầu trong khung 🔐 trên ảnh",
-        placeholder="Đọc kỹ dòng hướng dẫn trong khung thử thách trên ảnh...",
+        label="Đáp án khung thử thách 🔐 trên ảnh",
+        placeholder="Đọc kỹ dòng hướng dẫn trong khung trên ảnh...",
         required=True,
         min_length=1,
         max_length=8,

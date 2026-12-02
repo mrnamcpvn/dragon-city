@@ -249,3 +249,12 @@ async def test_wild_split_timing_catches_sleep_bots_fast_click_and_fast_submit(t
         assert by_user["RealHuman"]["typing_ms"] == 2100
     finally:
         await db.close()
+
+
+def test_wild_captcha_modal_discord_field_length_limits():
+    from bot.views.m2_views import _WildCatchCaptchaModal
+
+    # Discord API strictly rejects Modal title > 45, TextInput label > 45, placeholder > 100
+    assert 1 <= len(_WildCatchCaptchaModal.title) <= 45
+    assert 1 <= len(_WildCatchCaptchaModal.code_input.label) <= 45
+    assert len(_WildCatchCaptchaModal.code_input.placeholder or "") <= 100
