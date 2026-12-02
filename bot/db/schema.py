@@ -522,6 +522,29 @@ CREATE TABLE IF NOT EXISTS web_login_codes (
     used        INTEGER NOT NULL DEFAULT 0,
     created_at  INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS wild_spawn_attempts (
+    spawn_id        INTEGER NOT NULL REFERENCES wild_spawns(spawn_id) ON DELETE CASCADE,
+    user_id         INTEGER NOT NULL,
+    locked          INTEGER NOT NULL DEFAULT 0,
+    verified        INTEGER NOT NULL DEFAULT 0,
+    last_attempt_ms INTEGER NOT NULL DEFAULT 0,
+    attempts_count  INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (spawn_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS wild_catch_audit (
+    audit_id    INTEGER PRIMARY KEY AUTOINCREMENT,
+    spawn_id    INTEGER NOT NULL,
+    user_id     INTEGER NOT NULL,
+    username    TEXT    NOT NULL DEFAULT '',
+    species_id  TEXT    NOT NULL DEFAULT '',
+    rarity      TEXT    NOT NULL DEFAULT '',
+    outcome     TEXT    NOT NULL,
+    reaction_ms INTEGER NOT NULL DEFAULT 0,
+    flagged_bot INTEGER NOT NULL DEFAULT 0,
+    created_at  INTEGER NOT NULL
+);
 """
 
 
@@ -622,6 +645,15 @@ async def open_db(db_path: Path | str) -> SerializedTxConnection:
         await conn.execute("ALTER TABLE alliance_member_profiles ADD COLUMN kicked_from_alliance TEXT")
     if "kicked_until" not in amp_cols:
         await conn.execute("ALTER TABLE alliance_member_profiles ADD COLUMN kicked_until INTEGER NOT NULL DEFAULT 0")
+
+    ws_cur = await conn.execute("PRAGMA table_info(wild_spawns)")
+    ws_cols = {str(r["name"]) for r in await ws_cur.fetchall()}
+    if "captcha_code" not in ws_cols:
+        await conn.execute("ALTER TABLE wild_spawns ADD COLUMN captcha_code TEXT NOT NULL DEFAULT ''")
+    if "spawned_at_ms" not in ws_cols:
+        await conn.execute("ALTER TABLE wild_spawns ADD COLUMN spawned_at_ms INTEGER NOT NULL DEFAULT 0")
+    if "reaction_ms" not in ws_cols:
+        await conn.execute("ALTER TABLE wild_spawns ADD COLUMN reaction_ms INTEGER")
 
     # Migrate legacy race_progress CHECK (lap BETWEEN 1 AND 5) -> (lap BETWEEN 1 AND 15) without losing progress
     rp_cur = await conn.execute(

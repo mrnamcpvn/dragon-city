@@ -259,6 +259,36 @@
   </div>
 
   <div class="card">
+    <h2>🛡️ Nhật Ký Chống Tool Săn Rồng Lạc (Anti-Bot Reaction Audit)</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>#</th><th>Spawn</th><th>Người Chơi</th><th>Rồng</th><th>Kết Quả</th><th>Phản Xạ (ms)</th><th>Trạng Thái</th></tr></thead>
+        <tbody>
+          {% for a in wild_audit %}
+          <tr>
+            <td>#{{ a.audit_id }}</td>
+            <td>#{{ a.spawn_id }}</td>
+            <td>{{ a.username or a.user_id }}</td>
+            <td>#{{ a.species_id }} ({{ a.rarity }})</td>
+            <td><code>{{ a.outcome }}</code></td>
+            <td style="font-weight:800; color:{{ '#f87171' if a.reaction_ms < 2000 else '#4ade80' }};">{{ "{:,}".format(a.reaction_ms) }} ms</td>
+            <td>
+              {% if a.flagged_bot %}
+                <span style="color:#f87171; font-weight:900;">🚨 NGHI TOOL</span>
+              {% else %}
+                <span style="color:#86efac; font-weight:700;">✅ Người thật</span>
+              {% endif %}
+            </td>
+          </tr>
+          {% else %}
+          <tr><td colspan="7" style="color:#94a3b8;">Chưa có dữ liệu săn Rồng Lạc nào được ghi nhận.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card">
     <h2>📒 Sổ Cái Giao Dịch Gần Nhất (Currency Ledger — Single Source of Truth)</h2>
     <div class="table-wrap">
       <table>

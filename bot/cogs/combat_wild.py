@@ -40,7 +40,7 @@ from bot.engine.team_engine import (
     resolve_battle_team,
     set_team_slot,
 )
-from bot.engine.wild_spawn import record_wild_spawn_activity, spawn_wild_dragon
+from bot.engine.wild_spawn import mark_wild_spawn_sent, record_wild_spawn_activity, spawn_wild_dragon
 from bot.engine.world_boss_engine import get_world_boss_snapshot
 from bot.views.duel_views import DuelLobbyView, build_duel_lobby_embed
 from bot.views.m2_views import ArenaRefillView, Battle3v3View, WildSpawnView
@@ -165,14 +165,18 @@ class CombatWildCog(commands.Cog):
             forced_rarity=forced_rarity,
         )
         png = await self.bot.renderer.render_wild_spawn(
-            sp["species_id"], is_shiny=sp["is_shiny"], party_buff_active=party_on
+            sp["species_id"],
+            is_shiny=sp["is_shiny"],
+            party_buff_active=party_on,
+            captcha_code=sp["captcha_code"],
         )
         view = WildSpawnView(self.bot, sp["spawn_id"], sp["choices"])
         await channel.send(
-            content="🕸️ **Một con Rồng Lạc bí ẩn vừa bay ngang qua!** Ai nhanh tay chọn đúng Nguyên Tố Chính sẽ bắt được!",
+            content="🕸️ **Một con Rồng Lạc bí ẩn vừa bay ngang qua!** Nhanh tay chọn đúng Nguyên Tố & nhập **Mã 4 ký tự** trên ảnh để bắt!",
             file=self.bot.renderer.discord_file(png, "wild_spawn"),
             view=view,
         )
+        await mark_wild_spawn_sent(self.bot.db, sp["spawn_id"])
         return sp
 
     @app_commands.command(name="ronglac", description="[Admin] Thả ngay 1 con Rồng Lạc sự kiện trên kênh (tùy chọn C/R/VR/E/L).")

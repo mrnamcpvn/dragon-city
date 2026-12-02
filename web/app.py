@@ -35,6 +35,7 @@ from bot.engine.race_engine import (
     start_heroic_race,
 )
 from bot.engine.vip_engine import backfill_vip_from_ledger, record_vip_donation
+from bot.engine.wild_spawn import get_wild_audit_logs
 from bot.engine.world_boss_engine import _vn_day_key
 from web.counter_guide import build_counter_guide_context
 from web.routes.portal import router as portal_router
@@ -151,6 +152,7 @@ async def admin_dashboard(request: Request, msg: str = "", err: str = "", select
         )
         wb_row = await wb_cur.fetchone()
         today_boss = dict(wb_row) if wb_row is not None else None
+        wild_audit = await get_wild_audit_logs(db, limit=30)
     finally:
         await db.close()
 
@@ -163,6 +165,7 @@ async def admin_dashboard(request: Request, msg: str = "", err: str = "", select
         {
             "players": players,
             "ledger": ledger,
+            "wild_audit": wild_audit,
             "dragons": dragons_sorted,
             "heroics": heroics,
             "elements": catalog.elements,

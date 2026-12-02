@@ -5,6 +5,7 @@ import base64
 import hashlib
 import io
 import json
+import random
 import time
 from collections import OrderedDict
 from pathlib import Path
@@ -12,7 +13,7 @@ from typing import Any
 
 import discord
 from jinja2 import Environment, FileSystemLoader, select_autoescape
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFont
 
 from bot.engine.catalog import (
     GameCatalog,
@@ -51,6 +52,74 @@ def _read_or_make_thumb_webp(src: Path, thumb_path: Path, max_dim: int) -> bytes
         out = buf.getvalue()
     _write_bytes_safe(thumb_path, out)
     return out
+
+
+def _load_captcha_font(size: int = 34) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+    candidates = (
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+        "C:/Windows/Fonts/segoeuib.ttf",
+        "C:/Windows/Fonts/arialbd.ttf",
+    )
+    for fp in candidates:
+        if Path(fp).exists():
+            try:
+                return ImageFont.truetype(fp, size=size)
+            except Exception:
+                pass
+    try:
+        return ImageFont.load_default(size=size)
+    except TypeError:
+        return ImageFont.load_default()
+
+
+def _make_wild_captcha_data_uri(code: str) -> str:
+    """Generate a human-clear, anti-OCR distorted 4-char CAPTCHA badge as an inline data URI."""
+    rng = random.SystemRandom()
+    w, h = 216, 64
+    bg_r, bg_g, bg_b = rng.randint(12, 26), rng.randint(18, 34), rng.randint(38, 60)
+    img = Image.new("RGBA", (w, h), (bg_r, bg_g, bg_b, 255))
+    draw = ImageDraw.Draw(img)
+
+    # Background noise dots & thin interference lines
+    for _ in range(70):
+        x, y = rng.randint(0, w - 1), rng.randint(0, h - 1)
+        draw.point((x, y), fill=(rng.randint(70, 140), rng.randint(80, 150), rng.randint(110, 180), 160))
+    for _ in range(4):
+        x1, y1 = rng.randint(0, w // 3), rng.randint(0, h)
+        x2, y2 = rng.randint(w * 2 // 3, w), rng.randint(0, h)
+        draw.line((x1, y1, x2, y2), fill=(rng.randint(80, 140), rng.randint(95, 160), rng.randint(130, 200), 140), width=2)
+
+    palette = [
+        (253, 224, 71, 255),
+        (125, 211, 252, 255),
+        (249, 168, 212, 255),
+        (134, 239, 172, 255),
+        (253, 186, 116, 255),
+        (248, 250, 252, 255),
+    ]
+    font = _load_captcha_font(34)
+    start_x = 16
+    step_x = 46
+    for idx, ch in enumerate(code[:6]):
+        glyph = Image.new("RGBA", (54, 54), (0, 0, 0, 0))
+        gd = ImageDraw.Draw(glyph)
+        col = rng.choice(palette)
+        gd.text((10, 6), ch, font=font, fill=col)
+        rotated = glyph.rotate(rng.uniform(-17.0, 17.0), resample=Image.Resampling.BICUBIC, expand=False)
+        px = start_x + idx * step_x + rng.randint(-3, 3)
+        py = 5 + rng.randint(-4, 5)
+        img.alpha_composite(rotated, (px, py))
+
+    # Subtle foreground strike-through lines to break simple glyph-box OCR
+    for _ in range(2):
+        y1 = rng.randint(12, h - 12)
+        y2 = rng.randint(12, h - 12)
+        draw.line((8, y1, w - 8, y2), fill=(rng.randint(160, 220), rng.randint(170, 230), rng.randint(190, 240), 115), width=2)
+
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return f"data:image/png;base64,{base64.b64encode(buf.getvalue()).decode('ascii')}"
 
 
 class CardRenderer:
@@ -634,15 +703,18 @@ class CardRenderer:
         is_shiny: bool = False,
         party_buff_active: bool = False,
         use_cache: bool = True,
+        captcha_code: str = "",
     ) -> bytes:
-        """Render 880x480 Wild Chat Spawn silhouette + elemental color clue."""
+        """Render 880x480 Wild Chat Spawn silhouette + anti-pixel aura + distorted 4-char CAPTCHA."""
         species = self.catalog.dragons[species_id]
         sil_path = self.assets_dir / "dragons" / f"{species.id}_{species.slug}" / "silhouette.webp"
         sil_mtime = int(sil_path.stat().st_mtime) if sil_path.exists() else 0
 
+        # Unique per-spawn CAPTCHA renders bypass disk cache to avoid bloat & ensure fresh noise
+        effective_cache = use_cache and not bool(captcha_code)
         cache_key = self._cache_key(
             {
-                "v": 2,
+                "v": 3,
                 "kind": "wild_spawn",
                 "species_id": species_id,
                 "is_shiny": bool(is_shiny),
@@ -650,13 +722,15 @@ class CardRenderer:
                 "sil_mtime": sil_mtime,
             }
         )
-        if use_cache:
+        if effective_cache:
             cached = self._cache_get(cache_key)
             if cached is not None:
                 return cached
 
         hint_el = self.catalog.elements[species.primary_element]
         rarity = RARITY_META[species.rarity]
+        rng = random.SystemRandom() if captcha_code else random.Random(f"{species_id}:{is_shiny}")
+        captcha_uri = _make_wild_captcha_data_uri(captcha_code) if captcha_code else ""
 
         tpl = self.env.get_template("wild_spawn.html")
         html_str = tpl.render(
@@ -666,9 +740,14 @@ class CardRenderer:
             is_shiny=is_shiny,
             party_buff_active=party_buff_active,
             silhouette_uri=self._to_data_uri(sil_path),
+            captcha_uri=captcha_uri,
+            ring_dx=rng.randint(-42, 42),
+            ring_dy=rng.randint(-14, 14),
+            bg_x=rng.randint(36, 64),
+            bg_y=rng.randint(38, 56),
         )
         img_bytes = await self.pool.render_html(html_str, width=880, height=480, selector="#canvas")
-        if use_cache:
+        if effective_cache:
             await self._cache_set(cache_key, img_bytes, persist_disk=True)
         return img_bytes
 

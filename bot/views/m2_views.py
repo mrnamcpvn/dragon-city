@@ -19,7 +19,7 @@ from bot.engine.economy import InsufficientFundsError, ensure_player
 from bot.engine.perk_rank_engine import record_dragon_kills
 from bot.engine.quest_engine import format_quest_credit_note, record_quest_action
 from bot.engine.race_engine import format_race_credit_note, record_race_action
-from bot.engine.wild_spawn import attempt_catch_wild
+from bot.engine.wild_spawn import attempt_catch_wild, get_wild_user_attempt_state
 
 if TYPE_CHECKING:
     from bot.main import DragonRealmBot
@@ -98,6 +98,97 @@ def build_fast_battle_embed(catalog: Any, state: BattleState, title: str) -> dis
     return emb
 
 
+async def _execute_wild_catch(
+    bot: "DragonRealmBot",
+    view: discord.ui.View,
+    spawn_message: discord.Message | None,
+    interaction: discord.Interaction,
+    spawn_id: int,
+    element_code: str,
+    use_golden: bool,
+    captcha_input: str | None,
+) -> None:
+    await ensure_player(bot.db, interaction.user.id, interaction.user.display_name)
+    res = await attempt_catch_wild(
+        bot.db,
+        bot.catalog,
+        interaction.user.id,
+        spawn_id,
+        element_code,
+        use_golden_net=use_golden,
+        captcha_input=captcha_input,
+        enforce_antibot=True,
+        username=interaction.user.display_name,
+    )
+    if res["status"] != "CAUGHT":
+        await interaction.followup.send(res["message"], ephemeral=True)
+        return
+
+    for child in view.children:
+        child.disabled = True
+    shiny_txt = " ✨ **SHINY ĐỘT BIẾN!**" if res["is_shiny"] else ""
+    deliv = (
+        f"vào **Ô Ấp #{res['hatch_slot_index']}**"
+        if res["delivered_as"] == "EGG"
+        else f"quy đổi thành **+{res['orbs_granted']} Mảnh Rồng** (do Nhà Ấp đầy)"
+    )
+    r_res = await record_race_action(bot.db, interaction.user.id, "catch_wild", amount=1)
+    race_note = format_race_credit_note(r_res)
+    react_sec = res.get("reaction_ms", 0) / 1000.0
+    speed_tag = f" • ⏱️ `{react_sec:.1f}s`" if react_sec > 0 else ""
+    card = await bot.renderer.render_dragon_card(res["species_id"], level=1, stars=0, is_shiny=res["is_shiny"])
+    if spawn_message is not None:
+        try:
+            await spawn_message.edit(
+                content=f"🎉 **{interaction.user.display_name}** đã bắt thành công **{res['name_vi']}** ({res['rarity']}){shiny_txt} ({deliv}){speed_tag}!{race_note}",
+                attachments=[bot.renderer.discord_file(card, "caught")],
+                view=view,
+            )
+        except Exception:
+            pass
+    await interaction.followup.send(f"🕸️ Bắt thành công **{res['name_vi']}** {deliv}{speed_tag}!{race_note}", ephemeral=True)
+
+
+class _WildCatchCaptchaModal(discord.ui.Modal, title="🔐 Nhập Mã 4 Ký Tự Trên Ảnh Rồng Lạc"):
+    code_input = discord.ui.TextInput(
+        label="Mã Bắt Rồng (4 ký tự ở khung góc dưới phải)",
+        placeholder="Ví dụ: K7M4 (không phân biệt hoa/thường)",
+        required=True,
+        min_length=4,
+        max_length=6,
+    )
+
+    def __init__(
+        self,
+        bot: "DragonRealmBot",
+        view: discord.ui.View,
+        spawn_message: discord.Message | None,
+        spawn_id: int,
+        element_code: str,
+        use_golden: bool,
+    ) -> None:
+        super().__init__()
+        self.bot = bot
+        self.parent_view = view
+        self.spawn_message = spawn_message
+        self.spawn_id = spawn_id
+        self.element_code = element_code
+        self.use_golden = use_golden
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        await interaction.response.defer(ephemeral=True)
+        await _execute_wild_catch(
+            self.bot,
+            self.parent_view,
+            self.spawn_message,
+            interaction,
+            self.spawn_id,
+            self.element_code,
+            self.use_golden,
+            captcha_input=self.code_input.value,
+        )
+
+
 class WildElementButton(discord.ui.Button):
     def __init__(self, bot: "DragonRealmBot", spawn_id: int, element_code: str, use_golden: bool = False, row: int = 0) -> None:
         el = bot.catalog.elements[element_code]
@@ -114,41 +205,36 @@ class WildElementButton(discord.ui.Button):
         self.use_golden = use_golden
 
     async def callback(self, interaction: discord.Interaction) -> None:
-        await interaction.response.defer(ephemeral=True)
-        await ensure_player(self.bot.db, interaction.user.id, interaction.user.display_name)
-        res = await attempt_catch_wild(
-            self.bot.db,
-            self.bot.catalog,
-            interaction.user.id,
-            self.spawn_id,
-            self.element_code,
-            use_golden_net=self.use_golden,
-        )
-        if res["status"] != "CAUGHT":
-            await interaction.followup.send(res["message"], ephemeral=True)
-            return
-
-        # Disable all buttons on the public spawn message & reveal the caught dragon!
-        for child in self.view.children:
-            child.disabled = True
-        shiny_txt = " ✨ **SHINY ĐỘT BIẾN!**" if res["is_shiny"] else ""
-        deliv = (
-            f"vào **Ô Ấp #{res['hatch_slot_index']}**"
-            if res["delivered_as"] == "EGG"
-            else f"quy đổi thành **+{res['orbs_granted']} Mảnh Rồng** (do Nhà Ấp đầy)"
-        )
-        r_res = await record_race_action(self.bot.db, interaction.user.id, "catch_wild", amount=1)
-        race_note = format_race_credit_note(r_res)
-        card = await self.bot.renderer.render_dragon_card(res["species_id"], level=1, stars=0, is_shiny=res["is_shiny"])
-        try:
-            await interaction.message.edit(
-                content=f"🎉 **{interaction.user.display_name}** đã bắt thành công **{res['name_vi']}** ({res['rarity']}){shiny_txt} ({deliv})!{race_note}",
-                attachments=[self.bot.renderer.discord_file(card, "caught")],
-                view=self.view,
+        att = await get_wild_user_attempt_state(self.bot.db, self.spawn_id, interaction.user.id)
+        if att["locked"]:
+            await interaction.response.send_message(
+                "🚫 Bạn đã đoán sai ở con Rồng Lạc này nên mất lượt rồi — chờ con tiếp theo nhé!",
+                ephemeral=True,
             )
-        except Exception:
-            pass
-        await interaction.followup.send(f"🕸️ Bắt thành công **{res['name_vi']}** {deliv}!{race_note}", ephemeral=True)
+            return
+        if att["verified"]:
+            await interaction.response.defer(ephemeral=True)
+            await _execute_wild_catch(
+                self.bot,
+                self.view,
+                interaction.message,
+                interaction,
+                self.spawn_id,
+                self.element_code,
+                self.use_golden,
+                captcha_input=None,
+            )
+            return
+        await interaction.response.send_modal(
+            _WildCatchCaptchaModal(
+                self.bot,
+                self.view,
+                interaction.message,
+                self.spawn_id,
+                self.element_code,
+                self.use_golden,
+            )
+        )
 
 
 class WildSpawnView(discord.ui.View):
