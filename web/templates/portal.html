@@ -157,6 +157,24 @@
     width: 100%; padding: 9px 10px; border-radius: 10px; background: #0c1124;
     border: 1px solid #334155; color: #f8fafc; font-size: 13px;
   }
+  .trade-pill {
+    padding: 6px 13px; border-radius: 999px; border: 1px solid #334155; background: #0c1124;
+    color: #cbd5e1; font-size: 12.5px; font-weight: 800; cursor: pointer;
+  }
+  .trade-pill.active { background: #f59e0b; color: #090d1a; border-color: #f59e0b; }
+  .trade-form-grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; margin-bottom: 16px;
+  }
+  .trade-form-box {
+    background: rgba(10,15,32,0.82); border: 1px solid rgba(255,255,255,0.1); border-radius: 14px; padding: 14px;
+  }
+  .trade-form-box select, .trade-form-box input {
+    width: 100%; max-width: 100%; min-width: 0; padding: 8px 10px; border-radius: 9px;
+    background: #0c1124; border: 1px solid #334155; color: #f8fafc; font-size: 13px; margin-top: 6px;
+  }
+  .trade-toast { padding: 10px 14px; border-radius: 10px; font-size: 13px; font-weight: 700; margin-bottom: 12px; }
+  .trade-toast.ok { background: rgba(34,197,94,0.18); border: 1px solid #22c55e; color: #bbf7d0; }
+  .trade-toast.err { background: rgba(239,68,68,0.18); border: 1px solid #ef4444; color: #fecaca; }
 </style>
 </head>
 <body>
@@ -170,9 +188,10 @@
   <div class="tabs">
     <button class="tab-btn active" data-tab="book" onclick="switchTab('book', this)">📖 Dragon Book (126)</button>
     <button class="tab-btn" data-tab="my" onclick="switchTab('my', this)">🧬 Của Tôi &amp; Lai Thông Minh</button>
+    <button class="tab-btn" data-tab="trade" onclick="switchTab('trade', this)">🏪 Chợ Trade</button>
     <button class="tab-btn" data-tab="counter" onclick="switchTab('counter', this)">⚔️ Bảng Khắc Chế &amp; Boss</button>
     <button class="tab-btn" data-tab="gacha" onclick="switchTab('gacha', this)">🎁 Sân Khấu Gacha</button>
-    <button class="tab-btn" data-tab="live" onclick="switchTab('live', this)">🏆 Heroic Race &amp; Chợ Trade</button>
+    <button class="tab-btn" data-tab="live" onclick="switchTab('live', this)">🏆 BXH &amp; Heroic Race</button>
     <a class="admin-link" href="/wiki" style="background:rgba(245,158,11,0.22); color:#fde047; border:1px solid rgba(250,204,21,0.45);">📚 Wiki</a>
     <a class="admin-link" href="/admin">⚙️ Admin</a>
     <div id="player-auth-bar" class="auth-bar">
@@ -244,6 +263,26 @@
     </div>
   </section>
 
+  <!-- TAB TRADE MARKET (PUBLIC VIEW + LOGGED-IN ACTIONS) -->
+  <section id="tab-trade" class="panel">
+    <div class="live-card">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:12px;">
+        <h2 style="margin:0;">🏪 Chợ Giao Dịch Toàn Server (Rồng • Trái Cây • Đổi Mảnh)</h2>
+        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+          <button class="trade-pill active" data-pf="ALL" onclick="setPortalTradeFilter('ALL', this)">🔥 Tất Cả (<span id="pt-cnt-all">0</span>)</button>
+          <button class="trade-pill" data-pf="DRAGON" onclick="setPortalTradeFilter('DRAGON', this)">🐉 Rồng (<span id="pt-cnt-dragon">0</span>)</button>
+          <button class="trade-pill" data-pf="FOOD" onclick="setPortalTradeFilter('FOOD', this)">🍖 Trái Cây (<span id="pt-cnt-food">0</span>)</button>
+          <button class="trade-pill" data-pf="ORB" onclick="setPortalTradeFilter('ORB', this)">🔮 Đổi Mảnh (<span id="pt-cnt-orb">0</span>)</button>
+          <button class="btn-sm sec" onclick="loadPortalTrades()">🔄 Làm Mới</button>
+        </div>
+      </div>
+
+      <div id="portal-trade-toast" style="display:none;"></div>
+      <div id="portal-trade-sell-box"></div>
+      <div id="portal-trade-table" style="overflow-x:auto;">Đang tải danh sách giao dịch...</div>
+    </div>
+  </section>
+
   <!-- TAB 3: LIVE HEROIC RACE & TRADE -->
   <section id="tab-live" class="panel">
     <div class="live-grid">
@@ -300,6 +339,7 @@ function switchTab(id, btn) {
   }
   if (id === 'live') loadLive();
   if (id === 'my') loadMe();
+  if (id === 'trade') loadPortalTrades();
 }
 
 async function initPortal() {
@@ -317,6 +357,7 @@ async function initPortal() {
   renderBook();
   const params = new URLSearchParams(window.location.search);
   if (params.get('tab') === 'my') switchTab('my');
+  else if (params.get('tab') === 'trade') switchTab('trade');
 }
 
 async function loadMe() {
@@ -327,6 +368,8 @@ async function loadMe() {
     renderAuthBar();
     renderMyRealm();
     updateRealGachaBtn();
+    renderPortalSellForms();
+    if (PORTAL_TRADE_SNAP) renderPortalTrades();
   } catch (e) {}
 }
 
@@ -689,6 +732,239 @@ async function loadLive() {
     <table><thead><tr><th>ID</th><th>Người Đăng</th><th>Đưa Ra</th><th>Muốn Nhận</th></tr></thead><tbody>
       ${data.trades.map(t => `<tr><td>#${t.trade_id}</td><td>${t.proposer_name}</td><td>${t.amount}x ${t.give_name}</td><td>${t.amount}x ${t.want_name}</td></tr>`).join('')}
     </tbody></table>` : '<p style="color:#94a3b8;">Chưa có lệnh trao đổi mảnh nào đang mở.</p>';
+}
+
+let PORTAL_TRADE_SNAP = null;
+let PORTAL_TRADE_FILTER = 'ALL';
+
+function escP(s) {
+  return String(s == null ? '' : s)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function setPortalTradeFilter(f, btn) {
+  PORTAL_TRADE_FILTER = f;
+  document.querySelectorAll('#tab-trade .trade-pill').forEach(b => b.classList.remove('active'));
+  if (btn) btn.classList.add('active');
+  renderPortalTrades();
+}
+
+function showPortalTradeToast(msg, ok = true) {
+  const el = document.getElementById('portal-trade-toast');
+  if (!el) return;
+  el.style.display = 'block';
+  el.className = 'trade-toast ' + (ok ? 'ok' : 'err');
+  el.textContent = (ok ? '✅ ' : '⚠️ ') + msg;
+}
+
+function renderPortalSellForms() {
+  const box = document.getElementById('portal-trade-sell-box');
+  if (!box) return;
+  if (!ME_DATA || !ME_DATA.logged_in) {
+    box.innerHTML = `<p style="color:#94a3b8; font-size:13px; margin-bottom:12px;">💡 Bạn đang ở chế độ xem công khai. Đăng nhập bằng mã <code>/web</code> ở góc phải trên để <strong>Mua Rồng / Trái Cây</strong>, <strong>Khớp Đổi Mảnh</strong> hoặc <strong>Đăng Bán</strong> trực tiếp ngay trên Web!</p>`;
+    return;
+  }
+  const p = ME_DATA.player;
+  const drOpts = (ME_DATA.dragons || []).map(d =>
+    `<option value="${d.dragon_uid}">#${d.species_id} ${escP(d.name_vi)} (${d.rarity} • Lv.${d.level}${d.stars ? ' ' + d.stars + '★' : ''})</option>`
+  ).join('');
+  box.innerHTML = `
+    <div style="font-size:12.5px; color:#86efac; margin-bottom:10px;">
+      👤 Đang giao dịch bằng tài khoản <strong>${escP(p.username)}</strong> • 🪙 <strong>${p.gold.toLocaleString()}</strong> • 🍖 <strong>${p.food.toLocaleString()}</strong> • 💎 <strong>${p.gems.toLocaleString()}</strong>
+    </div>
+    <div class="trade-form-grid">
+      <div class="trade-form-box">
+        <strong style="color:#fde047; font-size:13.5px;">🐉 Đăng Bán Rồng Nhanh</strong>
+        <select id="pt-sell-dragon-uid">${drOpts}</select>
+        <div style="display:flex; gap:8px; margin-top:6px;">
+          <select id="pt-sell-dragon-curr" style="margin-top:0; max-width:130px;">
+            <option value="gold">🪙 Vàng</option>
+            <option value="gems">💎 Gems</option>
+          </select>
+          <input id="pt-sell-dragon-price" type="number" min="1" placeholder="Giá bán" value="5000" style="margin-top:0;">
+          <button class="btn-sm" style="white-space:nowrap;" onclick="portalSellDragon()">Đăng Bán</button>
+        </div>
+      </div>
+      <div class="trade-form-box">
+        <strong style="color:#4ade80; font-size:13.5px;">🍖 Đăng Bán Trái Cây Nhanh</strong>
+        <input id="pt-sell-food-amt" type="number" min="500" max="200000" step="500" value="5000" placeholder="Số Trái Cây (500–200,000)">
+        <div style="display:flex; gap:8px; margin-top:6px;">
+          <select id="pt-sell-food-curr" style="margin-top:0; max-width:130px;">
+            <option value="gold">🪙 Vàng</option>
+            <option value="gems">💎 Gems</option>
+          </select>
+          <input id="pt-sell-food-price" type="number" min="1" placeholder="Giá bán" value="10000" style="margin-top:0;">
+          <button class="btn-sm" style="white-space:nowrap;" onclick="portalSellFood()">Đăng Bán</button>
+        </div>
+      </div>
+    </div>`;
+}
+
+async function loadPortalTrades() {
+  renderPortalSellForms();
+  const res = await fetch('/api/portal/trades').then(r => r.json());
+  if (res.ok) {
+    PORTAL_TRADE_SNAP = res;
+    renderPortalTrades();
+  }
+}
+
+function renderPortalTrades() {
+  const wrap = document.getElementById('portal-trade-table');
+  if (!wrap || !PORTAL_TRADE_SNAP) return;
+
+  const snap = PORTAL_TRADE_SNAP;
+  const openAll = (snap.open_market_count || 0) + (snap.open_orb_count || 0);
+  const elAll = document.getElementById('pt-cnt-all'); if (elAll) elAll.textContent = String(openAll);
+  const elDr = document.getElementById('pt-cnt-dragon'); if (elDr) elDr.textContent = String(snap.open_dragon_count || 0);
+  const elFd = document.getElementById('pt-cnt-food'); if (elFd) elFd.textContent = String(snap.open_food_count || 0);
+  const elOb = document.getElementById('pt-cnt-orb'); if (elOb) elOb.textContent = String(snap.open_orb_count || 0);
+
+  const meUid = (ME_DATA && ME_DATA.logged_in) ? Number(ME_DATA.player.user_id) : 0;
+  const rows = [];
+  for (const m of (snap.market_listings || [])) {
+    if (PORTAL_TRADE_FILTER === 'DRAGON' && m.item_type !== 'DRAGON') continue;
+    if (PORTAL_TRADE_FILTER === 'FOOD' && m.item_type !== 'FOOD') continue;
+    if (PORTAL_TRADE_FILTER === 'ORB') continue;
+    rows.push({ kind: 'market', ts: m.created_at, data: m });
+  }
+  for (const o of (snap.orb_trades || [])) {
+    if (PORTAL_TRADE_FILTER === 'DRAGON' || PORTAL_TRADE_FILTER === 'FOOD') continue;
+    rows.push({ kind: 'orb', ts: o.created_at, data: o });
+  }
+  rows.sort((a, b) => b.ts - a.ts);
+
+  if (!rows.length) {
+    wrap.innerHTML = `<p style="color:#94a3b8; font-size:13px;">Hiện chưa có tin giao dịch nào đang mở trong mục này.</p>`;
+    return;
+  }
+
+  const trs = rows.map(item => {
+    if (item.kind === 'market') {
+      const m = item.data;
+      const typeTxt = m.item_type === 'DRAGON' ? '🐉 Rồng' : '🍖 Trái Cây';
+      const itemCell = m.item_type === 'DRAGON'
+        ? `${m.sprite ? `<img src="${escP(m.sprite)}" style="width:34px;height:34px;object-fit:contain;vertical-align:middle;margin-right:6px;">` : ''}<strong style="color:${escP(m.rarity_color)};">${escP(m.title)}</strong>`
+        : `<strong style="color:#4ade80;">${escP(m.title)}</strong>`;
+      let act = `<span style="color:#64748b; font-size:12px;">Đăng nhập /web để mua</span>`;
+      if (meUid) {
+        if (meUid === Number(m.seller_id)) {
+          act = `<button class="btn-sm sec" style="color:#fca5a5;" onclick="portalCancelMarket(${m.listing_id})">❌ Hủy Tin</button>`;
+        } else {
+          act = `<button class="btn-sm" onclick="portalBuyMarket(${m.listing_id})">🛒 Mua Ngay</button>`;
+        }
+      }
+      return `
+        <tr>
+          <td><strong>${typeTxt}</strong> <code style="color:#94a3b8;">#${m.listing_id}</code></td>
+          <td>${itemCell}</td>
+          <td>${escP(m.seller_name)}</td>
+          <td style="font-weight:900; color:${m.price_currency === 'gems' ? '#f9a8d4' : '#fde047'};">${escP(m.price_label)}</td>
+          <td style="color:#94a3b8; font-size:12px;">${escP(m.created_at_str)}</td>
+          <td>${act}</td>
+        </tr>`;
+    } else {
+      const o = item.data;
+      const itemCell = `${o.give_sprite ? `<img src="${escP(o.give_sprite)}" style="width:32px;height:32px;object-fit:contain;vertical-align:middle;margin-right:6px;">` : ''}<strong style="color:${escP(o.give_rarity_color)};">${o.amount}x #${escP(o.give_species_id)} ${escP(o.give_name)}</strong> <span style="color:#94a3b8;">⇄</span> <strong style="color:${escP(o.want_rarity_color)};">${o.amount}x #${escP(o.want_species_id)} ${escP(o.want_name)}</strong>`;
+      let act = `<span style="color:#64748b; font-size:12px;">Đăng nhập /web để khớp</span>`;
+      if (meUid) {
+        if (meUid === Number(o.proposer_id)) {
+          act = `<button class="btn-sm sec" style="color:#fca5a5;" onclick="portalCancelOrb(${o.trade_id})">❌ Hủy Lệnh</button>`;
+        } else if (o.target_id && meUid !== Number(o.target_id)) {
+          act = `<span style="color:#f59e0b; font-size:12px;">🔒 Riêng: ${escP(o.target_name)}</span>`;
+        } else {
+          act = `<button class="btn-sm" onclick="portalAcceptOrb(${o.trade_id})">🤝 Khớp Lệnh</button>`;
+        }
+      }
+      return `
+        <tr>
+          <td><strong>🔮 Đổi Mảnh</strong> <code style="color:#94a3b8;">#${o.trade_id}</code></td>
+          <td>${itemCell}</td>
+          <td>${escP(o.proposer_name)}</td>
+          <td style="color:#7dd3fc; font-weight:800;">Đổi 1:1 (${o.amount} mảnh)</td>
+          <td style="color:#94a3b8; font-size:12px;">${escP(o.created_at_str)}</td>
+          <td>${act}</td>
+        </tr>`;
+    }
+  }).join('');
+
+  wrap.innerHTML = `
+    <table>
+      <thead><tr><th>Loại / Mã</th><th>Vật Phẩm</th><th>Người Đăng</th><th>Giá / Đổi</th><th>Thời Gian</th><th>Thao Tác</th></tr></thead>
+      <tbody>${trs}</tbody>
+    </table>`;
+}
+
+async function portalBuyMarket(listingId) {
+  if (!confirm(`Xác nhận mua tin rao #${listingId}?`)) return;
+  const res = await fetch(`/api/portal/trades/market/${listingId}/buy`, { method: 'POST' }).then(r => r.json());
+  if (!res.ok) { showPortalTradeToast(res.error || 'Mua thất bại!', false); return; }
+  PORTAL_TRADE_SNAP = res.snapshot;
+  showPortalTradeToast(res.message, true);
+  await loadMe();
+  renderPortalTrades();
+}
+
+async function portalCancelMarket(listingId) {
+  if (!confirm(`Xác nhận hủy tin rao #${listingId}?`)) return;
+  const res = await fetch(`/api/portal/trades/market/${listingId}/cancel`, { method: 'POST' }).then(r => r.json());
+  if (!res.ok) { showPortalTradeToast(res.error || 'Hủy thất bại!', false); return; }
+  PORTAL_TRADE_SNAP = res.snapshot;
+  showPortalTradeToast(res.message, true);
+  await loadMe();
+  renderPortalTrades();
+}
+
+async function portalAcceptOrb(tradeId) {
+  if (!confirm(`Xác nhận khớp lệnh đổi mảnh #${tradeId}?`)) return;
+  const res = await fetch(`/api/portal/trades/orb/${tradeId}/accept`, { method: 'POST' }).then(r => r.json());
+  if (!res.ok) { showPortalTradeToast(res.error || 'Khớp lệnh thất bại!', false); return; }
+  PORTAL_TRADE_SNAP = res.snapshot;
+  showPortalTradeToast(res.message, true);
+  await loadMe();
+  renderPortalTrades();
+}
+
+async function portalCancelOrb(tradeId) {
+  if (!confirm(`Xác nhận hủy lệnh đổi mảnh #${tradeId}?`)) return;
+  const res = await fetch(`/api/portal/trades/orb/${tradeId}/cancel`, { method: 'POST' }).then(r => r.json());
+  if (!res.ok) { showPortalTradeToast(res.error || 'Hủy lệnh thất bại!', false); return; }
+  PORTAL_TRADE_SNAP = res.snapshot;
+  showPortalTradeToast(res.message, true);
+  await loadMe();
+  renderPortalTrades();
+}
+
+async function portalSellDragon() {
+  const dragon_uid = (document.getElementById('pt-sell-dragon-uid') || {}).value || '';
+  const currency = (document.getElementById('pt-sell-dragon-curr') || {}).value || 'gold';
+  const price = Number((document.getElementById('pt-sell-dragon-price') || {}).value || 0);
+  const res = await fetch('/api/portal/trades/market/sell_dragon', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ dragon_uid, currency, price }),
+  }).then(r => r.json());
+  if (!res.ok) { showPortalTradeToast(res.error || 'Đăng bán thất bại!', false); return; }
+  PORTAL_TRADE_SNAP = res.snapshot;
+  showPortalTradeToast(res.message, true);
+  await loadMe();
+  renderPortalTrades();
+}
+
+async function portalSellFood() {
+  const food_amount = Number((document.getElementById('pt-sell-food-amt') || {}).value || 0);
+  const currency = (document.getElementById('pt-sell-food-curr') || {}).value || 'gold';
+  const price = Number((document.getElementById('pt-sell-food-price') || {}).value || 0);
+  const res = await fetch('/api/portal/trades/market/sell_food', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ food_amount, currency, price }),
+  }).then(r => r.json());
+  if (!res.ok) { showPortalTradeToast(res.error || 'Đăng bán thất bại!', false); return; }
+  PORTAL_TRADE_SNAP = res.snapshot;
+  showPortalTradeToast(res.message, true);
+  await loadMe();
+  renderPortalTrades();
 }
 
 initPortal();

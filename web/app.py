@@ -38,6 +38,7 @@ from bot.engine.vip_engine import backfill_vip_from_ledger, record_vip_donation
 from bot.engine.wild_spawn import get_wild_audit_logs
 from bot.engine.world_boss_engine import _vn_day_key
 from web.counter_guide import build_counter_guide_context
+from web.routes.admin_trades import router as admin_trades_router
 from web.routes.portal import router as portal_router
 
 WEB_DIR = Path(__file__).resolve().parent
@@ -48,6 +49,7 @@ app = FastAPI(title="Dragon Realm — Admin Dashboard & Portal", version="0.4.0"
 if settings.assets_dir.exists():
     app.mount("/assets", StaticFiles(directory=str(settings.assets_dir)), name="assets")
 app.include_router(portal_router)
+app.include_router(admin_trades_router)
 
 
 def _get_db_path(request: Request) -> Path:

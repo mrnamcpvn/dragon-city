@@ -47,13 +47,52 @@
   th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid rgba(255,255,255,0.08); }
   th { color: #94a3b8; font-size: 11.5px; text-transform: uppercase; }
   .table-wrap { overflow-x: auto; }
+
+  /* Realtime Trade Center */
+  .trade-toolbar {
+    display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
+    margin-bottom: 12px;
+  }
+  .trade-controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .btn-inline {
+    width: auto !important; margin: 0 !important; padding: 7px 12px !important;
+    border-radius: 9px; font-size: 12.5px !important; font-weight: 800; cursor: pointer;
+    border: 1px solid rgba(255,255,255,0.14); background: #1e293b; color: #f8fafc;
+  }
+  .btn-inline.on { background: rgba(34,197,94,0.22); border-color: #22c55e; color: #86efac; }
+  .btn-inline.buy { background: linear-gradient(90deg, #10b981, #06b6d4); color: #090d1a; border: none; }
+  .btn-inline.cancel { background: rgba(239,68,68,0.20); border-color: #ef4444; color: #fca5a5; }
+  .btn-inline:disabled { opacity: 0.42; cursor: not-allowed; }
+  .pill-bar { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
+  .pill {
+    width: auto !important; margin: 0 !important; padding: 6px 12px !important; border-radius: 999px;
+    font-size: 12px !important; font-weight: 800; cursor: pointer;
+    background: #0c1124; color: #cbd5e1; border: 1px solid #334155;
+  }
+  .pill.active { background: #f59e0b; color: #090d1a; border-color: #f59e0b; }
+  .sse-dot {
+    display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px;
+    font-size: 11.5px; font-weight: 800; background: rgba(34,197,94,0.15); color: #86efac; border: 1px solid rgba(34,197,94,0.4);
+  }
+  .sse-dot.warn { background: rgba(245,158,11,0.18); color: #fde047; border-color: rgba(245,158,11,0.45); }
+  .trade-sprite { width: 34px; height: 34px; object-fit: contain; vertical-align: middle; margin-right: 6px; }
+  .badge-st { padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 800; }
+  .badge-st.OPEN { background: rgba(34,197,94,0.2); color: #86efac; }
+  .badge-st.COMPLETED { background: rgba(56,189,248,0.2); color: #7dd3fc; }
+  .badge-st.CANCELLED { background: rgba(239,68,68,0.2); color: #fca5a5; }
+  @keyframes tradeFlash {
+    0% { background: rgba(250, 204, 21, 0.32); }
+    100% { background: transparent; }
+  }
+  tr.flash-new { animation: tradeFlash 3.5s ease-out; }
 </style>
 </head>
 <body>
 <div class="wrap">
   <div class="topbar">
     <h1>🐉 Dragon Realm — Web Admin Dashboard</h1>
-    <div style="display:flex; gap:8px; align-items:center;">
+    <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+      <a href="#live-trades" style="padding:8px 14px; border-radius:9px; background:rgba(16,185,129,0.2); color:#86efac; text-decoration:none; font-size:13px; font-weight:800; border:1px solid rgba(16,185,129,0.45);">🏪 Trade Live (<span id="nav-trade-badge">0</span>)</a>
       <a href="#counter-guide" style="padding:8px 14px; border-radius:9px; background:#1e293b; color:#fde047; text-decoration:none; font-size:13px; font-weight:800; border:1px solid rgba(250,204,21,0.35);">⚔️ Bảng Khắc Chế &amp; Boss</a>
       <a href="/" style="padding:8px 14px; border-radius:9px; background:#1e293b; color:#cbd5e1; text-decoration:none; font-size:13px; font-weight:700;">📖 Portal</a>
       <form method="post" action="/logout"><button type="submit" class="sec">Đăng Xuất</button></form>
@@ -62,6 +101,46 @@
 
   {% if msg %}<div class="alert ok">✅ {{ msg }}</div>{% endif %}
   {% if err %}<div class="alert err">⚠️ {{ err }}</div>{% endif %}
+
+  <!-- REALTIME TRADE CENTER & CHROME NOTIFICATIONS -->
+  <div class="card" id="live-trades" style="margin-bottom:20px; border-color:rgba(16,185,129,0.35);">
+    <div class="trade-toolbar">
+      <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+        <h2 style="margin:0;">🏪 Trung Tâm Theo Dõi &amp; Thao Tác Trade Realtime</h2>
+        <span id="sse-status" class="sse-dot warn">🟡 Đang kết nối Live...</span>
+      </div>
+      <div class="trade-controls">
+        <button type="button" id="btn-chrome-notif" class="btn-inline" onclick="toggleChromeNotif()">🔔 Bật Thông Báo Chrome</button>
+        <button type="button" id="btn-sound-toggle" class="btn-inline on" onclick="toggleTradeSound()">🔊 Chuông: Bật</button>
+        <button type="button" class="btn-inline" onclick="sendTestChromeNotif()">🧪 Test Thông Báo</button>
+        <button type="button" class="btn-inline" onclick="refreshAdminTrades()">🔄 Làm Mới</button>
+      </div>
+    </div>
+
+    <div class="trade-toolbar" style="background:rgba(12,17,36,0.75); padding:10px 12px; border-radius:10px; border:1px solid rgba(255,255,255,0.08);">
+      <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap; flex:1; min-width:260px;">
+        <span style="font-size:12.5px; color:#94a3b8; font-weight:800; white-space:nowrap;">⚡ Tài khoản mua / khớp nhanh:</span>
+        <select id="trade-actor-select" onchange="onActorChange()" style="max-width:360px;">
+          <option value="">-- Chọn tài khoản Discord của anh để 1-click Mua/Khớp --</option>
+          {% for p in players %}
+          <option value="{{ p.user_id }}">{{ p.username or 'Player' }} ({{ p.user_id }}) — 🪙{{ "{:,}".format(p.gold) }} • 💎{{ "{:,}".format(p.gems) }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="pill-bar" style="margin:0;">
+        <button type="button" class="pill active" data-filter="OPEN_ALL" onclick="setTradeFilter('OPEN_ALL', this)">🔥 Đang Mở (<span id="cnt-open-all">0</span>)</button>
+        <button type="button" class="pill" data-filter="DRAGON" onclick="setTradeFilter('DRAGON', this)">🐉 Rồng (<span id="cnt-dragon">0</span>)</button>
+        <button type="button" class="pill" data-filter="FOOD" onclick="setTradeFilter('FOOD', this)">🍖 Trái Cây (<span id="cnt-food">0</span>)</button>
+        <button type="button" class="pill" data-filter="ORB" onclick="setTradeFilter('ORB', this)">🔮 Đổi Mảnh (<span id="cnt-orb">0</span>)</button>
+        <button type="button" class="pill" data-filter="HISTORY" onclick="setTradeFilter('HISTORY', this)">📜 Lịch Sử</button>
+      </div>
+    </div>
+
+    <div id="trade-action-toast" style="display:none; margin-bottom:10px;"></div>
+    <div class="table-wrap" id="admin-trades-table">
+      <p style="color:#94a3b8; font-size:13px;">Đang tải danh sách giao dịch realtime...</p>
+    </div>
+  </div>
 
   <div class="grid">
     <!-- 1. Duyệt Donate Gems / Tài Nguyên -->
@@ -310,5 +389,407 @@
     </div>
   </div>
 </div>
+
+<script>
+const BASE_TITLE = document.title;
+let TRADE_SNAP = null;
+let TRADE_FILTER = 'OPEN_ALL';
+let TRADE_SSE = null;
+let FLASH_KEYS = new Set();
+let UNREAD_NOTIFS = 0;
+let NOTIF_ENABLED = localStorage.getItem('dr_admin_notif_enabled') !== '0';
+let SOUND_ENABLED = localStorage.getItem('dr_admin_sound_enabled') !== '0';
+
+function escHtml(s) {
+  return String(s == null ? '' : s)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function getSelectedActorId() {
+  const sel = document.getElementById('trade-actor-select');
+  return sel ? Number(sel.value || 0) : 0;
+}
+
+function onActorChange() {
+  const sel = document.getElementById('trade-actor-select');
+  if (sel) localStorage.setItem('dr_admin_trade_actor', sel.value || '');
+  renderAdminTrades();
+}
+
+function setTradeFilter(f, btn) {
+  TRADE_FILTER = f;
+  document.querySelectorAll('#live-trades .pill').forEach(p => p.classList.remove('active'));
+  if (btn) btn.classList.add('active');
+  renderAdminTrades();
+}
+
+function showTradeToast(msg, ok = true) {
+  const box = document.getElementById('trade-action-toast');
+  if (!box) return;
+  box.style.display = 'block';
+  box.className = 'alert ' + (ok ? 'ok' : 'err');
+  box.textContent = (ok ? '✅ ' : '⚠️ ') + msg;
+}
+
+function playTradeChime() {
+  if (!SOUND_ENABLED) return;
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    [880, 1174.66].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0.001, ctx.currentTime + idx * 0.12);
+      gain.gain.exponentialRampToValueAtTime(0.14, ctx.currentTime + idx * 0.12 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + idx * 0.12 + 0.28);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(ctx.currentTime + idx * 0.12);
+      osc.stop(ctx.currentTime + idx * 0.12 + 0.3);
+    });
+  } catch (e) {}
+}
+
+function syncNotifButtons() {
+  const btn = document.getElementById('btn-chrome-notif');
+  const sbtn = document.getElementById('btn-sound-toggle');
+  if (sbtn) {
+    sbtn.className = 'btn-inline' + (SOUND_ENABLED ? ' on' : '');
+    sbtn.textContent = SOUND_ENABLED ? '🔊 Chuông: Bật' : '🔇 Chuông: Tắt';
+  }
+  if (!btn) return;
+  if (!('Notification' in window)) {
+    btn.textContent = '🚫 Trình duyệt không hỗ trợ';
+    btn.disabled = true;
+    return;
+  }
+  if (Notification.permission === 'denied') {
+    btn.className = 'btn-inline cancel';
+    btn.textContent = '🔕 Chrome đang chặn (mở khóa thanh URL)';
+  } else if (Notification.permission === 'granted' && NOTIF_ENABLED) {
+    btn.className = 'btn-inline on';
+    btn.textContent = '🔔 Thông Báo Chrome: ĐANG BẬT';
+  } else {
+    btn.className = 'btn-inline';
+    btn.textContent = '🔔 Bật Thông Báo Chrome';
+  }
+}
+
+async function toggleChromeNotif() {
+  if (!('Notification' in window)) {
+    showTradeToast('Trình duyệt hiện tại không hỗ trợ Web Notification!', false);
+    return;
+  }
+  if (Notification.permission === 'denied') {
+    showTradeToast('Chrome đang chặn quyền thông báo cho trang này — bấm biểu tượng ổ khóa trên thanh địa chỉ → Cho phép Thông báo!', false);
+    syncNotifButtons();
+    return;
+  }
+  if (Notification.permission !== 'granted') {
+    const perm = await Notification.requestPermission();
+    if (perm === 'granted') {
+      NOTIF_ENABLED = true;
+      localStorage.setItem('dr_admin_notif_enabled', '1');
+      showTradeToast('Đã bật Thông Báo Chrome realtime! Khi có trade mới sẽ tự hiện thông báo góc màn hình.', true);
+      fireDesktopNotification('🐉 Dragon Realm Admin', 'Thông báo Trade Realtime đã sẵn sàng!', '');
+    } else {
+      showTradeToast('Bạn chưa cấp quyền thông báo cho Chrome.', false);
+    }
+    syncNotifButtons();
+    return;
+  }
+  NOTIF_ENABLED = !NOTIF_ENABLED;
+  localStorage.setItem('dr_admin_notif_enabled', NOTIF_ENABLED ? '1' : '0');
+  syncNotifButtons();
+}
+
+function toggleTradeSound() {
+  SOUND_ENABLED = !SOUND_ENABLED;
+  localStorage.setItem('dr_admin_sound_enabled', SOUND_ENABLED ? '1' : '0');
+  syncNotifButtons();
+  if (SOUND_ENABLED) playTradeChime();
+}
+
+function fireDesktopNotification(title, body, iconUrl, tagKey) {
+  playTradeChime();
+  if (document.hidden) {
+    UNREAD_NOTIFS += 1;
+    document.title = `🔔 (${UNREAD_NOTIFS}) Trade Mới! — ${BASE_TITLE}`;
+  }
+  if (!('Notification' in window) || Notification.permission !== 'granted' || !NOTIF_ENABLED) return;
+  try {
+    const n = new Notification(title, {
+      body: body,
+      icon: iconUrl || undefined,
+      tag: tagKey || ('dr-trade-' + Date.now()),
+    });
+    n.onclick = () => {
+      window.focus();
+      const el = document.getElementById('live-trades');
+      if (el) el.scrollIntoView({ behavior: 'smooth' });
+      n.close();
+    };
+  } catch (e) {}
+}
+
+async function sendTestChromeNotif() {
+  if (!('Notification' in window)) {
+    showTradeToast('Trình duyệt không hỗ trợ Notification API!', false);
+    return;
+  }
+  if (Notification.permission !== 'granted') {
+    const perm = await Notification.requestPermission();
+    syncNotifButtons();
+    if (perm !== 'granted') {
+      showTradeToast('Hãy bấm Cho phép (Allow) thông báo trên Chrome để nhận thông báo realtime!', false);
+      return;
+    }
+  }
+  NOTIF_ENABLED = true;
+  localStorage.setItem('dr_admin_notif_enabled', '1');
+  syncNotifButtons();
+  fireDesktopNotification(
+    '🐉 Test Thông Báo Trade Realtime',
+    'Kết nối Chrome Notification thành công! Khi có Rồng / Trái Cây / Mảnh mới trên Chợ sẽ báo ngay tại đây.',
+    ''
+  );
+  showTradeToast('Đã gửi thử thông báo Chrome! Nếu thấy popup góc màn hình là hoạt động chuẩn 100%.', true);
+}
+
+window.addEventListener('focus', () => {
+  UNREAD_NOTIFS = 0;
+  document.title = BASE_TITLE;
+});
+
+function renderAdminTrades() {
+  const wrap = document.getElementById('admin-trades-table');
+  if (!wrap || !TRADE_SNAP) return;
+
+  const openTotal = (TRADE_SNAP.open_market_count || 0) + (TRADE_SNAP.open_orb_count || 0);
+  const bNav = document.getElementById('nav-trade-badge');
+  if (bNav) bNav.textContent = String(openTotal);
+  const cAll = document.getElementById('cnt-open-all');
+  if (cAll) cAll.textContent = String(openTotal);
+  const cDr = document.getElementById('cnt-dragon');
+  if (cDr) cDr.textContent = String(TRADE_SNAP.open_dragon_count || 0);
+  const cFd = document.getElementById('cnt-food');
+  if (cFd) cFd.textContent = String(TRADE_SNAP.open_food_count || 0);
+  const cOb = document.getElementById('cnt-orb');
+  if (cOb) cOb.textContent = String(TRADE_SNAP.open_orb_count || 0);
+
+  const actorId = getSelectedActorId();
+  const rows = [];
+
+  for (const m of (TRADE_SNAP.market_listings || [])) {
+    const isHistory = m.status !== 'OPEN';
+    if (TRADE_FILTER === 'HISTORY' && !isHistory) continue;
+    if (TRADE_FILTER !== 'HISTORY' && isHistory) continue;
+    if (TRADE_FILTER === 'DRAGON' && m.item_type !== 'DRAGON') continue;
+    if (TRADE_FILTER === 'FOOD' && m.item_type !== 'FOOD') continue;
+    if (TRADE_FILTER === 'ORB') continue;
+    rows.push({ kind: 'market', sortTs: m.created_at, data: m });
+  }
+  for (const o of (TRADE_SNAP.orb_trades || [])) {
+    const isHistory = o.status !== 'OPEN';
+    if (TRADE_FILTER === 'HISTORY' && !isHistory) continue;
+    if (TRADE_FILTER !== 'HISTORY' && isHistory) continue;
+    if (TRADE_FILTER === 'DRAGON' || TRADE_FILTER === 'FOOD') continue;
+    rows.push({ kind: 'orb', sortTs: o.created_at, data: o });
+  }
+  rows.sort((a, b) => b.sortTs - a.sortTs);
+
+  if (!rows.length) {
+    wrap.innerHTML = `<p style="color:#94a3b8; font-size:13px; margin:6px 0;">Chưa có giao dịch nào trong mục này.</p>`;
+    return;
+  }
+
+  const trs = rows.map(item => {
+    if (item.kind === 'market') {
+      const m = item.data;
+      const key = 'market:' + m.listing_id;
+      const flashCls = FLASH_KEYS.has(key) ? 'flash-new' : '';
+      const typeLabel = m.item_type === 'DRAGON' ? '🐉 Rồng' : '🍖 Trái Cây';
+      const itemCell = m.item_type === 'DRAGON'
+        ? `${m.sprite ? `<img class="trade-sprite" src="${escHtml(m.sprite)}" alt="">` : ''}<strong style="color:${escHtml(m.rarity_color)};">${escHtml(m.title)}</strong>`
+        : `<strong style="color:#4ade80;">${escHtml(m.title)}</strong>`;
+      const isSelf = actorId && actorId === Number(m.seller_id);
+      const actHtml = m.status === 'OPEN'
+        ? `<div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button type="button" class="btn-inline buy" ${isSelf ? 'disabled title="Không thể tự mua tin của chính mình"' : ''} onclick="adminBuyMarket(${m.listing_id})">🛒 Mua Ngay</button>
+            <button type="button" class="btn-inline cancel" onclick="adminCancelMarket(${m.listing_id})">❌ Hủy (Admin)</button>
+           </div>`
+        : `<span style="color:#94a3b8; font-size:12px;">${m.buyer_name ? `Người mua: ${escHtml(m.buyer_name)}` : 'Đã đóng'}</span>`;
+      return `
+        <tr class="${flashCls}">
+          <td><strong>${typeLabel}</strong> <code style="color:#94a3b8;">#${m.listing_id}</code></td>
+          <td>${itemCell}</td>
+          <td>${escHtml(m.seller_name)}<br><small style="color:#64748b;">${m.seller_id}</small></td>
+          <td style="font-weight:900; color:${m.price_currency === 'gems' ? '#f9a8d4' : '#fde047'};">${escHtml(m.price_label)}</td>
+          <td><span class="badge-st ${escHtml(m.status)}">${escHtml(m.status)}</span><br><small style="color:#94a3b8;">${escHtml(m.created_at_str)}</small></td>
+          <td>${actHtml}</td>
+        </tr>`;
+    } else {
+      const o = item.data;
+      const key = 'orb:' + o.trade_id;
+      const flashCls = FLASH_KEYS.has(key) ? 'flash-new' : '';
+      const itemCell = `
+        <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+          ${o.give_sprite ? `<img class="trade-sprite" src="${escHtml(o.give_sprite)}" alt="">` : ''}
+          <span><strong style="color:${escHtml(o.give_rarity_color)};">${o.amount}x #${escHtml(o.give_species_id)} ${escHtml(o.give_name)}</strong>
+          <span style="color:#94a3b8;"> ⇄ </span>
+          <strong style="color:${escHtml(o.want_rarity_color)};">${o.amount}x #${escHtml(o.want_species_id)} ${escHtml(o.want_name)}</strong></span>
+        </div>`;
+      const targetTxt = o.target_id ? `<br><small style="color:#f59e0b;">🔒 Riêng: ${escHtml(o.target_name)}</small>` : '';
+      const isSelf = actorId && actorId === Number(o.proposer_id);
+      const wrongTarget = Boolean(o.target_id && actorId && actorId !== Number(o.target_id));
+      const actHtml = o.status === 'OPEN'
+        ? `<div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button type="button" class="btn-inline buy" ${(isSelf || wrongTarget) ? 'disabled title="Không phù hợp tài khoản đang chọn"' : ''} onclick="adminAcceptOrb(${o.trade_id})">🤝 Khớp Lệnh</button>
+            <button type="button" class="btn-inline cancel" onclick="adminCancelOrb(${o.trade_id})">❌ Hủy (Admin)</button>
+           </div>`
+        : `<span style="color:#94a3b8; font-size:12px;">Đã đóng</span>`;
+      return `
+        <tr class="${flashCls}">
+          <td><strong>🔮 Đổi Mảnh</strong> <code style="color:#94a3b8;">#${o.trade_id}</code></td>
+          <td>${itemCell}</td>
+          <td>${escHtml(o.proposer_name)}${targetTxt}<br><small style="color:#64748b;">${o.proposer_id}</small></td>
+          <td style="font-weight:800; color:#7dd3fc;">Đổi 1:1 (${o.amount} mảnh)</td>
+          <td><span class="badge-st ${escHtml(o.status)}">${escHtml(o.status)}</span><br><small style="color:#94a3b8;">${escHtml(o.created_at_str)}</small></td>
+          <td>${actHtml}</td>
+        </tr>`;
+    }
+  }).join('');
+
+  wrap.innerHTML = `
+    <table>
+      <thead><tr><th>Loại / Mã</th><th>Vật Phẩm Giao Dịch</th><th>Người Đăng</th><th>Giá / Đổi</th><th>Trạng Thái</th><th>Thao Tác Nhanh</th></tr></thead>
+      <tbody>${trs}</tbody>
+    </table>`;
+}
+
+async function refreshAdminTrades() {
+  try {
+    const res = await fetch('/admin/api/trades').then(r => r.json());
+    if (res.ok) {
+      TRADE_SNAP = res;
+      renderAdminTrades();
+    }
+  } catch (e) {}
+}
+
+async function adminBuyMarket(listingId) {
+  const buyerId = getSelectedActorId();
+  if (!buyerId) {
+    showTradeToast('Hãy chọn Tài khoản Discord của anh ở ô "Tài khoản mua / khớp nhanh" trước khi bấm Mua Ngay!', false);
+    return;
+  }
+  if (!confirm(`Xác nhận mua nhanh tin rao #${listingId} bằng tài khoản ${buyerId}?`)) return;
+  const res = await fetch(`/admin/api/trades/market/${listingId}/buy`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ buyer_id: buyerId }),
+  }).then(r => r.json());
+  if (!res.ok) {
+    showTradeToast(res.error || 'Mua thất bại!', false);
+    return;
+  }
+  TRADE_SNAP = res.snapshot;
+  renderAdminTrades();
+  showTradeToast(res.message, true);
+}
+
+async function adminCancelMarket(listingId) {
+  if (!confirm(`Admin hủy tin rao #${listingId}? (Trái Cây ký quỹ nếu có sẽ tự hoàn về người bán)`)) return;
+  const res = await fetch(`/admin/api/trades/market/${listingId}/cancel`, { method: 'POST' }).then(r => r.json());
+  if (!res.ok) {
+    showTradeToast(res.error || 'Hủy thất bại!', false);
+    return;
+  }
+  TRADE_SNAP = res.snapshot;
+  renderAdminTrades();
+  showTradeToast(res.message, true);
+}
+
+async function adminAcceptOrb(tradeId) {
+  const acceptorId = getSelectedActorId();
+  if (!acceptorId) {
+    showTradeToast('Hãy chọn Tài khoản Discord của anh ở ô "Tài khoản mua / khớp nhanh" trước khi khớp lệnh đổi mảnh!', false);
+    return;
+  }
+  if (!confirm(`Xác nhận khớp lệnh đổi mảnh #${tradeId} bằng tài khoản ${acceptorId}?`)) return;
+  const res = await fetch(`/admin/api/trades/orb/${tradeId}/accept`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ acceptor_id: acceptorId }),
+  }).then(r => r.json());
+  if (!res.ok) {
+    showTradeToast(res.error || 'Khớp lệnh thất bại!', false);
+    return;
+  }
+  TRADE_SNAP = res.snapshot;
+  renderAdminTrades();
+  showTradeToast(res.message, true);
+}
+
+async function adminCancelOrb(tradeId) {
+  if (!confirm(`Admin hủy lệnh đổi mảnh #${tradeId}? (Mảnh ký quỹ sẽ hoàn về người đăng)`)) return;
+  const res = await fetch(`/admin/api/trades/orb/${tradeId}/cancel`, { method: 'POST' }).then(r => r.json());
+  if (!res.ok) {
+    showTradeToast(res.error || 'Hủy thất bại!', false);
+    return;
+  }
+  TRADE_SNAP = res.snapshot;
+  renderAdminTrades();
+  showTradeToast(res.message, true);
+}
+
+function connectAdminTradeStream() {
+  const st = document.getElementById('sse-status');
+  if (TRADE_SSE) {
+    try { TRADE_SSE.close(); } catch (e) {}
+  }
+  TRADE_SSE = new EventSource('/admin/trades/stream');
+  TRADE_SSE.onopen = () => {
+    if (st) {
+      st.className = 'sse-dot';
+      st.textContent = '🟢 Live Realtime (SSE)';
+    }
+  };
+  TRADE_SSE.addEventListener('snapshot', (ev) => {
+    try {
+      TRADE_SNAP = JSON.parse(ev.data);
+      renderAdminTrades();
+    } catch (e) {}
+  });
+  TRADE_SSE.addEventListener('new_trade', (ev) => {
+    try {
+      const data = JSON.parse(ev.data);
+      const key = data.kind + ':' + data.id;
+      FLASH_KEYS.add(key);
+      setTimeout(() => FLASH_KEYS.delete(key), 6000);
+      fireDesktopNotification(data.notif_title, data.notif_body, data.icon, key);
+      showTradeToast(`MỚI: ${data.notif_body}`, true);
+    } catch (e) {}
+  });
+  TRADE_SSE.onerror = () => {
+    if (st) {
+      st.className = 'sse-dot warn';
+      st.textContent = '🟡 Đang kết nối lại...';
+    }
+  };
+}
+
+(function initAdminTradeCenter() {
+  const savedActor = localStorage.getItem('dr_admin_trade_actor') || '{{ selected_uid }}';
+  const sel = document.getElementById('trade-actor-select');
+  if (sel && savedActor) sel.value = savedActor;
+  syncNotifButtons();
+  refreshAdminTrades();
+  connectAdminTradeStream();
+})();
+</script>
 </body>
 </html>

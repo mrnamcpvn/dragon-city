@@ -16,11 +16,18 @@ from bot.engine.arena_rules import get_current_week_info
 from bot.engine.catalog import RARITY_META, calc_stats, load_catalog
 from bot.engine.dragon_engine import get_dragon_leaderboards, list_player_dragons
 from bot.engine.economy import InsufficientFundsError
-from bot.engine.empower_engine import list_open_trades
+from bot.engine.empower_engine import accept_trade_offer, cancel_trade_offer, list_open_trades
+from bot.engine.market_engine import (
+    buy_market_listing,
+    cancel_market_listing,
+    list_dragon_for_sale,
+    list_food_for_sale,
+)
 from bot.engine.quest_engine import get_quest_hub_state
 from bot.engine.race_engine import enroll_all_players_in_race, get_active_race, get_race_leaderboard
 from bot.engine.shop_engine import buy_gem_shop_item
 from bot.engine.team_engine import clear_team_slot, get_player_team, set_team_slot
+from bot.engine.trade_hub_engine import get_unified_trades_snapshot
 from bot.engine.vip_engine import get_player_vip_level, vip_badge
 from bot.engine.web_companion_engine import compute_smart_breeding_plan, consume_web_login_code
 from bot.engine.world_boss_engine import _vn_day_key
@@ -435,5 +442,194 @@ async def api_portal_real_gacha(request: Request) -> JSONResponse:
             "summary": res["summary"],
             "gems_after": int(res["new_gems_balance"]),
             "pity_after": int(res.get("pity_after", 0)),
+        }
+    )
+
+
+# ==================== PORTAL INTERACTIVE TRADE MARKET (NO REALTIME NOTIF) ====================
+
+
+@router.get("/api/portal/trades")
+async def api_portal_trades(request: Request) -> JSONResponse:
+    uid = _get_player_user_id(request)
+    catalog = load_catalog(settings.data_dir, active_phase=4)
+    db = await open_db(_db_path(request))
+    try:
+        snap = await get_unified_trades_snapshot(db, catalog, include_history=False, limit=50)
+    finally:
+        await db.close()
+    return JSONResponse({"ok": True, "viewer_user_id": uid, **snap})
+
+
+@router.post("/api/portal/trades/market/{listing_id}/buy")
+async def api_portal_buy_market(request: Request, listing_id: int) -> JSONResponse:
+    uid = _get_player_user_id(request)
+    if uid is None:
+        return JSONResponse({"ok": False, "error": "Hãy đăng nhập bằng mã `/web` để mua hàng trên Chợ!"}, status_code=401)
+    catalog = load_catalog(settings.data_dir, active_phase=4)
+    db = await open_db(_db_path(request))
+    try:
+        res = await buy_market_listing(db, catalog, listing_id, uid)
+        snap = await get_unified_trades_snapshot(db, catalog, include_history=False, limit=50)
+    except (ValueError, InsufficientFundsError) as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+    finally:
+        await db.close()
+    icon = "💎" if res["price_currency"] == "gems" else "🪙"
+    item_desc = (
+        f"Rồng #{res['species_id']} {res['name_vi']} Lv.{res['level']}"
+        if res["item_type"] == "DRAGON"
+        else f"{res['food_amount']:,} 🍖 Trái Cây"
+    )
+    return JSONResponse(
+        {
+            "ok": True,
+            "message": f"Mua thành công #{listing_id} ({item_desc}) với giá {res['price_amount']:,} {icon}!",
+            "result": res,
+            "snapshot": snap,
+        }
+    )
+
+
+@router.post("/api/portal/trades/market/{listing_id}/cancel")
+async def api_portal_cancel_market(request: Request, listing_id: int) -> JSONResponse:
+    uid = _get_player_user_id(request)
+    if uid is None:
+        return JSONResponse({"ok": False, "error": "Bạn chưa đăng nhập bằng mã `/web`!"}, status_code=401)
+    catalog = load_catalog(settings.data_dir, active_phase=4)
+    db = await open_db(_db_path(request))
+    try:
+        res = await cancel_market_listing(db, listing_id, uid)
+        snap = await get_unified_trades_snapshot(db, catalog, include_history=False, limit=50)
+    except ValueError as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+    finally:
+        await db.close()
+    refund = f" (đã hoàn {res['refunded_food']:,} 🍖)" if res["refunded_food"] > 0 else ""
+    return JSONResponse(
+        {
+            "ok": True,
+            "message": f"Đã hủy tin rao #{listing_id}{refund}.",
+            "result": res,
+            "snapshot": snap,
+        }
+    )
+
+
+@router.post("/api/portal/trades/market/sell_dragon")
+async def api_portal_sell_dragon(request: Request) -> JSONResponse:
+    uid = _get_player_user_id(request)
+    if uid is None:
+        return JSONResponse({"ok": False, "error": "Hãy đăng nhập bằng mã `/web` để đăng bán rồng!"}, status_code=401)
+    body = await request.json()
+    duid = str(body.get("dragon_uid") or "").strip()
+    curr = str(body.get("currency") or "gold").strip()
+    try:
+        price = int(body.get("price") or 0)
+    except (ValueError, TypeError):
+        return JSONResponse({"ok": False, "error": "Giá bán không hợp lệ!"}, status_code=400)
+    if not duid:
+        return JSONResponse({"ok": False, "error": "Vui lòng chọn con rồng cần đăng bán!"}, status_code=400)
+
+    catalog = load_catalog(settings.data_dir, active_phase=4)
+    db = await open_db(_db_path(request))
+    try:
+        res = await list_dragon_for_sale(db, catalog, uid, duid, curr, price)
+        snap = await get_unified_trades_snapshot(db, catalog, include_history=False, limit=50)
+    except ValueError as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+    finally:
+        await db.close()
+    icon = "💎" if res["price_currency"] == "gems" else "🪙"
+    return JSONResponse(
+        {
+            "ok": True,
+            "message": f"Đã treo bán Rồng #{res['species_id']} {res['name_vi']} Lv.{res['level']} giá {res['price_amount']:,} {icon} (Mã #{res['listing_id']})!",
+            "result": res,
+            "snapshot": snap,
+        }
+    )
+
+
+@router.post("/api/portal/trades/market/sell_food")
+async def api_portal_sell_food(request: Request) -> JSONResponse:
+    uid = _get_player_user_id(request)
+    if uid is None:
+        return JSONResponse({"ok": False, "error": "Hãy đăng nhập bằng mã `/web` để đăng bán Trái Cây!"}, status_code=401)
+    body = await request.json()
+    curr = str(body.get("currency") or "gold").strip()
+    try:
+        food_amt = int(body.get("food_amount") or 0)
+        price = int(body.get("price") or 0)
+    except (ValueError, TypeError):
+        return JSONResponse({"ok": False, "error": "Số lượng hoặc giá bán không hợp lệ!"}, status_code=400)
+
+    catalog = load_catalog(settings.data_dir, active_phase=4)
+    db = await open_db(_db_path(request))
+    try:
+        res = await list_food_for_sale(db, uid, food_amt, curr, price)
+        snap = await get_unified_trades_snapshot(db, catalog, include_history=False, limit=50)
+    except (ValueError, InsufficientFundsError) as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+    finally:
+        await db.close()
+    icon = "💎" if res["price_currency"] == "gems" else "🪙"
+    return JSONResponse(
+        {
+            "ok": True,
+            "message": f"Đã treo bán {res['food_amount']:,} 🍖 giá {res['price_amount']:,} {icon} (Mã #{res['listing_id']})!",
+            "result": res,
+            "snapshot": snap,
+        }
+    )
+
+
+@router.post("/api/portal/trades/orb/{trade_id}/accept")
+async def api_portal_accept_orb(request: Request, trade_id: int) -> JSONResponse:
+    uid = _get_player_user_id(request)
+    if uid is None:
+        return JSONResponse({"ok": False, "error": "Hãy đăng nhập bằng mã `/web` để khớp lệnh đổi mảnh!"}, status_code=401)
+    catalog = load_catalog(settings.data_dir, active_phase=4)
+    db = await open_db(_db_path(request))
+    try:
+        res = await accept_trade_offer(db, trade_id, uid)
+        snap = await get_unified_trades_snapshot(db, catalog, include_history=False, limit=50)
+    except ValueError as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+    finally:
+        await db.close()
+    g_sp = catalog.dragons.get(res["give_species_id"])
+    w_sp = catalog.dragons.get(res["want_species_id"])
+    return JSONResponse(
+        {
+            "ok": True,
+            "message": f"Khớp lệnh #{trade_id} thành công: nhận {res['amount']}x {g_sp.name_vi if g_sp else res['give_species_id']} (đưa {res['amount']}x {w_sp.name_vi if w_sp else res['want_species_id']})!",
+            "result": res,
+            "snapshot": snap,
+        }
+    )
+
+
+@router.post("/api/portal/trades/orb/{trade_id}/cancel")
+async def api_portal_cancel_orb(request: Request, trade_id: int) -> JSONResponse:
+    uid = _get_player_user_id(request)
+    if uid is None:
+        return JSONResponse({"ok": False, "error": "Bạn chưa đăng nhập bằng mã `/web`!"}, status_code=401)
+    catalog = load_catalog(settings.data_dir, active_phase=4)
+    db = await open_db(_db_path(request))
+    try:
+        res = await cancel_trade_offer(db, trade_id, uid)
+        snap = await get_unified_trades_snapshot(db, catalog, include_history=False, limit=50)
+    except ValueError as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+    finally:
+        await db.close()
+    sp = catalog.dragons.get(res["refunded_species_id"])
+    return JSONResponse(
+        {
+            "ok": True,
+            "message": f"Đã hủy lệnh đổi mảnh #{trade_id} (hoàn {res['refunded_amount']}x {sp.name_vi if sp else res['refunded_species_id']}).",
+            "result": res,
+            "snapshot": snap,
         }
     )
