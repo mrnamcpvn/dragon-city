@@ -73,6 +73,7 @@ CREATE TABLE IF NOT EXISTS player_dragons (
     is_shiny    INTEGER NOT NULL DEFAULT 0,
     habitat_id  INTEGER REFERENCES habitats(habitat_id) ON DELETE SET NULL,
     status      TEXT    NOT NULL DEFAULT 'IDLE' CHECK (status IN ('IDLE', 'BREEDING', 'EMPOWERING', 'ARENA')),
+    trade_count INTEGER NOT NULL DEFAULT 0,
     created_at  INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_player_dragons_user ON player_dragons(user_id);
@@ -654,6 +655,26 @@ async def open_db(db_path: Path | str) -> SerializedTxConnection:
         await conn.execute("ALTER TABLE wild_spawns ADD COLUMN spawned_at_ms INTEGER NOT NULL DEFAULT 0")
     if "reaction_ms" not in ws_cols:
         await conn.execute("ALTER TABLE wild_spawns ADD COLUMN reaction_ms INTEGER")
+
+    pd_cur = await conn.execute("PRAGMA table_info(player_dragons)")
+    pd_cols = {str(r["name"]) for r in await pd_cur.fetchall()}
+    if "trade_count" not in pd_cols:
+        await conn.execute("ALTER TABLE player_dragons ADD COLUMN trade_count INTEGER NOT NULL DEFAULT 0")
+        await conn.execute(
+            """
+            UPDATE player_dragons
+            SET trade_count = (
+                SELECT COUNT(*) FROM market_listings m
+                WHERE m.dragon_uid = player_dragons.dragon_uid
+                  AND m.item_type = 'DRAGON'
+                  AND m.status = 'COMPLETED'
+            )
+            WHERE dragon_uid IN (
+                SELECT DISTINCT dragon_uid FROM market_listings
+                WHERE item_type = 'DRAGON' AND status = 'COMPLETED' AND dragon_uid IS NOT NULL
+            )
+            """
+        )
 
     # Migrate legacy race_progress CHECK (lap BETWEEN 1 AND 5) -> (lap BETWEEN 1 AND 15) without losing progress
     rp_cur = await conn.execute(

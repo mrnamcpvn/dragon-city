@@ -266,7 +266,8 @@ class SocialEventsCog(commands.Cog):
         for d in dragons:
             loc = "Kho" if d["habitat_id"] is None else "Đảo"
             star_txt = f" {d['stars']}★" if d["stars"] else ""
-            label = f"#{d['species_id']} {d['name_vi']} ({d['rarity']} • Lv.{d['level']}{star_txt} • {loc})"
+            lock_txt = " 🔒" if d.get("trade_locked") else ""
+            label = f"#{d['species_id']} {d['name_vi']} ({d['rarity']} • Lv.{d['level']}{star_txt} • {loc}{lock_txt})"
             if not q or q in label.lower() or q in d["species_id"]:
                 choices.append(app_commands.Choice(name=label[:100], value=d["dragon_uid"]))
             if len(choices) >= 25:
@@ -437,7 +438,8 @@ class SocialEventsCog(commands.Cog):
                 if res["item_type"] == "DRAGON":
                     await interaction.followup.send(
                         f"🤝 **{interaction.user.display_name}** vừa mua **`#{res['species_id']}` {res['name_vi']}** "
-                        f"(Lv.{res['level']}) từ **{res['seller_name']}** với giá **{res['price_amount']:,} {curr_ico}** (`#M{res['listing_id']}`)!"
+                        f"(Lv.{res['level']}) từ **{res['seller_name']}** với giá **{res['price_amount']:,} {curr_ico}** (`#M{res['listing_id']}`)!\n"
+                        f"*(🔒 Rồng đã chuyển sang trạng thái **Khóa Trade — Soulbound**, không thể bán lại lần 2.)*"
                     )
                 else:
                     await interaction.followup.send(

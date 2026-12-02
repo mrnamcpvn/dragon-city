@@ -276,7 +276,7 @@ class MarketHubView(discord.ui.View):
                         f"🤝 **GIAO DỊCH THÀNH CÔNG (`#M{res['listing_id']}`)!**\n"
                         f"**{uname}** đã mua **`#{res['species_id']}` {res['name_vi']}** "
                         f"({res['rarity']}{shiny_txt} • Lv.{res['level']}{star_txt}) từ **{res['seller_name']}** với giá {price_txt}!\n"
-                        f"*(Rồng đã chuyển thẳng vào Kho Rồng của người mua — dùng `/rong` để xếp lên Đảo!)*"
+                        f"*(Rồng đã chuyển vào Kho Rồng & bật **🔒 Khóa Trade — Soulbound** không thể bán lại • dùng `/rong` để xếp lên Đảo!)*"
                     )
                 else:
                     await interaction.followup.send(

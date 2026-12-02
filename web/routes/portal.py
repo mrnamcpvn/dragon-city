@@ -338,6 +338,8 @@ async def api_portal_me(request: Request) -> dict[str, Any]:
                     "level": int(d["level"]),
                     "stars": int(d["stars"]),
                     "is_shiny": bool(d["is_shiny"]),
+                    "trade_count": int(d.get("trade_count", 0)),
+                    "trade_locked": bool(d.get("trade_locked", False)),
                     "sprite": f"/assets/dragons/{sp.id}_{sp.slug}/lord.webp",
                     "on_island": d["habitat_id"] is not None,
                 }
@@ -477,7 +479,7 @@ async def api_portal_buy_market(request: Request, listing_id: int) -> JSONRespon
         await db.close()
     icon = "💎" if res["price_currency"] == "gems" else "🪙"
     item_desc = (
-        f"Rồng #{res['species_id']} {res['name_vi']} Lv.{res['level']}"
+        f"Rồng #{res['species_id']} {res['name_vi']} Lv.{res['level']} (🔒 Đã Khóa Trade)"
         if res["item_type"] == "DRAGON"
         else f"{res['food_amount']:,} 🍖 Trái Cây"
     )

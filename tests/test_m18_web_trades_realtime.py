@@ -191,3 +191,97 @@ async def test_portal_public_trade_view_and_authenticated_trading_without_sse(tm
                 delattr(app.state, "db_path")
         else:
             app.state.db_path = old_db
+
+
+@pytest.mark.asyncio
+async def test_dragon_soulbound_after_one_trade_and_legacy_backfill(tmp_path: Path):
+    import aiosqlite
+    from bot.engine.dragon_engine import list_player_dragons
+    from bot.engine.market_engine import buy_market_listing
+
+    catalog = load_catalog(ROOT / "data", active_phase=4)
+    db_path = tmp_path / "m18_soulbound.db"
+    db = await open_db(db_path)
+    uid_a, uid_b = 851, 852
+    try:
+        await ensure_player(db, uid_a, "OwnerA")
+        await ensure_player(db, uid_b, "BuyerB")
+        await apply_currency_delta(db, uid_b, "gold", 20_000, "seed_gold_b")
+
+        dragons_a = await list_player_dragons(db, catalog, uid_a)
+        target = dragons_a[0]
+        assert target["trade_count"] == 0
+        assert target["trade_locked"] is False
+
+        # 1st trade A -> B succeeds and locks the dragon permanently (trade_count = 1)
+        l1 = await list_dragon_for_sale(db, catalog, uid_a, target["dragon_uid"], "gold", 1_000)
+        res = await buy_market_listing(db, catalog, l1["listing_id"], uid_b)
+        assert res["trade_locked"] is True
+
+        dragons_b = await list_player_dragons(db, catalog, uid_b)
+        bought = next(d for d in dragons_b if d["dragon_uid"] == target["dragon_uid"])
+        assert bought["trade_count"] == 1
+        assert bought["trade_locked"] is True
+
+        # 2nd trade attempt B -> A MUST be rejected (Soulbound!)
+        with pytest.raises(ValueError, match="Khóa Trade"):
+            await list_dragon_for_sale(db, catalog, uid_b, bought["dragon_uid"], "gold", 1_000)
+    finally:
+        await db.close()
+
+    # Legacy DB migration backfill check: create a pre-migration player_dragons table without trade_count
+    legacy_path = tmp_path / "m18_legacy.db"
+    raw = await aiosqlite.connect(str(legacy_path))
+    try:
+        await raw.executescript(
+            """
+            CREATE TABLE players (
+                user_id INTEGER PRIMARY KEY, username TEXT NOT NULL DEFAULT '',
+                gold INTEGER NOT NULL DEFAULT 0, food INTEGER NOT NULL DEFAULT 0,
+                gems INTEGER NOT NULL DEFAULT 0, max_islands INTEGER NOT NULL DEFAULT 1,
+                max_breed_slots INTEGER NOT NULL DEFAULT 1, max_hatch_slots INTEGER NOT NULL DEFAULT 2,
+                pity_breed INTEGER NOT NULL DEFAULT 0, pity_gacha INTEGER NOT NULL DEFAULT 0,
+                arena_elo INTEGER NOT NULL DEFAULT 1000, arena_stamina INTEGER NOT NULL DEFAULT 6,
+                arena_stamina_updated_at INTEGER NOT NULL DEFAULT 0, golden_nets INTEGER NOT NULL DEFAULT 0,
+                breed_stones INTEGER NOT NULL DEFAULT 0, monthly_pass_until INTEGER NOT NULL DEFAULT 0,
+                last_pass_claim_day TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL DEFAULT 0,
+                updated_at INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE TABLE habitats (
+                habitat_id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL,
+                island_slot INTEGER NOT NULL, grid_slot INTEGER NOT NULL, element TEXT NOT NULL,
+                level INTEGER NOT NULL DEFAULT 1, stored_gold INTEGER NOT NULL DEFAULT 0,
+                last_collected_at INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE TABLE player_dragons (
+                dragon_uid TEXT PRIMARY KEY, user_id INTEGER NOT NULL, species_id TEXT NOT NULL,
+                nickname TEXT, level INTEGER NOT NULL DEFAULT 1, stars INTEGER NOT NULL DEFAULT 0,
+                is_shiny INTEGER NOT NULL DEFAULT 0, habitat_id INTEGER,
+                status TEXT NOT NULL DEFAULT 'IDLE', created_at INTEGER NOT NULL
+            );
+            CREATE TABLE market_listings (
+                listing_id INTEGER PRIMARY KEY AUTOINCREMENT, seller_id INTEGER NOT NULL,
+                buyer_id INTEGER, item_type TEXT NOT NULL, dragon_uid TEXT,
+                food_amount INTEGER NOT NULL DEFAULT 0, price_currency TEXT NOT NULL,
+                price_amount INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'OPEN',
+                version INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL, sold_at INTEGER
+            );
+            INSERT INTO players (user_id, username) VALUES (1, 'P1'), (2, 'P2');
+            INSERT INTO player_dragons (dragon_uid, user_id, species_id, level, stars, is_shiny, status, created_at)
+            VALUES ('d_traded', 2, '001', 10, 0, 0, 'IDLE', 100), ('d_fresh', 2, '004', 10, 0, 0, 'IDLE', 101);
+            INSERT INTO market_listings (seller_id, buyer_id, item_type, dragon_uid, food_amount, price_currency, price_amount, status, version, created_at, sold_at)
+            VALUES (1, 2, 'DRAGON', 'd_traded', 0, 'gold', 500, 'COMPLETED', 2, 102, 103);
+            """
+        )
+        await raw.commit()
+    finally:
+        await raw.close()
+
+    migrated = await open_db(legacy_path)
+    try:
+        cur = await migrated.execute("SELECT dragon_uid, trade_count FROM player_dragons ORDER BY dragon_uid")
+        rows = {str(r["dragon_uid"]): int(r["trade_count"]) for r in await cur.fetchall()}
+        assert rows["d_traded"] == 1
+        assert rows["d_fresh"] == 0
+    finally:
+        await migrated.close()

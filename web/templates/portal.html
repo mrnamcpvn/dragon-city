@@ -765,9 +765,12 @@ function renderPortalSellForms() {
     return;
   }
   const p = ME_DATA.player;
-  const drOpts = (ME_DATA.dragons || []).map(d =>
-    `<option value="${d.dragon_uid}">#${d.species_id} ${escP(d.name_vi)} (${d.rarity} • Lv.${d.level}${d.stars ? ' ' + d.stars + '★' : ''})</option>`
-  ).join('');
+  const sellableDragons = (ME_DATA.dragons || []).filter(d => !d.trade_locked);
+  const drOpts = sellableDragons.length
+    ? sellableDragons.map(d =>
+        `<option value="${d.dragon_uid}">#${d.species_id} ${escP(d.name_vi)} (${d.rarity} • Lv.${d.level}${d.stars ? ' ' + d.stars + '★' : ''})</option>`
+      ).join('')
+    : `<option value="">🔒 Tất cả rồng hiện tại đều đã Khóa Trade (Soulbound)</option>`;
   box.innerHTML = `
     <div style="font-size:12.5px; color:#86efac; margin-bottom:10px;">
       👤 Đang giao dịch bằng tài khoản <strong>${escP(p.username)}</strong> • 🪙 <strong>${p.gold.toLocaleString()}</strong> • 🍖 <strong>${p.food.toLocaleString()}</strong> • 💎 <strong>${p.gems.toLocaleString()}</strong>

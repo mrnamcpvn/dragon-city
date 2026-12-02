@@ -11,6 +11,7 @@ from bot.engine.skill_engine import is_dragon_training
 from bot.engine.vip_engine import get_player_vip_level, get_vip_spec
 
 MARKET_MAX_OPEN_PER_PLAYER = 5
+MAX_DRAGON_TRADES = 1  # Soulbound: mỗi con rồng chỉ được giao dịch qua Chợ tối đa 1 lần!
 MARKET_GOLD_TAX_RATE = 0.05  # 5% Gold market fee (Gems have 0% tax so donated Gems transfer cleanly 1:1)
 FOOD_MIN_LIST_AMOUNT = 500
 FOOD_MAX_LIST_AMOUNT = 200_000
@@ -96,6 +97,10 @@ async def list_dragon_for_sale(
             raise ValueError("Không tìm thấy con rồng này trong tài khoản của bạn.")
         if drow["status"] != "IDLE":
             raise ValueError(f"Rồng đang bận ({drow['status']}), không thể đăng bán.")
+        if int(drow["trade_count"] or 0) >= MAX_DRAGON_TRADES:
+            raise ValueError(
+                "🔒 Con rồng này đã qua 1 lần giao dịch và bị **Khóa Trade vĩnh viễn (Soulbound)**, không thể đăng bán lại!"
+            )
         if await is_dragon_training(db, dragon_uid):
             raise ValueError("Rồng đang rèn luyện kỹ năng trong Trung Tâm Rèn Luyện, không thể đăng bán.")
         if await is_dragon_on_expedition(db, dragon_uid):
@@ -229,6 +234,8 @@ async def buy_market_listing(
             drow = await d_cur.fetchone()
             if drow is None or drow["status"] != "IDLE":
                 raise ValueError("Con rồng này hiện không còn ở trạng thái sẵn sàng giao dịch.")
+            if int(drow["trade_count"] or 0) >= MAX_DRAGON_TRADES:
+                raise ValueError("🔒 Con rồng này đã bị **Khóa Trade (Soulbound)**, không thể giao dịch thêm lần nữa!")
             if await is_dragon_training(db, duid) or await is_dragon_on_expedition(db, duid):
                 raise ValueError("Con rồng này đang bận rèn luyện/thám hiểm, tạm chưa thể sang tên.")
             sp = catalog.dragons[str(drow["species_id"])]
@@ -265,9 +272,10 @@ async def buy_market_listing(
             # Remove from seller's arena team & habitat cleanly -> arrives in buyer's Storage (Kho Rồng)
             await db.execute("DELETE FROM player_arena_teams WHERE dragon_uid = ?", (duid,))
             await db.execute(
-                "UPDATE player_dragons SET user_id = ?, habitat_id = NULL WHERE dragon_uid = ?",
+                "UPDATE player_dragons SET user_id = ?, habitat_id = NULL, trade_count = trade_count + 1 WHERE dragon_uid = ?",
                 (buyer_id, duid),
             )
+            result_extra["trade_locked"] = True
         else:
             await mutate_currency_in_tx(
                 db, buyer_id, "food", int(row["food_amount"]), reason=ref_base, ref_id=f"{ref_base}:food", ts=ts

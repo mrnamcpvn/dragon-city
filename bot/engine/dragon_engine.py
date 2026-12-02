@@ -230,6 +230,8 @@ async def list_player_dragons(
                 "stars": st,
                 "stage": get_evolution_stage(lv),
                 "is_shiny": bool(r["is_shiny"]),
+                "trade_count": int(r["trade_count"] or 0),
+                "trade_locked": int(r["trade_count"] or 0) >= 1,
                 "habitat_id": r["habitat_id"],
                 "status": r["status"],
                 "stats": eff_stats,
