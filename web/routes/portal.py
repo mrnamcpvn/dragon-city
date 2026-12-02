@@ -359,6 +359,7 @@ async def api_portal_me(request: Request) -> dict[str, Any]:
         "logged_in": True,
         "player": {
             "user_id": int(p["user_id"]),
+            "user_id_str": str(p["user_id"]),
             "username": str(p["username"] or f"Player {uid}"),
             "gold": int(p["gold"]),
             "food": int(p["food"]),
@@ -460,7 +461,14 @@ async def api_portal_trades(request: Request) -> JSONResponse:
         snap = await get_unified_trades_snapshot(db, catalog, include_history=False, limit=50)
     finally:
         await db.close()
-    return JSONResponse({"ok": True, "viewer_user_id": uid, **snap})
+    return JSONResponse(
+        {
+            "ok": True,
+            "viewer_user_id": uid,
+            "viewer_user_id_str": str(uid) if uid is not None else "",
+            **snap,
+        }
+    )
 
 
 @router.post("/api/portal/trades/market/{listing_id}/buy")

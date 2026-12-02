@@ -173,7 +173,7 @@ async def admin_quick_buy_market(request: Request, listing_id: int):
         return JSONResponse({"ok": False, "error": "Unauthorized"}, status_code=401)
     body = await request.json()
     try:
-        buyer_id = int(body.get("buyer_id") or 0)
+        buyer_id = int(str(body.get("buyer_id") or "0").strip())
     except (ValueError, TypeError):
         return JSONResponse({"ok": False, "error": "Vui lòng chọn tài khoản người mua hợp lệ!"}, status_code=400)
     if buyer_id <= 0:
@@ -224,7 +224,7 @@ async def admin_quick_accept_orb(request: Request, trade_id: int):
         return JSONResponse({"ok": False, "error": "Unauthorized"}, status_code=401)
     body = await request.json()
     try:
-        acceptor_id = int(body.get("acceptor_id") or 0)
+        acceptor_id = int(str(body.get("acceptor_id") or "0").strip())
     except (ValueError, TypeError):
         return JSONResponse({"ok": False, "error": "Vui lòng chọn tài khoản khớp lệnh hợp lệ!"}, status_code=400)
     if acceptor_id <= 0:

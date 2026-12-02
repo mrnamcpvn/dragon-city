@@ -414,7 +414,7 @@ function escHtml(s) {
 
 function getSelectedActorId() {
   const sel = document.getElementById('trade-actor-select');
-  return sel ? Number(sel.value || 0) : 0;
+  return sel ? String(sel.value || '').trim() : '';
 }
 
 function onActorChange() {
@@ -625,7 +625,8 @@ function renderAdminTrades() {
       const itemCell = m.item_type === 'DRAGON'
         ? `${m.sprite ? `<img class="trade-sprite" src="${escHtml(m.sprite)}" alt="">` : ''}<strong style="color:${escHtml(m.rarity_color)};">${escHtml(m.title)}</strong>`
         : `<strong style="color:#4ade80;">${escHtml(m.title)}</strong>`;
-      const isSelf = actorId && actorId === Number(m.seller_id);
+      const sellerIdStr = String(m.seller_id_str || m.seller_id || '');
+      const isSelf = Boolean(actorId && actorId === sellerIdStr);
       const actHtml = m.status === 'OPEN'
         ? `<div style="display:flex; gap:6px; flex-wrap:wrap;">
             <button type="button" class="btn-inline buy" ${isSelf ? 'disabled title="Không thể tự mua tin của chính mình"' : ''} onclick="adminBuyMarket(${m.listing_id})">🛒 Mua Ngay</button>
@@ -636,7 +637,7 @@ function renderAdminTrades() {
         <tr class="${flashCls}">
           <td><strong>${typeLabel}</strong> <code style="color:#94a3b8;">#${m.listing_id}</code></td>
           <td>${itemCell}</td>
-          <td>${escHtml(m.seller_name)}<br><small style="color:#64748b;">${m.seller_id}</small></td>
+          <td>${escHtml(m.seller_name)}<br><small style="color:#64748b;">${escHtml(sellerIdStr)}</small></td>
           <td style="font-weight:900; color:${m.price_currency === 'gems' ? '#f9a8d4' : '#fde047'};">${escHtml(m.price_label)}</td>
           <td><span class="badge-st ${escHtml(m.status)}">${escHtml(m.status)}</span><br><small style="color:#94a3b8;">${escHtml(m.created_at_str)}</small></td>
           <td>${actHtml}</td>
@@ -652,9 +653,11 @@ function renderAdminTrades() {
           <span style="color:#94a3b8;"> ⇄ </span>
           <strong style="color:${escHtml(o.want_rarity_color)};">${o.amount}x #${escHtml(o.want_species_id)} ${escHtml(o.want_name)}</strong></span>
         </div>`;
-      const targetTxt = o.target_id ? `<br><small style="color:#f59e0b;">🔒 Riêng: ${escHtml(o.target_name)}</small>` : '';
-      const isSelf = actorId && actorId === Number(o.proposer_id);
-      const wrongTarget = Boolean(o.target_id && actorId && actorId !== Number(o.target_id));
+      const proposerIdStr = String(o.proposer_id_str || o.proposer_id || '');
+      const targetIdStr = String(o.target_id_str || (o.target_id || ''));
+      const targetTxt = targetIdStr ? `<br><small style="color:#f59e0b;">🔒 Riêng: ${escHtml(o.target_name)}</small>` : '';
+      const isSelf = Boolean(actorId && actorId === proposerIdStr);
+      const wrongTarget = Boolean(targetIdStr && actorId && actorId !== targetIdStr);
       const actHtml = o.status === 'OPEN'
         ? `<div style="display:flex; gap:6px; flex-wrap:wrap;">
             <button type="button" class="btn-inline buy" ${(isSelf || wrongTarget) ? 'disabled title="Không phù hợp tài khoản đang chọn"' : ''} onclick="adminAcceptOrb(${o.trade_id})">🤝 Khớp Lệnh</button>
@@ -665,7 +668,7 @@ function renderAdminTrades() {
         <tr class="${flashCls}">
           <td><strong>🔮 Đổi Mảnh</strong> <code style="color:#94a3b8;">#${o.trade_id}</code></td>
           <td>${itemCell}</td>
-          <td>${escHtml(o.proposer_name)}${targetTxt}<br><small style="color:#64748b;">${o.proposer_id}</small></td>
+          <td>${escHtml(o.proposer_name)}${targetTxt}<br><small style="color:#64748b;">${escHtml(proposerIdStr)}</small></td>
           <td style="font-weight:800; color:#7dd3fc;">Đổi 1:1 (${o.amount} mảnh)</td>
           <td><span class="badge-st ${escHtml(o.status)}">${escHtml(o.status)}</span><br><small style="color:#94a3b8;">${escHtml(o.created_at_str)}</small></td>
           <td>${actHtml}</td>

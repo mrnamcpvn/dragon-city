@@ -22,7 +22,8 @@ async def test_admin_realtime_trade_sse_quick_buy_and_admin_override_cancel(tmp_
     catalog = load_catalog(ROOT / "data", active_phase=4)
     db_path = tmp_path / "m18_admin_trades.db"
     db = await open_db(db_path)
-    seller_id, buyer_id = 701, 702
+    # Use real 19-digit Discord 64-bit Snowflakes (> JS Number.MAX_SAFE_INTEGER) to guard precision!
+    seller_id, buyer_id = 454923120986292224, 1024670515585089547
     try:
         await ensure_player(db, seller_id, "SellerNam")
         await ensure_player(db, buyer_id, "BuyerAdmin")
@@ -81,14 +82,15 @@ async def test_admin_realtime_trade_sse_quick_buy_and_admin_override_cancel(tmp_
         assert snap["open_food_count"] == 1
         assert snap["open_orb_count"] == 1
 
-        # 4. Admin quick 1-click Buy Dragon as BuyerAdmin
+        # 4. Admin quick 1-click Buy Dragon as BuyerAdmin (sending 19-digit Snowflake as exact string!)
         r_buy = client.post(
             f"/admin/api/trades/market/{l_dragon['listing_id']}/buy",
-            json={"buyer_id": buyer_id},
+            json={"buyer_id": str(buyer_id)},
         )
         assert r_buy.status_code == 200
         assert r_buy.json()["ok"] is True
         assert r_buy.json()["snapshot"]["open_dragon_count"] == 0
+        assert r_buy.json()["snapshot"]["market_listings"][0]["seller_id_str"] == str(seller_id)
 
         # 5. Admin Override Cancel Food listing -> atomically refunds 5,000 Food to seller!
         r_c_food = client.post(f"/admin/api/trades/market/{l_food['listing_id']}/cancel")
