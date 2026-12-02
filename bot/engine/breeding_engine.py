@@ -24,6 +24,8 @@ RARITY_FREE_WEIGHTS: dict[str, float] = {
     "L": 1.0,
 }
 
+MAX_BREEDING_PERK_BONUS: float = 0.50
+
 
 def calc_speedup_gem_cost(remaining_seconds: int) -> int:
     """Proportional Gem speed-up cost: 1 Gem per 30 minutes (2 Gems/hour), min 1 Gem, cap 40 Gems."""
@@ -31,6 +33,96 @@ def calc_speedup_gem_cost(remaining_seconds: int) -> int:
         return 0
     half_hours = math.ceil(remaining_seconds / 1800)
     return max(1, min(40, half_hours))
+
+
+def _build_breeding_candidates(
+    catalog: GameCatalog,
+    p1: DragonSpecies,
+    p2: DragonSpecies,
+    p1_level: int,
+    p2_level: int,
+    use_breed_stone: bool,
+    breeding_perk_bonus: float = 0.0,
+) -> tuple[list[tuple[DragonSpecies, float]], bool]:
+    """Build weighted candidate outcomes and whether the pair matched a signature recipe."""
+    cfg = catalog.breeding_config
+    lv_bonus = 0.0
+    if p1_level >= 30 and p2_level >= 30:
+        lv_bonus = float(cfg.get("level_bonus_30", 0.30))
+    elif p1_level >= 15 and p2_level >= 15:
+        lv_bonus = float(cfg.get("level_bonus_15", 0.15))
+
+    stone_bonus = 0.20 if use_breed_stone else 0.0
+    capped_perk_bonus = min(MAX_BREEDING_PERK_BONUS, max(0.0, float(breeding_perk_bonus)))
+    total_rare_bonus = lv_bonus + stone_bonus + capped_perk_bonus
+    pair_key = {p1.id, p2.id}
+
+    # 1. Check signature recipes first
+    matched_recipe = None
+    for rec in catalog.recipes:
+        if set(rec.parents) == pair_key:
+            matched_recipe = rec
+            break
+
+    candidates: list[tuple[DragonSpecies, float]] = []
+    if matched_recipe is not None:
+        max_order = max(RARITY_META[catalog.dragons[o.species_id].rarity]["order"] for o in matched_recipe.outcomes)
+        for o in matched_recipe.outcomes:
+            sp = catalog.dragons[o.species_id]
+            w = float(o.weight)
+            if RARITY_META[sp.rarity]["order"] == max_order:
+                w *= 1.0 + total_rare_bonus
+            candidates.append((sp, w))
+        return candidates, True
+
+    # 2. Free elemental breeding: union of both parents' elements (only breedable C..L)
+    pool_elements = set(p1.elements) | set(p2.elements)
+    for sp in catalog.dragons.values():
+        if sp.rarity in ("M", "H"):
+            continue
+        if set(sp.elements).issubset(pool_elements):
+            w = RARITY_FREE_WEIGHTS.get(sp.rarity, 1.0)
+            if sp.rarity in ("E", "L"):
+                w *= 1.0 + total_rare_bonus
+            candidates.append((sp, w))
+
+    # 2b. Dragon City Breeding Perk Synergy: pairing two E/L/M/H dragons with Breeding Perk unlocks rare Pure & Primal mutations!
+    if capped_perk_bonus > 0.0 and p1.rarity in ("E", "L", "M", "H") and p2.rarity in ("E", "L", "M", "H"):
+        existing_ids = {c[0].id for c in candidates}
+        for rare_sid in ("121", "125"):
+            if rare_sid in catalog.dragons and rare_sid not in existing_ids:
+                candidates.append((catalog.dragons[rare_sid], 4.0 * (1.0 + capped_perk_bonus)))
+
+    if not candidates:
+        safe_parents = [p for p in (p1, p2) if p.rarity not in ("M", "H")]
+        if safe_parents:
+            candidates = [(p, 50.0) for p in safe_parents]
+        else:
+            fallback_c = catalog.dragons.get("001") or next(
+                sp for sp in catalog.dragons.values() if sp.rarity == "C"
+            )
+            candidates = [(fallback_c, 100.0)]
+
+    return candidates, False
+
+
+def _is_pity_eligible_breed(
+    p1: DragonSpecies,
+    p2: DragonSpecies,
+    candidates: list[tuple[DragonSpecies, float]],
+    is_signature_recipe: bool,
+) -> bool:
+    """
+    Anti-exploit Pity gate: Pity only accumulates & triggers on genuine Legendary-hunt breeds:
+      - Signature recipes containing a Legendary ('L') outcome, OR
+      - Free-breeding pairs where BOTH parents are Epic+ (E/L/M/H) AND the pool contains 'L'.
+    Prevents farming 15-minute Common/Rare breeds to charge Pity 10/10 for guaranteed Legendaries.
+    """
+    if not any(sp.rarity == "L" for sp, _ in candidates):
+        return False
+    if is_signature_recipe:
+        return True
+    return p1.rarity in ("E", "L", "M", "H") and p2.rarity in ("E", "L", "M", "H")
 
 
 def _resolve_breeding_outcome(
@@ -50,62 +142,17 @@ def _resolve_breeding_outcome(
     """
     cfg = catalog.breeding_config
     pity_threshold = int(cfg.get("pity_epic_plus_threshold", 10))
-    lv_bonus = 0.0
-    if p1_level >= 30 and p2_level >= 30:
-        lv_bonus = float(cfg.get("level_bonus_30", 0.30))
-    elif p1_level >= 15 and p2_level >= 15:
-        lv_bonus = float(cfg.get("level_bonus_15", 0.15))
+    candidates, is_signature = _build_breeding_candidates(
+        catalog, p1, p2, p1_level, p2_level, use_breed_stone, breeding_perk_bonus=breeding_perk_bonus
+    )
 
-    stone_bonus = 0.20 if use_breed_stone else 0.0
-    total_rare_bonus = lv_bonus + stone_bonus + max(0.0, float(breeding_perk_bonus))
-    pair_key = {p1.id, p2.id}
-
-    # 1. Check signature recipes first
-    matched_recipe = None
-    for rec in catalog.recipes:
-        if set(rec.parents) == pair_key:
-            matched_recipe = rec
-            break
-
-    candidates: list[tuple[DragonSpecies, float]] = []
-    if matched_recipe is not None:
-        max_order = max(RARITY_META[catalog.dragons[o.species_id].rarity]["order"] for o in matched_recipe.outcomes)
-        for o in matched_recipe.outcomes:
-            sp = catalog.dragons[o.species_id]
-            w = float(o.weight)
-            if RARITY_META[sp.rarity]["order"] == max_order:
-                w *= 1.0 + total_rare_bonus
-            candidates.append((sp, w))
-    else:
-        # 2. Free elemental breeding: union of both parents' elements (only breedable C..L)
-        pool_elements = set(p1.elements) | set(p2.elements)
-        for sp in catalog.dragons.values():
-            if sp.rarity in ("M", "H"):
-                continue
-            if set(sp.elements).issubset(pool_elements):
-                w = RARITY_FREE_WEIGHTS.get(sp.rarity, 1.0)
-                if sp.rarity in ("E", "L"):
-                    w *= 1.0 + total_rare_bonus
-                candidates.append((sp, w))
-
-        # 2b. Dragon City Breeding Perk Synergy: pairing two L/E dragons with Breeding Perk unlocks rare Pure & Primal mutations!
-        if breeding_perk_bonus > 0.0 and p1.rarity in ("E", "L", "M", "H") and p2.rarity in ("E", "L", "M", "H"):
-            existing_ids = {c[0].id for c in candidates}
-            for rare_sid in ("121", "125"):
-                if rare_sid in catalog.dragons and rare_sid not in existing_ids:
-                    candidates.append((catalog.dragons[rare_sid], 8.0 * (1.0 + breeding_perk_bonus * 2.0)))
-
-        if not candidates:
-            candidates = [(p1, 50.0), (p2, 50.0)]
-
-    # 3. Apply Pity protection if player has >= 10 misses and a high-tier (E/L) outcome is in the pool
+    # 3. Apply Pity protection only on genuine Legendary-eligible breeds
     triggered_pity = False
-    high_tier = [c for c in candidates if c[0].rarity in ("E", "L")]
-    if pity_breed >= pity_threshold and high_tier:
-        max_ord = max(RARITY_META[c[0].rarity]["order"] for c in high_tier)
-        pity_pool = [c for c in high_tier if RARITY_META[c[0].rarity]["order"] == max_ord]
-        candidates = pity_pool
-        triggered_pity = True
+    if pity_breed >= pity_threshold and _is_pity_eligible_breed(p1, p2, candidates, is_signature):
+        legendary_pool = [c for c in candidates if c[0].rarity == "L"]
+        if legendary_pool:
+            candidates = legendary_pool
+            triggered_pity = True
 
     total_w = sum(w for _, w in candidates)
     roll = rng.uniform(0, total_w)
@@ -196,10 +243,22 @@ async def start_breeding(
         sp2 = catalog.dragons[r2["species_id"]]
         pity = int(prow["pity_breed"])
         rp_map = await get_dragons_rank_perk_map(db, [parent1_uid, parent2_uid])
-        breed_perk_bonus = (
+        breed_perk_bonus = min(
+            MAX_BREEDING_PERK_BONUS,
             extract_breeding_perk_bonus(rp_map[parent1_uid]["perks"])
-            + extract_breeding_perk_bonus(rp_map[parent2_uid]["perks"])
+            + extract_breeding_perk_bonus(rp_map[parent2_uid]["perks"]),
         )
+
+        candidates_preview, is_signature = _build_breeding_candidates(
+            catalog,
+            sp1,
+            sp2,
+            int(r1["level"]),
+            int(r2["level"]),
+            use_breed_stone,
+            breeding_perk_bonus=breed_perk_bonus,
+        )
+        pity_eligible = _is_pity_eligible_breed(sp1, sp2, candidates_preview, is_signature)
 
         result_sp, is_shiny, triggered_pity = _resolve_breeding_outcome(
             catalog,
@@ -213,12 +272,14 @@ async def start_breeding(
             breeding_perk_bonus=breed_perk_bonus,
         )
 
-        # Update pity counter (capped cleanly at pity_threshold so UI never shows 16/10)
+        # Update pity counter only on genuine Legendary-hunt breeds (prevents 15m Common spam!)
         pity_threshold = int(catalog.breeding_config.get("pity_epic_plus_threshold", 10))
         if result_sp.rarity == "L" or triggered_pity:
             new_pity = 0
-        else:
+        elif pity_eligible:
             new_pity = min(pity_threshold, pity + 1)
+        else:
+            new_pity = min(pity_threshold, pity)
 
         if use_breed_stone:
             await db.execute(

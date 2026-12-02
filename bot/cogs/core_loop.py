@@ -247,7 +247,7 @@ class CoreLoopCog(commands.Cog):
             hrs = res["duration_sec"] // 3600
             mins = (res["duration_sec"] % 3600) // 60
             pity_txt = (
-                "✨ **Pity: 10/10 SẴN SÀNG** *(lai cặp có Epic/Legendary sẽ chắc chắn nổ 100%!)*"
+                "✨ **Pity: 10/10 SẴN SÀNG** *(lai công thức Legendary hoặc 2 rồng E+ trở lên sẽ chắc chắn nổ 100% L!)*"
                 if res["pity_after"] >= 10
                 else f"Pity: **{res['pity_after']}/10**"
             )
@@ -271,7 +271,7 @@ class CoreLoopCog(commands.Cog):
         state = await get_breeding_and_hatchery_state(self.bot.db, self.bot.catalog, interaction.user.id)
         png = await self.bot.renderer.render_breeding_hatchery(interaction.user.display_name, state)
         pity_txt = (
-            "✨ **Pity: 10/10 SẴN SÀNG** *(lai cặp có Epic/Legendary để chắc chắn nổ 100%!)*"
+            "✨ **Pity: 10/10 SẴN SÀNG** *(lai công thức Legendary hoặc 2 rồng E+ trở lên để chắc chắn nổ 100% L!)*"
             if state["pity_breed"] >= 10
             else f"Pity: **{state['pity_breed']}/10**"
         )
