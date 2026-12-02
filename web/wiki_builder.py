@@ -8,8 +8,14 @@ from bot.engine.alliance_engine import (
     CHEST_THEMES,
     CHEST_TIERS,
     MIN_PERSONAL_POINTS_FOR_CHEST,
+    MVP_BONUS_FOOD,
+    MVP_BONUS_GOLD,
+    MVP_BONUS_JOKER,
+    MVP_BONUS_PERKS,
     VICTORY_BONUS_FOOD,
     VICTORY_BONUS_GOLD,
+    VICTORY_BONUS_JOKER,
+    VICTORY_BONUS_PERKS,
 )
 from bot.engine.alliance_roles import ALLIANCE_LEVEL_XP, ROLE_SPECS
 from bot.engine.catalog import (
@@ -309,6 +315,12 @@ def build_wiki_context(catalog: GameCatalog) -> dict[str, Any]:
         "alliance_min_pts": MIN_PERSONAL_POINTS_FOR_CHEST,
         "alliance_victory_gold": VICTORY_BONUS_GOLD,
         "alliance_victory_food": VICTORY_BONUS_FOOD,
+        "alliance_victory_jokers": ", ".join(f"+{a} 🃏({r})" for r, a in VICTORY_BONUS_JOKER) or "—",
+        "alliance_victory_perks": ", ".join(f"+{a} {PERK_SPECS[p].emoji} {PERK_SPECS[p].name_vi}" for p, a in VICTORY_BONUS_PERKS) or "—",
+        "alliance_mvp_gold": MVP_BONUS_GOLD,
+        "alliance_mvp_food": MVP_BONUS_FOOD,
+        "alliance_mvp_jokers": ", ".join(f"+{a} 🃏({r})" for r, a in MVP_BONUS_JOKER) or "—",
+        "alliance_mvp_perks": ", ".join(f"+{a} {PERK_SPECS[p].emoji} {PERK_SPECS[p].name_vi}" for p, a in MVP_BONUS_PERKS) or "—",
         "alliance_max_level": len(ALLIANCE_LEVEL_XP),
         "dungeons": dungeons_out,
         "expeditions": expeditions_out,

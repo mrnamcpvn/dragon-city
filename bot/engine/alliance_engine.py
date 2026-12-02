@@ -16,7 +16,7 @@ VN_TZ = datetime.timezone(datetime.timedelta(hours=7))
 CYCLE_DAYS = 3
 CYCLE_SECONDS = CYCLE_DAYS * 86_400
 SWITCH_COOLDOWN_SEC = 7 * 86_400      # 7 ngày mới được đổi bang (chống nhảy kèo cuối kỳ!)
-MIN_PERSONAL_POINTS_FOR_CHEST = 10    # Đóng góp tối thiểu 10 điểm mới được mở rương (chống ăn ké!)
+MIN_PERSONAL_POINTS_FOR_CHEST = 300   # Đóng góp tối thiểu 300 điểm mới được mở rương (chống ăn ké!)
 BALANCE_MAX_LEAD = 1                  # Không cho gia nhập bang đang đông hơn bang kia từ +2 người trở lên!
 
 
@@ -107,11 +107,18 @@ CHEST_TIERS: tuple[ChestTierReward, ...] = (
     ChestTierReward(6, 520, 40_000, 20_000, (("L", 35), ("M", 20)), (("phoenix", 1), ("damage", 1))),
 )
 
-# Extra Head-to-Head Victory Bonus for every qualifying member of the winning Alliance each 3-day cycle!
-VICTORY_BONUS_GOLD = 10_000
-VICTORY_BONUS_FOOD = 5_000
-VICTORY_BONUS_JOKER: tuple[tuple[str, int], ...] = (("L", 15),)
-VICTORY_BONUS_PERKS: tuple[tuple[str, int], ...] = (("phoenix", 1),)
+# Extra Head-to-Head Victory Bonus for every qualifying (>= 300 pts) member of the winning Alliance each 3-day cycle!
+# STRICT ECONOMY RULE: 0 Gems, 0 Golden Nets, 0 Breed Stones!
+VICTORY_BONUS_GOLD = 100_000
+VICTORY_BONUS_FOOD = 50_000
+VICTORY_BONUS_JOKER: tuple[tuple[str, int], ...] = (("L", 25), ("M", 10), ("H", 5))
+VICTORY_BONUS_PERKS: tuple[tuple[str, int], ...] = (("phoenix", 1), ("damage", 1))
+
+# Extra MVP Bonus for Top 1 contributor(s) inside the winning Alliance (must also meet >= 300 pts)!
+MVP_BONUS_GOLD = 25_000
+MVP_BONUS_FOOD = 15_000
+MVP_BONUS_JOKER: tuple[tuple[str, int], ...] = (("M", 10), ("H", 5))
+MVP_BONUS_PERKS: tuple[tuple[str, int], ...] = ()
 
 
 def _compute_cycle_window(ts: int) -> tuple[str, ChestTheme, int, int]:
@@ -145,7 +152,9 @@ def format_chest_tier_summary(tier: ChestTierReward | None, include_victory: boo
     for pt, amt in tier.perks:
         parts.append(f"+{amt} {PERK_SPECS[pt].emoji}{PERK_SPECS[pt].name_vi}")
     if include_victory:
-        parts.append(f"🏆 Thắng Bang: +{VICTORY_BONUS_GOLD:,}🪙 +{VICTORY_BONUS_FOOD:,}🍖 +15🃏(L) +1🔥Ngọc Phượng")
+        vj = " ".join(f"+{a}🃏({r})" for r, a in VICTORY_BONUS_JOKER)
+        vp = " ".join(f"+{a}{PERK_SPECS[p].emoji}{PERK_SPECS[p].name_vi}" for p, a in VICTORY_BONUS_PERKS)
+        parts.append(f"🏆 Thắng Bang: +{VICTORY_BONUS_GOLD:,}🪙 +{VICTORY_BONUS_FOOD:,}🍖 {vj} {vp}".strip())
     return " • ".join(parts)
 
 
@@ -519,6 +528,12 @@ async def get_alliance_hub_snapshot(
         past_total = int((await tot_cur.fetchone())[0] or 0)
         past_tier = get_chest_tier_for_points(past_total)
         won = (crow["winner_alliance_id"] == past_aid)
+        mvp_cur = await db.execute(
+            "SELECT MAX(points) FROM alliance_scores WHERE cycle_id = ? AND alliance_id = ?",
+            (past_cid, past_aid),
+        )
+        max_pts = int((await mvp_cur.fetchone())[0] or 0)
+        is_mvp = bool(won and max_pts >= MIN_PERSONAL_POINTS_FOR_CHEST and int(crow["points"]) == max_pts)
         if past_tier is not None or won:
             claimable_cycle = {
                 "cycle_id": past_cid,
@@ -527,6 +542,7 @@ async def get_alliance_hub_snapshot(
                 "alliance_total": past_total,
                 "tier": past_tier,
                 "won_rivalry": won,
+                "is_mvp": is_mvp,
                 "theme": THEMES_BY_ID.get(str(crow["theme_id"])),
             }
 
@@ -596,6 +612,13 @@ async def claim_alliance_chest(
         if tier is None and not won:
             raise ValueError(f"Bang hội của bạn chưa đạt mốc Rương Cấp 1 ({CHEST_TIERS[0].points_needed} điểm) ở chu kỳ {cid}.")
 
+        mvp_cur = await db.execute(
+            "SELECT MAX(points) FROM alliance_scores WHERE cycle_id = ? AND alliance_id = ?",
+            (cid, aid),
+        )
+        max_pts = int((await mvp_cur.fetchone())[0] or 0)
+        is_mvp = bool(won and max_pts >= MIN_PERSONAL_POINTS_FOR_CHEST and int(row["points"]) == max_pts)
+
         upd = await db.execute(
             "UPDATE alliance_scores SET claimed_chest = 1 WHERE cycle_id = ? AND user_id = ? AND claimed_chest = 0",
             (cid, user_id),
@@ -603,8 +626,8 @@ async def claim_alliance_chest(
         if upd.rowcount != 1:
             raise ValueError("Rương Bang Hội này đã được nhận trước đó.")
 
-        gold = (tier.gold if tier else 0) + (VICTORY_BONUS_GOLD if won else 0)
-        food = (tier.food if tier else 0) + (VICTORY_BONUS_FOOD if won else 0)
+        gold = (tier.gold if tier else 0) + (VICTORY_BONUS_GOLD if won else 0) + (MVP_BONUS_GOLD if is_mvp else 0)
+        food = (tier.food if tier else 0) + (VICTORY_BONUS_FOOD if won else 0) + (MVP_BONUS_FOOD if is_mvp else 0)
         jokers: dict[str, int] = {}
         perks: dict[str, int] = {}
         if tier:
@@ -616,6 +639,11 @@ async def claim_alliance_chest(
             for r, a in VICTORY_BONUS_JOKER:
                 jokers[r] = jokers.get(r, 0) + a
             for p, a in VICTORY_BONUS_PERKS:
+                perks[p] = perks.get(p, 0) + a
+        if is_mvp:
+            for r, a in MVP_BONUS_JOKER:
+                jokers[r] = jokers.get(r, 0) + a
+            for p, a in MVP_BONUS_PERKS:
                 perks[p] = perks.get(p, 0) + a
 
         ref = f"ally_chest:{cid}:{user_id}"
@@ -637,6 +665,7 @@ async def claim_alliance_chest(
             "alliance_emoji": adef.emoji,
             "tier": tier.tier if tier else 0,
             "won_rivalry": won,
+            "is_mvp": is_mvp,
             "gold_reward": gold,
             "food_reward": food,
             "joker_rewards": jokers,

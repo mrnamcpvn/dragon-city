@@ -37,7 +37,7 @@ async def test_two_alliance_rivalry_balance_settlement_and_chest_zero_gems(tmp_p
     db = await open_db(tmp_path / "m11_ally.db")
     try:
         t0 = int(datetime.datetime(2026, 6, 1, 10, 0, 0, tzinfo=VN_TZ).timestamp())
-        for uid, name in ((1, "A1"), (2, "A2"), (3, "A3"), (4, "B1")):
+        for uid, name in ((1, "A1"), (2, "A2"), (3, "A3"), (4, "B1"), (5, "A5"), (6, "B2")):
             await ensure_player(db, uid, name, now=t0)
 
         cyc = await ensure_alliances_and_cycle(db, now=t0)
@@ -51,20 +51,25 @@ async def test_two_alliance_rivalry_balance_settlement_and_chest_zero_gems(tmp_p
         with pytest.raises(ValueError, match="Cân Bằng 2 Bang Hội"):
             await join_or_switch_alliance(db, 2, "solar_vanguard", now=t0)
 
-        # Player 3 joins Frost Legion (1 vs 1), then Player 2 joins Solar (2 vs 1), then Player 4 joins Frost (2 vs 2)!
+        # Balanced 3 vs 3 joins: Solar (1, 2, 5) vs Frost (3, 4, 6)
         await join_or_switch_alliance(db, 3, "frost_legion", now=t0)
         await join_or_switch_alliance(db, 2, "solar_vanguard", now=t0)
         await join_or_switch_alliance(db, 4, "frost_legion", now=t0)
+        await join_or_switch_alliance(db, 5, "solar_vanguard", now=t0)
+        await join_or_switch_alliance(db, 6, "frost_legion", now=t0)
 
         # Switching right away is blocked by 7-day anti-hopping cooldown!
         with pytest.raises(ValueError, match="Chống nhảy kèo"):
             await join_or_switch_alliance(db, 1, "frost_legion", now=t0 + 3600)
 
-        # Score points in the current 3-day cycle: Solar gets >= 50 pts (wins!), Frost gets 15 pts, Player 2 gets 0 pts (leech)
-        r_a = await record_alliance_action(db, 1, theme_id, amount=5, now=t0 + 100)
-        assert r_a["credited"] is True and r_a["points_added"] > 0
-        await record_alliance_action(db, 1, theme_id, amount=10, now=t0 + 200)  # push comfortably above Tier 1 (40 pts)
-        await record_alliance_action(db, 3, theme_id, amount=3, now=t0 + 300)
+        # Score points in the current 3-day cycle (using enough actions to clear 300-pt anti-leech gate on any theme!)
+        per_action = cyc["theme"].points_per_action
+        amt_for_300 = (300 + per_action - 1) // per_action
+        r_a = await record_alliance_action(db, 1, theme_id, amount=amt_for_300 + 20, now=t0 + 100)  # MVP Top 1 in Solar
+        assert r_a["credited"] is True and r_a["points_added"] >= 300
+        await record_alliance_action(db, 5, theme_id, amount=amt_for_300, now=t0 + 150)            # Qualifying non-MVP in Solar
+        await record_alliance_action(db, 2, theme_id, amount=max(1, amt_for_300 // 3), now=t0 + 180)  # < 300 pts (leech!)
+        await record_alliance_action(db, 3, theme_id, amount=amt_for_300, now=t0 + 300)            # Qualifying Frost member (loses)
 
         # Advance past 3-day cycle end -> auto-settles!
         t_next = cyc["ends_at"] + 60
@@ -73,25 +78,45 @@ async def test_two_alliance_rivalry_balance_settlement_and_chest_zero_gems(tmp_p
         assert snap1["factions"]["frost_legion"]["wins"] == 0
         assert snap1["claimable_cycle"] is not None
         assert snap1["claimable_cycle"]["won_rivalry"] is True
+        assert snap1["claimable_cycle"]["is_mvp"] is True
 
-        # Player 1 claims chest + Victory Bonus (ZERO Gems!)
+        # Player 1 (MVP of winning alliance) claims Chest + x10 Victory Bonus + MVP Bonus (ZERO Gems / Shop items!)
         bal_before = await get_balances(db, 1)
+        cur_items_pre = await db.execute("SELECT golden_nets, breed_stones FROM players WHERE user_id = 1")
+        items_pre = dict(await cur_items_pre.fetchone())
         claimed = await claim_alliance_chest(db, 1, now=t_next)
         assert claimed["won_rivalry"] is True
-        assert claimed["tier"] >= 1
+        assert claimed["is_mvp"] is True
+        assert claimed["tier"] == 6
+        assert claimed["gold_reward"] == 40_000 + 100_000 + 25_000
+        assert claimed["food_reward"] == 20_000 + 50_000 + 15_000
         bal_after = await get_balances(db, 1)
         assert bal_after["gold"] == bal_before["gold"] + claimed["gold_reward"]
         assert bal_after["food"] == bal_before["food"] + claimed["food_reward"]
         assert bal_after["gems"] == bal_before["gems"]  # STRICT: 0 Gems!
-        assert (await get_player_perks(db, 1))["phoenix"] >= 1
-        assert (await get_player_joker_orbs(db, 1)).get("L", 0) >= 15
+        cur_items_post = await db.execute("SELECT golden_nets, breed_stones FROM players WHERE user_id = 1")
+        assert dict(await cur_items_post.fetchone()) == items_pre  # STRICT: 0 Golden Nets / 0 Breed Stones!
+        assert (await get_player_perks(db, 1))["phoenix"] == 2  # 1 (Tier 6) + 1 (Victory)
+        assert (await get_player_perks(db, 1))["damage"] == 2   # 1 (Tier 6) + 1 (Victory)
+        j1_orbs = await get_player_joker_orbs(db, 1)
+        assert j1_orbs["L"] == 35 + 25
+        assert j1_orbs["M"] == 20 + 10 + 10
+        assert j1_orbs["H"] == 5 + 5
+
+        # Player 5 (qualifying >= 300 pts, non-MVP in winning alliance) gets Chest + Victory Bonus ONLY (no MVP bonus)
+        claimed5 = await claim_alliance_chest(db, 5, now=t_next + 5)
+        assert claimed5["won_rivalry"] is True
+        assert claimed5["is_mvp"] is False
+        assert claimed5["gold_reward"] == 40_000 + 100_000
+        assert claimed5["food_reward"] == 20_000 + 50_000
+        assert (await get_player_joker_orbs(db, 5))["H"] == 5
 
         # Double claim rejected
         with pytest.raises(ValueError):
             await claim_alliance_chest(db, 1, cycle_id=cyc["cycle_id"], now=t_next + 10)
 
-        # Player 2 (0 pts contributed) cannot leech chest!
-        with pytest.raises(ValueError):
+        # Player 2 (< 300 pts contributed) cannot leech chest!
+        with pytest.raises(ValueError, match="300 điểm"):
             await claim_alliance_chest(db, 2, cycle_id=cyc["cycle_id"], now=t_next + 10)
     finally:
         await db.close()

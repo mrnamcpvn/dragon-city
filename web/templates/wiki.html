@@ -581,8 +581,16 @@
               <td>Nhiều điểm hơn</td>
               <td><strong>+{{ "{:,}".format(wiki.alliance_victory_gold) }} 🪙</strong></td>
               <td><strong>+{{ "{:,}".format(wiki.alliance_victory_food) }} 🍖</strong></td>
-              <td><strong>+15 🃏(L)</strong></td>
-              <td><strong>+1 🔥 Ngọc Phượng Hoàng</strong></td>
+              <td><strong>{{ wiki.alliance_victory_jokers }}</strong></td>
+              <td><strong>{{ wiki.alliance_victory_perks }}</strong></td>
+            </tr>
+            <tr style="background:rgba(168,85,247,0.14);">
+              <td><strong>👑 Thưởng MVP Bang Thắng</strong></td>
+              <td>Top 1 đóng góp Bang Thắng</td>
+              <td><strong>+{{ "{:,}".format(wiki.alliance_mvp_gold) }} 🪙</strong></td>
+              <td><strong>+{{ "{:,}".format(wiki.alliance_mvp_food) }} 🍖</strong></td>
+              <td><strong>{{ wiki.alliance_mvp_jokers }}</strong></td>
+              <td><strong>{{ wiki.alliance_mvp_perks }}</strong></td>
             </tr>
           </tbody>
         </table>

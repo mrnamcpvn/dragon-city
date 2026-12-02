@@ -9,6 +9,13 @@ from bot.engine.alliance_engine import (
     ALLIANCES_BY_ID,
     CHEST_TIERS,
     MIN_PERSONAL_POINTS_FOR_CHEST,
+    MVP_BONUS_FOOD,
+    MVP_BONUS_GOLD,
+    MVP_BONUS_JOKER,
+    VICTORY_BONUS_FOOD,
+    VICTORY_BONUS_GOLD,
+    VICTORY_BONUS_JOKER,
+    VICTORY_BONUS_PERKS,
     claim_alliance_chest,
     format_chest_tier_summary,
     get_alliance_hub_snapshot,
@@ -211,20 +218,25 @@ def build_alliance_hub_embed(username: str, snap: dict[str, Any]) -> discord.Emb
     if claimable is not None:
         c_def = ALLIANCES_BY_ID[claimable["alliance_id"]]
         win_txt = " • 🏆 **THẮNG BANG (+Quà Độc Quyền)!**" if claimable["won_rivalry"] else ""
+        mvp_txt = " • 👑 **MVP TOP 1 BANG THẮNG!**" if claimable.get("is_mvp") else ""
         t_no = claimable["tier"].tier if claimable["tier"] else 0
         emb.add_field(
             name=f"🎁 RƯƠNG CHU KỲ TRƯỚC ({claimable['cycle_id']}) ĐÃ SẴN SÀNG!",
-            value=f"{c_def.emoji} **{c_def.name_vi}** đạt **Rương Cấp {t_no}/6**{win_txt} → Bấm **🎁 Nhận Rương Chu Kỳ Trước**!",
+            value=f"{c_def.emoji} **{c_def.name_vi}** đạt **Rương Cấp {t_no}/6**{win_txt}{mvp_txt} → Bấm **🎁 Nhận Rương Chu Kỳ Trước**!",
             inline=False,
         )
 
     t6 = CHEST_TIERS[-1]
+    vj_txt = ", ".join(f"`+{a} 🃏({r})`" for r, a in VICTORY_BONUS_JOKER)
+    vp_txt = ", ".join(f"`+{a} {PERK_SPECS[p].emoji}{PERK_SPECS[p].name_vi}`" for p, a in VICTORY_BONUS_PERKS)
+    mj_txt = ", ".join(f"`+{a} 🃏({r})`" for r, a in MVP_BONUS_JOKER)
     emb.add_field(
         name="🏆 Luật Đại Chiến & Phần Thưởng (0 Gems — 100% Fairplay!)",
         value=(
-            f"• **Đóng góp tối thiểu:** `{MIN_PERSONAL_POINTS_FOR_CHEST} điểm`/chu kỳ để mở Rương.\n"
+            f"• **Chống ăn ké:** đóng góp tối thiểu **`{MIN_PERSONAL_POINTS_FOR_CHEST:,} điểm`** / chu kỳ để mở Rương.\n"
             f"• **Rương Cấp 6 ({t6.points_needed}đ):** `+{t6.gold:,} 🪙`, `+{t6.food:,} 🍖`, `+35 🃏(L)`, `+20 🃏(M)`, `+1 🔥Phượng`, `+1 ⚔️Công`.\n"
-            f"• **🏆 Quà Thắng Bang:** thêm `+10,000 🪙`, `+5,000 🍖`, `+15 🃏(L)` & `+1 🔥Ngọc Phượng Hoàng`!\n"
+            f"• **🏆 Quà Thắng Bang:** thêm `+{VICTORY_BONUS_GOLD:,} 🪙`, `+{VICTORY_BONUS_FOOD:,} 🍖`, {vj_txt}, {vp_txt}!\n"
+            f"• **👑 Quà MVP Bang Thắng (Top 1 đóng góp):** thưởng riêng thêm `+{MVP_BONUS_GOLD:,} 🪙`, `+{MVP_BONUS_FOOD:,} 🍖`, {mj_txt}!\n"
             f"• **⚖️ Luật Cân Bằng:** 2 bang lệch tối đa **1 người** & đổi bang chờ **7 ngày**."
         ),
         inline=False,
@@ -602,13 +614,14 @@ class AllianceHubView(discord.ui.View):
             j_txt = ", ".join(f"+{a} 🃏({r})" for r, a in res["joker_rewards"].items())
             p_txt = ", ".join(f"+{a} {PERK_SPECS[p].emoji}{PERK_SPECS[p].name_vi}" for p, a in res["perk_rewards"].items())
             win_tag = "\n🏆 **ĐÃ CỘNG THÊM QUÀ THẮNG BANG!**" if res["won_rivalry"] else ""
+            mvp_tag = "\n👑 **MVP TOP 1 BANG THẮNG — ĐÃ CỘNG THƯỞNG MVP!**" if res.get("is_mvp") else ""
             parts = [f"**+{res['gold_reward']:,} 🪙**", f"**+{res['food_reward']:,} 🍖**"]
             if j_txt:
                 parts.append(f"**{j_txt}**")
             if p_txt:
                 parts.append(f"**{p_txt}**")
             await interaction.followup.send(
-                f"🎁 **Mở Rương Bang Hội ({res['cycle_id']}) — {res['alliance_emoji']} {res['alliance_name']} (Cấp {res['tier']}/6)!**{win_tag}\n"
+                f"🎁 **Mở Rương Bang Hội ({res['cycle_id']}) — {res['alliance_emoji']} {res['alliance_name']} (Cấp {res['tier']}/6)!**{win_tag}{mvp_tag}\n"
                 f"Phần thưởng: {' • '.join(parts)}",
                 ephemeral=True,
             )
