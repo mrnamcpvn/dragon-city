@@ -56,12 +56,18 @@ async def test_admin_realtime_trade_sse_quick_buy_and_admin_override_cancel(tmp_
         assert client.get("/admin/trades/stream?once=1").status_code == 401
         assert client.post(f"/admin/api/trades/market/{l_food['listing_id']}/cancel").status_code == 401
 
-        # 2. Login as Admin -> /admin HTML exposes SSE & Chrome Notification controls
+        # 2. Login as Admin -> /admin HTML exposes live Web Worker poller & Chrome Notification controls
         r_login = client.post("/login", data={"password": "test-secret-pw"}, follow_redirects=False)
         assert r_login.status_code == 303
         html = client.get("/admin").text
-        assert "/admin/trades/stream" in html
+        assert "/admin/api/trades" in html
+        assert "startAdminLivePoller" in html
         assert "Notification.requestPermission" in html
+
+        # /admin/api/trades returns no-store header so Nginx/Chrome never caches stale trades
+        r_api = client.get("/admin/api/trades")
+        assert r_api.status_code == 200
+        assert "no-store" in r_api.headers.get("cache-control", "")
 
         # 3. SSE endpoint streams valid snapshot frame with all 3 open trade types
         r_sse = client.get("/admin/trades/stream?once=1")

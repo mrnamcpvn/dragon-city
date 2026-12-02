@@ -396,7 +396,12 @@
 const BASE_TITLE = document.title;
 let TRADE_SNAP = null;
 let TRADE_FILTER = 'OPEN_ALL';
-let TRADE_SSE = null;
+let TRADE_POLL_TIMER = null;
+let TRADE_WORKER = null;
+let TRADE_POLL_INFLIGHT = false;
+let SEEN_INITIALIZED = false;
+let SEEN_MARKET_IDS = new Set();
+let SEEN_ORB_IDS = new Set();
 let FLASH_KEYS = new Set();
 let UNREAD_NOTIFS = 0;
 let NOTIF_ENABLED = localStorage.getItem('dr_admin_notif_enabled') !== '0';
@@ -523,9 +528,10 @@ function fireDesktopNotification(title, body, iconUrl, tagKey) {
   }
   if (!('Notification' in window) || Notification.permission !== 'granted' || !NOTIF_ENABLED) return;
   try {
+    const absIcon = iconUrl ? new URL(iconUrl, window.location.origin).href : undefined;
     const n = new Notification(title, {
       body: body,
-      icon: iconUrl || undefined,
+      icon: absIcon,
       tag: tagKey || ('dr-trade-' + Date.now()),
     });
     n.onclick = () => {
@@ -534,7 +540,9 @@ function fireDesktopNotification(title, body, iconUrl, tagKey) {
       if (el) el.scrollIntoView({ behavior: 'smooth' });
       n.close();
     };
-  } catch (e) {}
+  } catch (e) {
+    showTradeToast('Lỗi khi bật popup Chrome Notification: ' + e.message, false);
+  }
 }
 
 async function sendTestChromeNotif() {
@@ -672,14 +680,91 @@ function renderAdminTrades() {
     </table>`;
 }
 
-async function refreshAdminTrades() {
-  try {
-    const res = await fetch('/admin/api/trades').then(r => r.json());
-    if (res.ok) {
-      TRADE_SNAP = res;
-      renderAdminTrades();
+function applyTradeSnapshot(snap, detectNew = true) {
+  const openMarkets = (snap.market_listings || []).filter(m => m.status === 'OPEN');
+  const openOrbs = (snap.orb_trades || []).filter(o => o.status === 'OPEN');
+
+  if (!SEEN_INITIALIZED) {
+    SEEN_INITIALIZED = true;
+    openMarkets.forEach(m => SEEN_MARKET_IDS.add(Number(m.listing_id)));
+    openOrbs.forEach(o => SEEN_ORB_IDS.add(Number(o.trade_id)));
+  } else if (detectNew) {
+    const newlyOpenedMarkets = openMarkets
+      .filter(m => !SEEN_MARKET_IDS.has(Number(m.listing_id)))
+      .sort((a, b) => a.listing_id - b.listing_id);
+    for (const m of newlyOpenedMarkets) {
+      SEEN_MARKET_IDS.add(Number(m.listing_id));
+      const key = 'market:' + m.listing_id;
+      FLASH_KEYS.add(key);
+      setTimeout(() => { FLASH_KEYS.delete(key); renderAdminTrades(); }, 6500);
+      const kindTitle = m.item_type === 'DRAGON' ? '🐉 Trade Rồng Mới!' : '🍖 Trade Trái Cây Mới!';
+      fireDesktopNotification(`${kindTitle} (#${m.listing_id})`, m.notif_body, m.sprite || '', key);
+      showTradeToast(`MỚI: ${m.notif_body}`, true);
     }
-  } catch (e) {}
+
+    const newlyOpenedOrbs = openOrbs
+      .filter(o => !SEEN_ORB_IDS.has(Number(o.trade_id)))
+      .sort((a, b) => a.trade_id - b.trade_id);
+    for (const o of newlyOpenedOrbs) {
+      SEEN_ORB_IDS.add(Number(o.trade_id));
+      const key = 'orb:' + o.trade_id;
+      FLASH_KEYS.add(key);
+      setTimeout(() => { FLASH_KEYS.delete(key); renderAdminTrades(); }, 6500);
+      fireDesktopNotification(`🔮 Lệnh Đổi Mảnh Mới! (#${o.trade_id})`, o.notif_body, o.give_sprite || '', key);
+      showTradeToast(`MỚI: ${o.notif_body}`, true);
+    }
+  } else {
+    openMarkets.forEach(m => SEEN_MARKET_IDS.add(Number(m.listing_id)));
+    openOrbs.forEach(o => SEEN_ORB_IDS.add(Number(o.trade_id)));
+  }
+
+  TRADE_SNAP = snap;
+  renderAdminTrades();
+}
+
+async function refreshAdminTrades(detectNew = true) {
+  if (TRADE_POLL_INFLIGHT) return;
+  TRADE_POLL_INFLIGHT = true;
+  const st = document.getElementById('sse-status');
+  try {
+    const resp = await fetch('/admin/api/trades?t=' + Date.now(), { cache: 'no-store' });
+    if (resp.status === 401) {
+      if (st) {
+        st.className = 'sse-dot warn';
+        st.textContent = '🔒 Hết phiên Admin — hãy tải lại trang để đăng nhập!';
+      }
+      return;
+    }
+    const res = await resp.json();
+    if (res && res.ok) {
+      applyTradeSnapshot(res, detectNew);
+      if (st) {
+        const nowStr = new Date().toLocaleTimeString('vi-VN', { hour12: false });
+        st.className = 'sse-dot';
+        st.textContent = `🟢 Live Realtime • Cập nhật ${nowStr}`;
+      }
+    }
+  } catch (e) {
+    if (st) {
+      st.className = 'sse-dot warn';
+      st.textContent = '🟡 Mất kết nối — đang thử lại...';
+    }
+  } finally {
+    TRADE_POLL_INFLIGHT = false;
+  }
+}
+
+function startAdminLivePoller() {
+  // Web Worker timer is NOT throttled by Chrome in background/minimized tabs & never gets buffered by Nginx!
+  try {
+    const blob = new Blob([
+      'setInterval(() => postMessage(1), 3000);'
+    ], { type: 'application/javascript' });
+    TRADE_WORKER = new Worker(URL.createObjectURL(blob));
+    TRADE_WORKER.onmessage = () => refreshAdminTrades(true);
+  } catch (e) {
+    TRADE_POLL_TIMER = setInterval(() => refreshAdminTrades(true), 3000);
+  }
 }
 
 async function adminBuyMarket(listingId) {
@@ -698,8 +783,7 @@ async function adminBuyMarket(listingId) {
     showTradeToast(res.error || 'Mua thất bại!', false);
     return;
   }
-  TRADE_SNAP = res.snapshot;
-  renderAdminTrades();
+  applyTradeSnapshot(res.snapshot, false);
   showTradeToast(res.message, true);
 }
 
@@ -710,8 +794,7 @@ async function adminCancelMarket(listingId) {
     showTradeToast(res.error || 'Hủy thất bại!', false);
     return;
   }
-  TRADE_SNAP = res.snapshot;
-  renderAdminTrades();
+  applyTradeSnapshot(res.snapshot, false);
   showTradeToast(res.message, true);
 }
 
@@ -731,8 +814,7 @@ async function adminAcceptOrb(tradeId) {
     showTradeToast(res.error || 'Khớp lệnh thất bại!', false);
     return;
   }
-  TRADE_SNAP = res.snapshot;
-  renderAdminTrades();
+  applyTradeSnapshot(res.snapshot, false);
   showTradeToast(res.message, true);
 }
 
@@ -743,45 +825,8 @@ async function adminCancelOrb(tradeId) {
     showTradeToast(res.error || 'Hủy thất bại!', false);
     return;
   }
-  TRADE_SNAP = res.snapshot;
-  renderAdminTrades();
+  applyTradeSnapshot(res.snapshot, false);
   showTradeToast(res.message, true);
-}
-
-function connectAdminTradeStream() {
-  const st = document.getElementById('sse-status');
-  if (TRADE_SSE) {
-    try { TRADE_SSE.close(); } catch (e) {}
-  }
-  TRADE_SSE = new EventSource('/admin/trades/stream');
-  TRADE_SSE.onopen = () => {
-    if (st) {
-      st.className = 'sse-dot';
-      st.textContent = '🟢 Live Realtime (SSE)';
-    }
-  };
-  TRADE_SSE.addEventListener('snapshot', (ev) => {
-    try {
-      TRADE_SNAP = JSON.parse(ev.data);
-      renderAdminTrades();
-    } catch (e) {}
-  });
-  TRADE_SSE.addEventListener('new_trade', (ev) => {
-    try {
-      const data = JSON.parse(ev.data);
-      const key = data.kind + ':' + data.id;
-      FLASH_KEYS.add(key);
-      setTimeout(() => FLASH_KEYS.delete(key), 6000);
-      fireDesktopNotification(data.notif_title, data.notif_body, data.icon, key);
-      showTradeToast(`MỚI: ${data.notif_body}`, true);
-    } catch (e) {}
-  });
-  TRADE_SSE.onerror = () => {
-    if (st) {
-      st.className = 'sse-dot warn';
-      st.textContent = '🟡 Đang kết nối lại...';
-    }
-  };
 }
 
 (function initAdminTradeCenter() {
@@ -789,8 +834,7 @@ function connectAdminTradeStream() {
   const sel = document.getElementById('trade-actor-select');
   if (sel && savedActor) sel.value = savedActor;
   syncNotifButtons();
-  refreshAdminTrades();
-  connectAdminTradeStream();
+  refreshAdminTrades(false).then(() => startAdminLivePoller());
 })();
 </script>
 </body>

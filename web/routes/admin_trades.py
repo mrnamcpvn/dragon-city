@@ -54,7 +54,10 @@ async def admin_api_trades(request: Request, limit: int = 40):
         snap = await get_unified_trades_snapshot(db, catalog, include_history=True, limit=max(10, min(100, limit)))
     finally:
         await db.close()
-    return JSONResponse({"ok": True, **snap})
+    return JSONResponse(
+        {"ok": True, **snap},
+        headers={"Cache-Control": "no-store, no-cache, must-revalidate"},
+    )
 
 
 @router.get("/admin/trades/stream")
@@ -77,9 +80,10 @@ async def admin_trades_sse(request: Request, once: int = 0):
         max_orb_id = 0
         initialized = False
         idle_ticks = 0
+        max_ticks = 15  # Rotate stream cleanly every ~30s so proxy/uvicorn restarts never stall
 
         try:
-            while True:
+            for _ in range(max_ticks):
                 if await request.is_disconnected():
                     break
 
