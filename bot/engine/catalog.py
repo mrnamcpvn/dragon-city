@@ -250,6 +250,7 @@ def load_catalog(data_dir: Path | str, active_phase: int = 1) -> GameCatalog:
             outcomes=[RecipeOutcome(**o) for o in r["outcomes"]],
         )
         for r in rec_raw.get("signature_recipes", [])
+        if int(r.get("phase", 1)) <= active_phase
     ]
 
     catalog = GameCatalog(

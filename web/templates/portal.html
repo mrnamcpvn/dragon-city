@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Dragon Realm — Web Portal &amp; Dragon Book (126 Loài)</title>
+<link rel="stylesheet" href="/static/css/portal-v2.css?v=1">
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body {
@@ -403,6 +404,9 @@
   <div class="tabs">
     <button class="tab-btn active" data-tab="book" onclick="switchTab('book', this)">📖 Dragon Book (126)</button>
     <button class="tab-btn" data-tab="my" onclick="switchTab('my', this)">🧬 Của Tôi &amp; Lai Thông Minh</button>
+    <button class="tab-btn" data-tab="island" onclick="switchTab('island', this)">🏝️ Đảo &amp; Nông Trại</button>
+    <button class="tab-btn" data-tab="dragons" onclick="switchTab('dragons', this)">🐉 Chuồng Rồng &amp; Tăng Sao</button>
+    <button class="tab-btn" data-tab="auction" onclick="switchTab('auction', this)">🔨 Đấu Giá Live</button>
     <button class="tab-btn" data-tab="trade" onclick="switchTab('trade', this)">🏪 Chợ Trade</button>
     <button class="tab-btn" data-tab="counter" onclick="switchTab('counter', this)">⚔️ Bảng Khắc Chế &amp; Boss</button>
     <button class="tab-btn" data-tab="gacha" onclick="switchTab('gacha', this)">🎁 Sân Khấu Gacha</button>
@@ -478,6 +482,21 @@
     </div>
   </section>
 
+  <!-- TAB ISLAND & FARM GARDEN -->
+  <section id="tab-island" class="panel">
+    <div id="island-world-root">Đang tải Đảo Bay &amp; Nông Trại...</div>
+  </section>
+
+  <!-- TAB DRAGON SANCTUARY & EMPOWER STUDIO -->
+  <section id="tab-dragons" class="panel">
+    <div id="dragons-studio-root">Đang tải Thánh Điện Rồng...</div>
+  </section>
+
+  <!-- TAB LIVE SERVER AUCTION HALL -->
+  <section id="tab-auction" class="panel">
+    <div id="auction-hall-root">Đang tải Sàn Đấu Giá Live...</div>
+  </section>
+
   <!-- TAB TRADE MARKET (PUBLIC VIEW + LOGGED-IN ACTIONS) -->
   <section id="tab-trade" class="panel">
     <div class="live-card">
@@ -539,6 +558,9 @@
   <div class="hatch-modal-card" id="hatch-modal-body"></div>
 </div>
 
+<script src="/static/js/portal_fx.js?v=1"></script>
+<script src="/static/js/portal_world.js?v=1"></script>
+<script src="/static/js/portal_auction.js?v=1"></script>
 <script>
 let ALL_DRAGONS = [];
 let CURRENT_MODAL_DRAGON = null;
@@ -560,6 +582,9 @@ function switchTab(id, btn) {
   if (id === 'live') loadLive();
   if (id === 'my') loadMe();
   if (id === 'trade') loadPortalTrades();
+  if (id === 'island' && typeof loadPortalWorld === 'function') loadPortalWorld();
+  if (id === 'dragons' && typeof loadPortalDragonsFull === 'function') loadPortalDragonsFull();
+  if (id === 'auction' && typeof loadPortalAuctions === 'function') loadPortalAuctions();
 }
 
 async function initPortal() {
@@ -576,20 +601,26 @@ async function initPortal() {
   await loadMe();
   renderBook();
   const params = new URLSearchParams(window.location.search);
-  if (params.get('tab') === 'my') switchTab('my');
-  else if (params.get('tab') === 'trade') switchTab('trade');
+  const tabParam = params.get('tab');
+  if (['my', 'trade', 'island', 'dragons', 'auction', 'live', 'counter', 'gacha'].includes(tabParam)) {
+    switchTab(tabParam);
+  }
 }
 
 async function loadMe() {
   try {
     const data = await fetch('/api/portal/me').then(r => r.json());
     ME_DATA = data;
+    window.ME_DATA = data;
     OWNED_SET = new Set(data.logged_in ? (data.owned_species_ids || []) : []);
     renderAuthBar();
     renderMyRealm();
     updateRealGachaBtn();
     renderPortalSellForms();
     if (PORTAL_TRADE_SNAP) renderPortalTrades();
+    if (document.getElementById('tab-island')?.classList.contains('active') && typeof loadPortalWorld === 'function') loadPortalWorld();
+    if (document.getElementById('tab-dragons')?.classList.contains('active') && typeof loadPortalDragonsFull === 'function') loadPortalDragonsFull();
+    if (document.getElementById('tab-auction')?.classList.contains('active') && typeof loadPortalAuctions === 'function') loadPortalAuctions();
   } catch (e) {}
 }
 
@@ -947,11 +978,14 @@ async function speedupWebHatch(slotId, gemCost) {
 
 function closeHatchModal() {
   document.getElementById('hatch-modal').classList.remove('open');
+  const hb = document.getElementById('hatch-modal-body');
+  if (hb) hb.className = 'hatch-modal-card';
 }
 
 async function hatchWebEgg(slotId, eggSprite) {
   const modal = document.getElementById('hatch-modal');
   const body = document.getElementById('hatch-modal-body');
+  body.className = 'hatch-modal-card';
   body.innerHTML = `
     <div style="font-size:15px;font-weight:900;color:#fde047;margin-bottom:14px;">✨ ĐANG PHÁ VỎ TRỨNG RỒNG...</div>
     <div style="height:220px;display:flex;align-items:center;justify-content:center;">
@@ -1126,13 +1160,18 @@ function openDragon(id) {
   document.getElementById('d-modal').classList.add('open');
 }
 
-function closeModal() { document.getElementById('d-modal').classList.remove('open'); }
+function closeModal() {
+  document.getElementById('d-modal').classList.remove('open');
+  document.getElementById('d-modal-body').style.gridTemplateColumns = '';
+}
 function setStage(st) { MODAL_STAGE = st; drawModal(); }
 function toggleShiny() { MODAL_SHINY = !MODAL_SHINY; drawModal(); }
 
 function drawModal() {
   const d = CURRENT_MODAL_DRAGON;
-  document.getElementById('d-modal-body').innerHTML = `
+  const mb = document.getElementById('d-modal-body');
+  mb.style.gridTemplateColumns = '';
+  mb.innerHTML = `
     <button class="close-btn" onclick="closeModal()">✕</button>
     <div style="text-align:center;">
       <img class="m-sprite ${MODAL_SHINY ? 'shiny' : ''}" src="${d.sprites[MODAL_STAGE]}" alt="${d.name_vi}">

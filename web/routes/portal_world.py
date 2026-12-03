@@ -1,0 +1,947 @@
+from __future__ import annotations
+
+from dataclasses import asdict, is_dataclass
+import time
+from typing import Any
+
+from fastapi import APIRouter, Request
+from fastapi.responses import JSONResponse
+
+from bot.config import settings
+from bot.db.schema import open_db
+from bot.engine.alliance_engine import record_alliance_action
+from bot.engine.auction_engine import (
+    get_active_auctions,
+    place_auction_bid,
+    settle_auction,
+)
+from bot.engine.catalog import (
+    EMPOWER_ORB_COSTS,
+    MAX_LEVEL,
+    MAX_STARS,
+    RARITY_META,
+    calc_gold_per_min,
+    load_catalog,
+)
+from bot.engine.dragon_engine import (
+    GOLD_SHOP_DRAGONS,
+    buy_gold_shop_dragon,
+    calc_dragon_power,
+    feed_dragon,
+    list_player_dragons,
+    total_food_cost,
+)
+from bot.engine.economy import InsufficientFundsError
+from bot.engine.empower_engine import (
+    SUMMON_ORB_COSTS,
+    calc_recall_orbs,
+    empower_dragon,
+    get_player_orbs,
+    recall_dragon,
+    summon_dragon_from_orbs,
+)
+from bot.engine.hub_engine import collect_all_hub_resources
+from bot.engine.island_engine import (
+    FARM_CROPS,
+    FARM_SLOT_COSTS_GEMS,
+    FARM_SLOT_COSTS_GOLD,
+    ISLAND_UNLOCK_COSTS,
+    assign_dragon_to_habitat,
+    auto_place_storage_dragons,
+    build_habitat,
+    collect_all_gold,
+    get_farms_status,
+    get_island_snapshot,
+    habitat_capacity,
+    habitat_max_dragons,
+    habitat_upgrade_cost,
+    harvest_ready_farms,
+    list_compatible_habitats_for_dragon,
+    plant_crop,
+    speedup_growing_farms,
+    unassign_dragon_to_storage,
+    unlock_farm_slot,
+    unlock_next_island,
+    upgrade_habitat,
+)
+from bot.engine.joker_engine import calc_max_joker_usable, get_player_joker_orbs, is_happy_hour
+from bot.engine.quest_engine import record_quest_action
+from bot.engine.race_engine import record_race_action
+from web.routes.portal import _db_path, _get_player_user_id
+
+router = APIRouter()
+
+
+def _unauth_json() -> JSONResponse:
+    return JSONResponse(
+        {"ok": False, "error": "Bạn chưa đăng nhập! Hãy gõ /web trong Discord để lấy mã đăng nhập."},
+        status_code=401,
+    )
+
+
+def _sprite_url(species_id: str, slug: str, stage: str = "lord") -> str:
+    return f"/assets/dragons/{species_id}_{slug}/{stage}.webp"
+
+
+# ==================== 1. ISLAND, HABITATS, FARMS & 1-CLICK HUB ====================
+
+
+@router.get("/api/portal/me/world")
+async def api_portal_world(request: Request) -> JSONResponse:
+    uid = _get_player_user_id(request)
+    if uid is None:
+        return _unauth_json()
+
+    catalog = load_catalog(settings.data_dir, active_phase=4)
+    ts = int(time.time())
+    db = await open_db(_db_path(request))
+    try:
+        pcur = await db.execute("SELECT * FROM players WHERE user_id = ?", (uid,))
+        prow = await pcur.fetchone()
+        if prow is None:
+            return _unauth_json()
+        p = dict(prow)
+        max_islands = int(p["max_islands"])
+
+        # Fetch unlocked island themes
+        icur = await db.execute(
+            "SELECT slot_index, theme FROM islands WHERE user_id = ? ORDER BY slot_index ASC",
+            (uid,),
+        )
+        theme_by_slot = {int(r["slot_index"]): str(r["theme"]) for r in await icur.fetchall()}
+
+        islands_out: list[dict[str, Any]] = []
+        total_collectable_gold = 0
+        total_habitats = 0
+        for slot in range(1, max_islands + 1):
+            snap = await get_island_snapshot(db, catalog, uid, island_slot=slot, now=ts)
+            for h in snap["habitats"]:
+                el = catalog.elements[h["element"]]
+                h["element_name"] = el.name_vi
+                h["element_emoji"] = el.emoji
+                h["element_color"] = el.color
+                h["upgrade_cost"] = (
+                    habitat_upgrade_cost(catalog, h["element"], h["level"])
+                    if h["level"] < 3
+                    else None
+                )
+                for d in h["dragons"]:
+                    sp = catalog.dragons[d["species_id"]]
+                    d["rarity"] = sp.rarity
+                    d["rarity_color"] = RARITY_META[sp.rarity]["color"]
+                    d["sprite"] = _sprite_url(sp.id, sp.slug, "lord")
+            total_collectable_gold += int(snap["total_collectable"])
+            total_habitats += len(snap["habitats"])
+            unlock_spec = ISLAND_UNLOCK_COSTS.get(slot, {})
+            islands_out.append(
+                {
+                    "slot": slot,
+                    "theme": theme_by_slot.get(slot, unlock_spec.get("theme", "meadow")),
+                    "name_vi": unlock_spec.get("name_vi", "Đảo Khởi Nguyên" if slot == 1 else f"Đảo #{slot}"),
+                    "habitats": snap["habitats"],
+                    "total_collectable": snap["total_collectable"],
+                }
+            )
+
+        next_island_slot = max_islands + 1
+        next_island = None
+        if next_island_slot in ISLAND_UNLOCK_COSTS:
+            ns = ISLAND_UNLOCK_COSTS[next_island_slot]
+            next_island = {
+                "slot": next_island_slot,
+                "name_vi": ns["name_vi"],
+                "theme": ns["theme"],
+                "currency": ns["currency"],
+                "cost": ns["cost"],
+            }
+
+        st_cur = await db.execute(
+            "SELECT COUNT(*) FROM player_dragons WHERE user_id = ? AND habitat_id IS NULL",
+            (uid,),
+        )
+        storage_count = int((await st_cur.fetchone())[0])
+
+        farms = await get_farms_status(db, uid, now=ts)
+        next_farm_slot = len(farms) + 1
+        next_farm = None
+        if next_farm_slot in FARM_SLOT_COSTS_GOLD:
+            next_farm = {
+                "slot_index": next_farm_slot,
+                "cost_gold": FARM_SLOT_COSTS_GOLD[next_farm_slot],
+                "cost_gems": FARM_SLOT_COSTS_GEMS[next_farm_slot],
+            }
+
+        # Habitat builder catalog (filter to active elements)
+        habitat_choices = [
+            {
+                "code": el.code,
+                "name_vi": el.name_vi,
+                "emoji": el.emoji,
+                "color": el.color,
+                "cost_gold": el.habitat.base_cost_gold,
+                "base_capacity_gold": el.habitat.base_capacity_gold,
+                "max_dragons_lv1": el.habitat.max_dragons_lv1,
+            }
+            for el in catalog.elements.values()
+        ]
+    finally:
+        await db.close()
+
+    farms_ready = sum(1 for f in farms if f["state"] == "READY")
+    farms_growing = sum(1 for f in farms if f["state"] == "GROWING")
+    farms_empty = sum(1 for f in farms if f["state"] == "EMPTY")
+    total_speedup_gems = sum(int(f.get("speedup_gems", 0)) for f in farms if f["state"] == "GROWING")
+
+    return JSONResponse(
+        {
+            "ok": True,
+            "server_now": ts,
+            "player": {
+                "gold": int(p["gold"]),
+                "food": int(p["food"]),
+                "gems": int(p["gems"]),
+                "max_islands": max_islands,
+                "vip_level": int(p.get("vip_level", 0)),
+            },
+            "islands": islands_out,
+            "next_island": next_island,
+            "total_collectable_gold": total_collectable_gold,
+            "total_habitats": total_habitats,
+            "storage_dragons": storage_count,
+            "habitat_choices": habitat_choices,
+            "farms": farms,
+            "farms_summary": {
+                "ready": farms_ready,
+                "growing": farms_growing,
+                "empty": farms_empty,
+                "total_speedup_gems": total_speedup_gems,
+            },
+            "next_farm": next_farm,
+            "crops": [
+                {"key": k, **v}
+                for k, v in FARM_CROPS.items()
+            ],
+        }
+    )
+
+
+@router.post("/api/portal/me/hub/collect")
+async def api_portal_hub_collect(request: Request) -> JSONResponse:
+    uid = _get_player_user_id(request)
+    if uid is None:
+        return _unauth_json()
+    catalog = load_catalog(settings.data_dir, active_phase=4)
+    db = await open_db(_db_path(request))
+    try:
+        res = await collect_all_hub_resources(db, catalog, uid)
+    except ValueError as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+    finally:
+        await db.close()
+
+    g = int(res["collected_gold"])
+    f = int(res["harvested_food"])
+    if g == 0 and f == 0:
+        msg = "Hiện chưa có Vàng trên chuồng hoặc Trái Cây chín để thu hoạch!"
+    else:
+        parts = []
+        if g > 0:
+            parts.append(f"+{g:,} 🪙 Vàng ({res['habitats_collected']} chuồng)")
+        if f > 0:
+            parts.append(f"+{f:,} 🍖 Trái Cây ({res['farms_harvested']} ô trại)")
+        msg = "✨ Thu Hoạch Toàn Tập thành công: " + " • ".join(parts)
+    return JSONResponse({"ok": True, **res, "message": msg})
+
+
+@router.post("/api/portal/me/island/collect_gold")
+async def api_portal_collect_gold(request: Request) -> JSONResponse:
+    uid = _get_player_user_id(request)
+    if uid is None:
+        return _unauth_json()
+    catalog = load_catalog(settings.data_dir, active_phase=4)
+    db = await open_db(_db_path(request))
+    try:
+        res = await collect_all_gold(db, catalog, uid)
+        if res["collected_gold"] > 0:
+            habs_n = max(1, int(res["habitats_collected"]))
+            await record_race_action(db, uid, "collect_gold", amount=habs_n)
+            await record_quest_action(db, uid, "collect_gold", amount=habs_n)
+    except ValueError as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+    finally:
+        await db.close()
+
+    msg = (
+        f"🪙 Đã thu +{res['collected_gold']:,} Vàng từ {res['habitats_collected']} chuồng!"
+        if res["collected_gold"] > 0
+        else "Chưa có Vàng tích lũy mới trên các chuồng."
+    )
+    return JSONResponse({"ok": True, **res, "message": msg})
+
+
+@router.post("/api/portal/me/island/unlock")
+async def api_portal_unlock_island(request: Request) -> JSONResponse:
+    uid = _get_player_user_id(request)
+    if uid is None:
+        return _unauth_json()
+    db = await open_db(_db_path(request))
+    try:
+        res = await unlock_next_island(db, uid)
+    except (ValueError, InsufficientFundsError) as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+    finally:
+        await db.close()
+    return JSONResponse(
+        {
+            "ok": True,
+            **res,
+            "message": f"🏝️ Đã mở khóa Đảo #{res['island_slot']}: {res['name_vi']}!",
+        }
+    )
+
+
+@router.post("/api/portal/me/habitat/build")
+async def api_portal_build_habitat(request: Request) -> JSONResponse:
+    uid = _get_player_user_id(request)
+    if uid is None:
+        return _unauth_json()
+    body = await request.json()
+    island_slot = int(body.get("island_slot", 1))
+    grid_slot = int(body.get("grid_slot", 1))
+    element = str(body.get("element", "")).strip().upper()
+    catalog = load_catalog(settings.data_dir, active_phase=4)
+    db = await open_db(_db_path(request))
+    try:
+        res = await build_habitat(db, catalog, uid, island_slot, grid_slot, element)
+    except (ValueError, InsufficientFundsError) as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+    finally:
+        await db.close()
+    el = catalog.elements[element]
+    return JSONResponse(
+        {
+            "ok": True,
+            **res,
+            "message": f"{el.emoji} Đã xây Chuồng {el.name_vi} tại Đảo #{island_slot} (Ô #{grid_slot})!",
+        }
+    )
+
+
+@router.post("/api/portal/me/habitat/{habitat_id}/upgrade")
+async def api_portal_upgrade_habitat(request: Request, habitat_id: int) -> JSONResponse:
+    uid = _get_player_user_id(request)
+    if uid is None:
+        return _unauth_json()
+    catalog = load_catalog(settings.data_dir, active_phase=4)
+    db = await open_db(_db_path(request))
+    try:
+        res = await upgrade_habitat(db, catalog, uid, habitat_id)
+    except (ValueError, InsufficientFundsError) as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+    finally:
+        await db.close()
+    return JSONResponse(
+        {
+            "ok": True,
+            **res,
+            "message": f"⬆️ Nâng cấp Chuồng lên Lv.{res['new_level']} (Sức chứa {res['new_capacity']:,} 🪙 • {res['new_max_dragons']} Rồng)!",
+        }
+    )
+
+
+@router.post("/api/portal/me/farm/plant")
+async def api_portal_farm_plant(request: Request) -> JSONResponse:
+    uid = _get_player_user_id(request)
+    if uid is None:
+        return _unauth_json()
+    body = await request.json()
+    crop_type = str(body.get("crop_type", "")).strip()
+    slot_raw = body.get("slot_index")
+    slot_index = int(slot_raw) if slot_raw not in (None, "", 0) else None
+    db = await open_db(_db_path(request))
+    try:
+        res = await plant_crop(db, uid, crop_type, slot_index=slot_index)
+    except (ValueError, InsufficientFundsError) as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+    finally:
+        await db.close()
+    slots_txt = ", ".join(f"#{s}" for s in res["planted_slots"])
+    return JSONResponse(
+        {
+            "ok": True,
+            **res,
+            "message": f"🌱 Đã gieo {res['crop_name']} vào Ô Trại {slots_txt} (-{res['total_cost_gold']:,} 🪙)!",
+        }
+    )
+
+
+@router.post("/api/portal/me/farm/harvest")
+async def api_portal_farm_harvest(request: Request) -> JSONResponse:
+    uid = _get_player_user_id(request)
+    if uid is None:
+        return _unauth_json()
+    db = await open_db(_db_path(request))
+    try:
+        res = await harvest_ready_farms(db, uid)
+        slots_n = int(res.get("harvested_slots", 0))
+        if slots_n > 0:
+            await record_race_action(db, uid, "harvest_food", amount=slots_n)
+            await record_alliance_action(db, uid, "harvest_food", amount=slots_n)
+            await record_quest_action(db, uid, "harvest_food", amount=slots_n)
+    except ValueError as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+    finally:
+        await db.close()
+    msg = (
+        f"🌾 Thu hoạch {res['harvested_slots']} ô vườn: +{res['food_gained']:,} 🍖 Trái Cây!"
+        if res["harvested_slots"] > 0
+        else "Chưa có ô trang trại nào chín để thu hoạch!"
+    )
+    return JSONResponse({"ok": True, **res, "message": msg})
+
+
+@router.post("/api/portal/me/farm/speedup")
+async def api_portal_farm_speedup(request: Request) -> JSONResponse:
+    uid = _get_player_user_id(request)
+    if uid is None:
+        return _unauth_json()
+    db = await open_db(_db_path(request))
+    try:
+        res = await speedup_growing_farms(db, uid)
+    except (ValueError, InsufficientFundsError) as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+    finally:
+        await db.close()
+    return JSONResponse(
+        {
+            "ok": True,
+            **res,
+            "message": f"⚡ Đã làm chín tức thì {len(res['sped_up_slots'])} ô vườn (-{res['gems_spent']} 💎)!",
+        }
+    )
+
+
+@router.post("/api/portal/me/farm/unlock")
+async def api_portal_farm_unlock(request: Request) -> JSONResponse:
+    uid = _get_player_user_id(request)
+    if uid is None:
+        return _unauth_json()
+    body = await request.json()
+    currency = str(body.get("currency", "gold")).strip().lower()
+    db = await open_db(_db_path(request))
+    try:
+        res = await unlock_farm_slot(db, uid, currency=currency)
+    except (ValueError, InsufficientFundsError) as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+    finally:
+        await db.close()
+    return JSONResponse(
+        {
+            "ok": True,
+            **res,
+            "message": f"🌾 Đã mở khóa Ô Trang Trại #{res['slot_index']}!",
+        }
+    )
+
+
+# ==================== 2. DRAGONS: FEED, EMPOWER, RECALL, SUMMON, HABITATS & GOLD SHOP ====================
+
+
+@router.get("/api/portal/me/dragons_full")
+async def api_portal_dragons_full(request: Request) -> JSONResponse:
+    uid = _get_player_user_id(request)
+    if uid is None:
+        return _unauth_json()
+
+    catalog = load_catalog(settings.data_dir, active_phase=4)
+    active_cat = load_catalog(settings.data_dir, active_phase=settings.active_phase)
+    ts = int(time.time())
+    happy = is_happy_hour(now=ts)
+
+    db = await open_db(_db_path(request))
+    try:
+        pcur = await db.execute(
+            "SELECT user_id, username, gold, food, gems, max_islands, max_hatch_slots FROM players WHERE user_id = ?",
+            (uid,),
+        )
+        prow = await pcur.fetchone()
+        if prow is None:
+            return _unauth_json()
+        p = dict(prow)
+
+        dragons = await list_player_dragons(db, catalog, uid)
+        orbs_map = await get_player_orbs(db, uid)
+        joker_map = await get_player_joker_orbs(db, uid)
+
+        # Habitat labels
+        hcur = await db.execute(
+            "SELECT habitat_id, island_slot, grid_slot, element, level FROM habitats WHERE user_id = ?",
+            (uid,),
+        )
+        hab_map: dict[int, dict[str, Any]] = {}
+        for hr in await hcur.fetchall():
+            el = catalog.elements[str(hr["element"])]
+            hab_map[int(hr["habitat_id"])] = {
+                "habitat_id": int(hr["habitat_id"]),
+                "island_slot": int(hr["island_slot"]),
+                "grid_slot": int(hr["grid_slot"]),
+                "element": el.code,
+                "element_emoji": el.emoji,
+                "element_name": el.name_vi,
+                "level": int(hr["level"]),
+            }
+
+        dragons_out: list[dict[str, Any]] = []
+        for d in dragons:
+            sp = catalog.dragons[d["species_id"]]
+            rmeta = RARITY_META[sp.rarity]
+            lv = int(d["level"])
+            stars = int(d["stars"])
+            stage = d["stage"]
+            power = calc_dragon_power(d["stats"])
+            gpm = calc_gold_per_min(sp, lv, stars)
+
+            # Empower readiness calculation (identical to joker_engine logic!)
+            if stars < MAX_STARS:
+                next_star = stars + 1
+                orb_cost = int(EMPOWER_ORB_COSTS[next_star])
+                own_orbs = int(orbs_map.get(sp.id, 0))
+                joker_avail = int(joker_map.get(sp.rarity, 0))
+                max_joker = calc_max_joker_usable(orb_cost, own_orbs, happy)
+                usable_joker = min(joker_avail, max_joker, max(0, orb_cost - own_orbs))
+                can_empower = (d["status"] == "IDLE") and (own_orbs + usable_joker >= orb_cost)
+            else:
+                next_star = None
+                orb_cost = 0
+                own_orbs = int(orbs_map.get(sp.id, 0))
+                usable_joker = 0
+                can_empower = False
+
+            feed_5 = total_food_cost(lv, 5) if lv < MAX_LEVEL else 0
+            # Next milestone (Lv.4 / Lv.10 / Lv.25 / Lv.40)
+            next_milestone = next((m for m in (4, 10, 25, MAX_LEVEL) if lv < m), MAX_LEVEL)
+            to_milestone = max(0, next_milestone - lv)
+
+            rank_obj = d.get("rank")
+            rank_out = asdict(rank_obj) if is_dataclass(rank_obj) else rank_obj
+            perks_out = [
+                asdict(pk) if is_dataclass(pk) else pk
+                for pk in (d.get("perks") or [])
+            ]
+
+            dragons_out.append(
+                {
+                    **d,
+                    "rank": rank_out,
+                    "perks": perks_out,
+                    "name_display": d["nickname"] or sp.name_vi,
+                    "rarity_name": rmeta["name_vi"],
+                    "rarity_color": rmeta["color"],
+                    "power": power,
+                    "gold_per_min": gpm,
+                    "sprite": _sprite_url(sp.id, sp.slug, stage),
+                    "sprites": {
+                        "baby": _sprite_url(sp.id, sp.slug, "baby"),
+                        "warrior": _sprite_url(sp.id, sp.slug, "warrior"),
+                        "lord": _sprite_url(sp.id, sp.slug, "lord"),
+                    },
+                    "elements_detail": [
+                        {
+                            "code": e,
+                            "name_vi": catalog.elements[e].name_vi,
+                            "emoji": catalog.elements[e].emoji,
+                            "color": catalog.elements[e].color,
+                        }
+                        for e in sp.elements
+                    ],
+                    "habitat_info": hab_map.get(int(d["habitat_id"])) if d["habitat_id"] else None,
+                    "recall_orbs": calc_recall_orbs(lv),
+                    "feed_costs": {
+                        "plus_1": total_food_cost(lv, 1),
+                        "plus_5": feed_5,
+                        "plus_5_levels": min(5, MAX_LEVEL - lv),
+                        "milestone_lv": next_milestone,
+                        "milestone_levels": to_milestone,
+                        "milestone_cost": total_food_cost(lv, to_milestone) if to_milestone > 0 else 0,
+                    },
+                    "empower_info": {
+                        "next_star": next_star,
+                        "orb_cost": orb_cost,
+                        "own_orbs": own_orbs,
+                        "usable_joker": usable_joker,
+                        "joker_pool": int(joker_map.get(sp.rarity, 0)),
+                        "can_empower": can_empower,
+                    },
+                }
+            )
+
+        # Summonable species catalog (active phase + orbs > 0 or close to threshold)
+        summon_list: list[dict[str, Any]] = []
+        for sp in sorted(active_cat.dragons.values(), key=lambda s: (-RARITY_META[s.rarity]["order"], int(s.id))):
+            own_orbs = int(orbs_map.get(sp.id, 0))
+            if own_orbs <= 0:
+                continue
+            cost = int(SUMMON_ORB_COSTS[sp.rarity])
+            joker_pool = int(joker_map.get(sp.rarity, 0))
+            max_joker = calc_max_joker_usable(cost, own_orbs, happy)
+            usable_joker = min(joker_pool, max_joker, max(0, cost - own_orbs))
+            summon_list.append(
+                {
+                    "species_id": sp.id,
+                    "name_vi": sp.name_vi,
+                    "rarity": sp.rarity,
+                    "rarity_color": RARITY_META[sp.rarity]["color"],
+                    "sprite": _sprite_url(sp.id, sp.slug, "lord"),
+                    "own_orbs": own_orbs,
+                    "joker_pool": joker_pool,
+                    "usable_joker": usable_joker,
+                    "cost_orbs": cost,
+                    "can_summon": (own_orbs + usable_joker) >= cost,
+                }
+            )
+
+        # Gold shop pure dragons
+        gold_shop: list[dict[str, Any]] = []
+        max_isl = int(p["max_islands"])
+        for sid, cfg in GOLD_SHOP_DRAGONS.items():
+            sp = catalog.dragons[sid]
+            gold_shop.append(
+                {
+                    "species_id": sid,
+                    "name_vi": sp.name_vi,
+                    "rarity": sp.rarity,
+                    "element_emoji": catalog.elements[sp.primary_element].emoji,
+                    "element_name": catalog.elements[sp.primary_element].name_vi,
+                    "cost_gold": int(cfg["cost_gold"]),
+                    "min_islands": int(cfg["min_islands"]),
+                    "unlocked": max_isl >= int(cfg["min_islands"]),
+                    "sprite": _sprite_url(sp.id, sp.slug, "baby"),
+                }
+            )
+    finally:
+        await db.close()
+
+    return JSONResponse(
+        {
+            "ok": True,
+            "max_level": MAX_LEVEL,
+            "max_stars": MAX_STARS,
+            "happy_hour": happy,
+            "player": {
+                "gold": int(p["gold"]),
+                "food": int(p["food"]),
+                "gems": int(p["gems"]),
+                "max_islands": int(p["max_islands"]),
+            },
+            "dragons": dragons_out,
+            "joker_orbs": joker_map,
+            "orbs_count": len(orbs_map),
+            "summon_list": summon_list,
+            "gold_shop": gold_shop,
+        }
+    )
+
+
+@router.post("/api/portal/me/dragons/{dragon_uid}/feed")
+async def api_portal_feed_dragon(request: Request, dragon_uid: str) -> JSONResponse:
+    uid = _get_player_user_id(request)
+    if uid is None:
+        return _unauth_json()
+    body = await request.json()
+    levels = max(1, min(MAX_LEVEL, int(body.get("levels", 1))))
+    catalog = load_catalog(settings.data_dir, active_phase=4)
+    db = await open_db(_db_path(request))
+    try:
+        res = await feed_dragon(db, catalog, uid, dragon_uid, levels=levels)
+        added = max(1, int(res["new_level"]) - int(res["old_level"]))
+        await record_race_action(db, uid, "feed_dragon", amount=added)
+        await record_quest_action(db, uid, "feed_dragon", amount=added)
+    except (ValueError, InsufficientFundsError) as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+    finally:
+        await db.close()
+
+    sp = catalog.dragons[res["species_id"]]
+    evo_msg = f" 🎉 TIẾN HÓA THÀNH {res['new_stage'].upper()}!" if res["evolved"] else ""
+    return JSONResponse(
+        {
+            "ok": True,
+            **res,
+            "sprite": _sprite_url(sp.id, sp.slug, res["new_stage"]),
+            "power": calc_dragon_power(res["new_stats"]),
+            "message": f"🍖 {res['name_vi']} đã lên Lv.{res['new_level']} (-{res['food_spent']:,} 🍖)!{evo_msg}",
+        }
+    )
+
+
+@router.post("/api/portal/me/dragons/{dragon_uid}/empower")
+async def api_portal_empower_dragon(request: Request, dragon_uid: str) -> JSONResponse:
+    uid = _get_player_user_id(request)
+    if uid is None:
+        return _unauth_json()
+    catalog = load_catalog(settings.data_dir, active_phase=4)
+    db = await open_db(_db_path(request))
+    try:
+        res = await empower_dragon(db, catalog, uid, dragon_uid)
+    except (ValueError, InsufficientFundsError) as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+    finally:
+        await db.close()
+    sp = catalog.dragons[res["species_id"]]
+    joker_note = f" (dùng bù {res['joker_orbs_used']} 🃏 Vạn Năng)" if res["joker_orbs_used"] else ""
+    return JSONResponse(
+        {
+            "ok": True,
+            **res,
+            "sprite": _sprite_url(sp.id, sp.slug, "lord"),
+            "message": f"⭐ CHÚC MỪNG! {res['name_vi']} đã thăng lên {res['new_stars']}★{joker_note}!",
+        }
+    )
+
+
+@router.post("/api/portal/me/dragons/{dragon_uid}/recall")
+async def api_portal_recall_dragon(request: Request, dragon_uid: str) -> JSONResponse:
+    uid = _get_player_user_id(request)
+    if uid is None:
+        return _unauth_json()
+    catalog = load_catalog(settings.data_dir, active_phase=4)
+    db = await open_db(_db_path(request))
+    try:
+        res = await recall_dragon(db, catalog, uid, dragon_uid)
+    except ValueError as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+    finally:
+        await db.close()
+    return JSONResponse(
+        {
+            "ok": True,
+            **res,
+            "message": f"♻️ Đã phân rã {res['name_vi']} nhận +{res['orbs_gained']} Mảnh (Tổng: {res['total_orbs']})!",
+        }
+    )
+
+
+@router.post("/api/portal/me/dragons/summon")
+async def api_portal_summon_dragon(request: Request) -> JSONResponse:
+    uid = _get_player_user_id(request)
+    if uid is None:
+        return _unauth_json()
+    body = await request.json()
+    species_id = str(body.get("species_id", "")).strip().zfill(3)
+    catalog = load_catalog(settings.data_dir, active_phase=settings.active_phase)
+    db = await open_db(_db_path(request))
+    try:
+        res = await summon_dragon_from_orbs(db, catalog, uid, species_id)
+    except (ValueError, InsufficientFundsError) as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+    finally:
+        await db.close()
+    return JSONResponse(
+        {
+            "ok": True,
+            **res,
+            "message": f"🔮 Triệu hồi thành công Trứng #{res['species_id']} {res['name_vi']} vào Ô Ấp #{res['slot_index']}!",
+        }
+    )
+
+
+@router.post("/api/portal/me/dragons/buy_gold")
+async def api_portal_buy_gold_dragon(request: Request) -> JSONResponse:
+    uid = _get_player_user_id(request)
+    if uid is None:
+        return _unauth_json()
+    body = await request.json()
+    species_id = str(body.get("species_id", "")).strip().zfill(3)
+    catalog = load_catalog(settings.data_dir, active_phase=settings.active_phase)
+    db = await open_db(_db_path(request))
+    try:
+        res = await buy_gold_shop_dragon(db, catalog, uid, species_id)
+    except (ValueError, InsufficientFundsError) as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+    finally:
+        await db.close()
+    return JSONResponse(
+        {
+            "ok": True,
+            **res,
+            "message": f"🥚 Đã mua {res['name_vi']} (-{res['cost_gold']:,} 🪙) vào Ô Ấp #{res['slot_index']}!",
+        }
+    )
+
+
+@router.get("/api/portal/me/dragons/{dragon_uid}/compatible_habitats")
+async def api_portal_compatible_habitats(request: Request, dragon_uid: str) -> JSONResponse:
+    uid = _get_player_user_id(request)
+    if uid is None:
+        return _unauth_json()
+    catalog = load_catalog(settings.data_dir, active_phase=4)
+    db = await open_db(_db_path(request))
+    try:
+        habs = await list_compatible_habitats_for_dragon(db, catalog, uid, dragon_uid)
+    finally:
+        await db.close()
+    return JSONResponse({"ok": True, "habitats": habs})
+
+
+@router.post("/api/portal/me/dragons/{dragon_uid}/habitat")
+async def api_portal_assign_dragon_habitat(request: Request, dragon_uid: str) -> JSONResponse:
+    uid = _get_player_user_id(request)
+    if uid is None:
+        return _unauth_json()
+    body = await request.json()
+    hab_raw = body.get("habitat_id")
+    catalog = load_catalog(settings.data_dir, active_phase=4)
+    db = await open_db(_db_path(request))
+    try:
+        if hab_raw in (None, "", 0):
+            res = await unassign_dragon_to_storage(db, uid, dragon_uid)
+            msg = "📦 Đã đưa rồng về Kho Lưu Trữ!"
+        else:
+            res = await assign_dragon_to_habitat(db, catalog, uid, dragon_uid, int(hab_raw))
+            msg = f"🏡 Đã xếp {res['species_name']} lên Đảo #{res['island_slot']} (Chuồng #{res['grid_slot']})!"
+    except ValueError as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+    finally:
+        await db.close()
+    return JSONResponse({"ok": True, **res, "message": msg})
+
+
+@router.post("/api/portal/me/dragons/auto_place")
+async def api_portal_auto_place_dragons(request: Request) -> JSONResponse:
+    uid = _get_player_user_id(request)
+    if uid is None:
+        return _unauth_json()
+    catalog = load_catalog(settings.data_dir, active_phase=4)
+    db = await open_db(_db_path(request))
+    try:
+        res = await auto_place_storage_dragons(db, catalog, uid)
+    finally:
+        await db.close()
+    n_ok = len(res["placed"])
+    n_fail = len(res["unplaced"])
+    msg = (
+        f"✨ Tự động xếp {n_ok} rồng lên chuồng thành công!"
+        + (f" ({n_fail} rồng chưa có chuồng trống hợp hệ)" if n_fail else "")
+        if n_ok > 0
+        else (f"Không có chuồng trống phù hợp cho {n_fail} rồng trong kho." if n_fail else "Kho rồng hiện đang trống!")
+    )
+    return JSONResponse({"ok": True, **res, "message": msg})
+
+
+# ==================== 3. LIVE SERVER AUCTION HALL ====================
+
+
+def _enrich_auction(row: dict[str, Any], catalog) -> dict[str, Any]:
+    rtype = str(row["reward_type"])
+    rcode = str(row["reward_code"])
+    sprite = None
+    rarity = None
+    rarity_color = "#facc15"
+    if rtype in ("dragon", "dragon_shiny"):
+        sp = catalog.dragons.get(rcode.zfill(3))
+        if sp:
+            sprite = _sprite_url(sp.id, sp.slug, "lord")
+            rarity = sp.rarity
+            rarity_color = RARITY_META[sp.rarity]["color"]
+    return {
+        **row,
+        "sprite": sprite,
+        "rarity": rarity,
+        "rarity_color": rarity_color,
+        "is_shiny": rtype == "dragon_shiny",
+    }
+
+
+@router.get("/api/portal/auctions")
+async def api_portal_auctions(request: Request) -> JSONResponse:
+    uid = _get_player_user_id(request)
+    catalog = load_catalog(settings.data_dir, active_phase=4)
+    ts = int(time.time())
+    db = await open_db(_db_path(request))
+    try:
+        active = await get_active_auctions(db, now=ts)
+        active_out = [_enrich_auction(a, catalog) for a in active]
+        h_cur = await db.execute(
+            """
+            SELECT * FROM server_auctions
+            WHERE status != 'OPEN'
+            ORDER BY settled_at DESC, auction_id DESC
+            LIMIT 8
+            """
+        )
+        history_out = [_enrich_auction(dict(r), catalog) for r in await h_cur.fetchall()]
+        player_gold = None
+        if uid is not None:
+            pcur = await db.execute("SELECT gold FROM players WHERE user_id = ?", (uid,))
+            prow = await pcur.fetchone()
+            if prow is not None:
+                player_gold = int(prow["gold"])
+    finally:
+        await db.close()
+
+    return JSONResponse(
+        {
+            "ok": True,
+            "server_now": ts,
+            "current_user_id": uid,
+            "player_gold": player_gold,
+            "active": active_out,
+            "history": history_out,
+        }
+    )
+
+
+@router.post("/api/portal/auctions/{auction_id}/bid")
+async def api_portal_auction_bid(request: Request, auction_id: int) -> JSONResponse:
+    uid = _get_player_user_id(request)
+    if uid is None:
+        return _unauth_json()
+    body = await request.json()
+    bid_amount = int(body.get("bid_amount", 0))
+    db = await open_db(_db_path(request))
+    try:
+        pcur = await db.execute("SELECT username FROM players WHERE user_id = ?", (uid,))
+        prow = await pcur.fetchone()
+        if prow is None:
+            return _unauth_json()
+        uname = str(prow["username"] or f"Player {uid}")
+        res = await place_auction_bid(db, auction_id, uid, uname, bid_amount)
+        gcur = await db.execute("SELECT gold FROM players WHERE user_id = ?", (uid,))
+        new_gold = int((await gcur.fetchone())[0])
+    except (ValueError, InsufficientFundsError) as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+    finally:
+        await db.close()
+
+    snipe_note = " ⏱️ ANTI-SNIPE +30 giây!" if res["anti_snipe_extended"] else ""
+    return JSONResponse(
+        {
+            "ok": True,
+            **res,
+            "new_gold_balance": new_gold,
+            "message": f"🔨 Bạn đang dẫn đầu {res['title_vi']} với {res['current_bid']:,} 🪙!{snipe_note}",
+        }
+    )
+
+
+@router.post("/api/portal/auctions/{auction_id}/settle")
+async def api_portal_auction_settle(request: Request, auction_id: int) -> JSONResponse:
+    uid = _get_player_user_id(request)
+    if uid is None:
+        return _unauth_json()
+    catalog = load_catalog(settings.data_dir, active_phase=4)
+    db = await open_db(_db_path(request))
+    try:
+        res = await settle_auction(db, catalog, auction_id, force_admin=False)
+    except ValueError as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+    finally:
+        await db.close()
+
+    if res.get("already_settled"):
+        msg = "Phiên đấu giá này đã được chốt sổ trước đó."
+    elif res.get("status") == "EXPIRED":
+        msg = f"⌛ Phiên {res.get('title_vi', '')} kết thúc mà chưa có người trả giá."
+    else:
+        msg = f"🏆 Chốt sổ thành công! {res['winner_name']} trúng {res['title_vi']} ({res['winning_bid']:,} 🪙)!"
+    return JSONResponse({"ok": True, **res, "message": msg})
