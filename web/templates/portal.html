@@ -408,6 +408,8 @@
     <button class="tab-btn" data-tab="dragons" onclick="switchTab('dragons', this)">🐉 Chuồng Rồng &amp; Tăng Sao</button>
     <button class="tab-btn" data-tab="auction" onclick="switchTab('auction', this)">🔨 Đấu Giá Live</button>
     <button class="tab-btn" data-tab="progression" onclick="switchTab('progression', this)">💎 Bộ Sưu Tập, Túi &amp; Shop</button>
+    <button class="tab-btn" data-tab="combat" onclick="switchTab('combat', this)">⚔️ Đấu Trường &amp; Boss</button>
+    <button class="tab-btn" data-tab="social" onclick="switchTab('social', this)">🛡️ Bang Hội &amp; Sự Kiện</button>
     <button class="tab-btn" data-tab="trade" onclick="switchTab('trade', this)">🏪 Chợ Trade</button>
     <button class="tab-btn" data-tab="counter" onclick="switchTab('counter', this)">⚔️ Bảng Khắc Chế &amp; Boss</button>
     <button class="tab-btn" data-tab="gacha" onclick="switchTab('gacha', this)">🎁 Sân Khấu Gacha</button>
@@ -503,6 +505,16 @@
     <div id="progression-hub-root">Đang tải Bộ Sưu Tập, Túi Đồ &amp; Shop...</div>
   </section>
 
+  <!-- TAB COMBAT: ARENA, BOSS, DUNGEONS & ROGUELIKE -->
+  <section id="tab-combat" class="panel">
+    <div id="combat-hub-root">Đang tải Đấu Trường &amp; Boss...</div>
+  </section>
+
+  <!-- TAB SOCIAL: ALLIANCE, RACE, QUESTS, EXPEDITIONS & RAID -->
+  <section id="tab-social" class="panel">
+    <div id="social-hub-root">Đang tải Bang Hội &amp; Sự Kiện...</div>
+  </section>
+
   <!-- TAB TRADE MARKET (PUBLIC VIEW + LOGGED-IN ACTIONS) -->
   <section id="tab-trade" class="panel">
     <div class="live-card">
@@ -568,6 +580,8 @@
 <script src="/static/js/portal_world.js?v=1"></script>
 <script src="/static/js/portal_auction.js?v=1"></script>
 <script src="/static/js/portal_progression.js?v=1"></script>
+<script src="/static/js/portal_combat.js?v=1"></script>
+<script src="/static/js/portal_social.js?v=1"></script>
 <script>
 let ALL_DRAGONS = [];
 let CURRENT_MODAL_DRAGON = null;
@@ -593,6 +607,8 @@ function switchTab(id, btn) {
   if (id === 'dragons' && typeof loadPortalDragonsFull === 'function') loadPortalDragonsFull();
   if (id === 'auction' && typeof loadPortalAuctions === 'function') loadPortalAuctions();
   if (id === 'progression' && typeof loadPortalProgression === 'function') loadPortalProgression();
+  if (id === 'combat' && typeof loadPortalCombat === 'function') loadPortalCombat();
+  if (id === 'social' && typeof loadPortalSocial === 'function') loadPortalSocial();
 }
 
 async function initPortal() {
@@ -610,7 +626,7 @@ async function initPortal() {
   renderBook();
   const params = new URLSearchParams(window.location.search);
   const tabParam = params.get('tab');
-  if (['my', 'trade', 'island', 'dragons', 'auction', 'progression', 'live', 'counter', 'gacha'].includes(tabParam)) {
+  if (['my', 'trade', 'island', 'dragons', 'auction', 'progression', 'combat', 'social', 'live', 'counter', 'gacha'].includes(tabParam)) {
     switchTab(tabParam);
   }
 }
@@ -630,6 +646,8 @@ async function loadMe() {
     if (document.getElementById('tab-dragons')?.classList.contains('active') && typeof loadPortalDragonsFull === 'function') loadPortalDragonsFull();
     if (document.getElementById('tab-auction')?.classList.contains('active') && typeof loadPortalAuctions === 'function') loadPortalAuctions();
     if (document.getElementById('tab-progression')?.classList.contains('active') && typeof loadPortalProgression === 'function') loadPortalProgression();
+    if (document.getElementById('tab-combat')?.classList.contains('active') && typeof loadPortalCombat === 'function') loadPortalCombat();
+    if (document.getElementById('tab-social')?.classList.contains('active') && typeof loadPortalSocial === 'function') loadPortalSocial();
   } catch (e) {}
 }
 
@@ -1170,6 +1188,7 @@ function openDragon(id) {
 }
 
 function closeModal() {
+  if (typeof stopBattleReplayTimer === 'function') stopBattleReplayTimer();
   document.getElementById('d-modal').classList.remove('open');
   document.getElementById('d-modal-body').style.gridTemplateColumns = '';
 }
