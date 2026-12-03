@@ -702,6 +702,46 @@ async def api_portal_empower_dragon(request: Request, dragon_uid: str) -> JSONRe
     )
 
 
+@router.post("/api/portal/me/dragons/{dragon_uid}/rename")
+async def api_portal_rename_dragon(request: Request, dragon_uid: str) -> JSONResponse:
+    uid = _get_player_user_id(request)
+    if uid is None:
+        return _unauth_json()
+    body = await request.json()
+    raw_nick = str(body.get("nickname") or "").strip()
+    if len(raw_nick) > 24:
+        return JSONResponse({"ok": False, "error": "Biệt danh tối đa 24 ký tự!"}, status_code=400)
+    clean_nick = raw_nick or None
+
+    catalog = load_catalog(settings.data_dir, active_phase=4)
+    db = await open_db(_db_path(request))
+    try:
+        cur = await db.execute(
+            "SELECT species_id FROM player_dragons WHERE dragon_uid = ? AND user_id = ?",
+            (dragon_uid, uid),
+        )
+        row = await cur.fetchone()
+        if row is None:
+            return JSONResponse({"ok": False, "error": "Không tìm thấy con rồng này trong tài khoản của bạn."}, status_code=404)
+        await db.execute(
+            "UPDATE player_dragons SET nickname = ? WHERE dragon_uid = ? AND user_id = ?",
+            (clean_nick, dragon_uid, uid),
+        )
+        await db.commit()
+    finally:
+        await db.close()
+
+    sp = catalog.dragons.get(str(row["species_id"]))
+    base_name = sp.name_vi if sp else f"#{row['species_id']}"
+    display = clean_nick or base_name
+    msg = (
+        f"✏️ Đã đặt biệt danh rồng thành **{display}**!"
+        if clean_nick
+        else f"♻️ Đã khôi phục tên gốc **{base_name}**!"
+    )
+    return JSONResponse({"ok": True, "nickname": clean_nick, "name_display": display, "message": msg})
+
+
 @router.post("/api/portal/me/dragons/{dragon_uid}/recall")
 async def api_portal_recall_dragon(request: Request, dragon_uid: str) -> JSONResponse:
     uid = _get_player_user_id(request)

@@ -541,7 +541,10 @@
             <span style="position:absolute;bottom:6px;left:8px;font-size:11px;font-weight:800;color:#cbd5e1;">#${esc(d.species_id)} ${d.is_shiny ? '✨ SHINY' : ''}</span>
             <span style="position:absolute;bottom:6px;right:8px;font-size:11px;font-weight:800;color:#fde047;">⚔️ ${fmtNum(d.power)}</span>
           </div>
-          <div style="font-weight:900;font-size:15px;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(d.name_display)}</div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+            <div style="font-weight:900;font-size:15px;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(d.name_display)}</div>
+            <button title="Đổi biệt danh rồng" style="background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.14);color:#cbd5e1;border-radius:7px;padding:2px 6px;font-size:11px;cursor:pointer;flex-shrink:0;" onclick="openRenameDragonModal('${esc(d.dragon_uid)}')">✏️</button>
+          </div>
           <div style="display:flex;gap:4px;flex-wrap:wrap;margin:5px 0;">
             ${d.elements_detail.map(e => `<span class="el-mini" style="background:${esc(e.color)}cc;">${esc(e.emoji)} ${esc(e.name_vi)}</span>`).join('')}
             ${rankPill}${perkPills}
@@ -692,5 +695,41 @@
     closeModal();
     toast(res.message, true);
     await Promise.all([loadPortalDragonsFull(), WORLD_DATA ? loadPortalWorld() : Promise.resolve()]);
+  };
+
+  window.openRenameDragonModal = function (dragonUid) {
+    const bg = document.getElementById('d-modal');
+    const body = document.getElementById('d-modal-body');
+    if (!bg || !body) return;
+    const d = DRAGONS_FULL && (DRAGONS_FULL.dragons || []).find(x => x.dragon_uid === dragonUid);
+    const currentName = d ? (d.nickname || d.name_display || '') : '';
+    body.style.gridTemplateColumns = '1fr';
+    body.innerHTML = `
+      <button class="close-btn" onclick="closeModal()">✕</button>
+      <div>
+        <h2 style="color:#fde047;margin-bottom:6px;">✏️ Đổi Biệt Danh Rồng</h2>
+        <p style="color:#94a3b8;font-size:13px;margin-bottom:12px;">Biệt danh tối đa 24 ký tự — đồng bộ tức thì với Discord <code>/rong</code> &amp; <code>/bxh</code>.</p>
+        <input id="dr-nick-input" type="text" maxlength="24" value="${esc(currentName)}" placeholder="Nhập biệt danh mới..." style="width:100%;padding:10px 12px;border-radius:10px;background:#090d1c;border:1px solid #475569;color:#fff;font-size:14px;margin-bottom:12px;">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="btn-hub-master" onclick="saveDragonNickname('${esc(dragonUid)}', false, this)">💾 Lưu Biệt Danh</button>
+          <button class="btn-rpg" onclick="saveDragonNickname('${esc(dragonUid)}', true, this)">♻️ Khôi Phục Tên Gốc</button>
+        </div>
+      </div>`;
+    bg.classList.add('open');
+  };
+
+  window.saveDragonNickname = async function (dragonUid, clearName, btn) {
+    const inp = document.getElementById('dr-nick-input');
+    const nickname = clearName ? '' : (inp ? inp.value.trim() : '');
+    const res = await apiJson(`/api/portal/me/dragons/${dragonUid}/rename`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ nickname }),
+    });
+    if (!res.ok) { toast(res.error || 'Đổi tên thất bại', false); return; }
+    burst(btn, '✏️', 8);
+    closeModal();
+    toast(res.message.replace(/\*\*/g, ''), true);
+    await Promise.all([loadPortalDragonsFull(), typeof loadMe === 'function' ? loadMe() : Promise.resolve()]);
   };
 })();

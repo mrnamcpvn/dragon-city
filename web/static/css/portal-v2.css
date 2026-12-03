@@ -824,3 +824,92 @@
   .replay-vs-grid { grid-template-columns: 1fr; }
 }
 
+/* ==================== CHẶNG 4: TRADE BADGES, GACHA AURA & BXH POLISH ==================== */
+.pt-st {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 900;
+  vertical-align: middle;
+  margin-left: 4px;
+}
+.pt-st.open { background: rgba(34, 197, 94, 0.22); color: #86efac; border: 1px solid rgba(34, 197, 94, 0.45); }
+.pt-st.done { background: rgba(56, 189, 248, 0.22); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.45); }
+.pt-st.cancel { background: rgba(239, 68, 68, 0.2); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.4); }
+
+.gacha-halo {
+  position: relative;
+  border-radius: 18px;
+  background: radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--gacha-col, #ec4899) 26%, transparent), rgba(9, 13, 28, 0.65) 72%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  margin: 14px 0;
+}
+
+.gacha-pity-wrap {
+  max-width: 440px;
+  margin: 10px auto 4px;
+  text-align: left;
+  background: rgba(9, 13, 28, 0.72);
+  border: 1px solid rgba(250, 204, 21, 0.28);
+  border-radius: 12px;
+  padding: 9px 12px;
+}
+
+.gacha-pity-track {
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(30, 41, 59, 0.9);
+  overflow: hidden;
+  margin-top: 5px;
+}
+
+.gacha-pity-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #f59e0b, #ec4899, #fde047);
+  transition: width 0.4s ease;
+}
+
+.gacha-hist-strip {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  flex-wrap: wrap;
+  margin-top: 16px;
+}
+
+.gacha-hist-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(9, 13, 28, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  padding: 4px 10px 4px 6px;
+  font-size: 11.5px;
+  font-weight: 800;
+}
+
+.tab-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #ef4444;
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 900;
+  margin-left: 5px;
+}
+
+.bxh-alliance-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 12px;
+}
+
+

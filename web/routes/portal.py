@@ -12,7 +12,7 @@ from itsdangerous import BadSignature, URLSafeTimedSerializer
 
 from bot.config import settings
 from bot.db.schema import open_db
-from bot.engine.alliance_engine import record_alliance_action
+from bot.engine.alliance_engine import get_alliance_hub_snapshot, record_alliance_action
 from bot.engine.arena_rules import get_current_week_info
 from bot.engine.breeding_engine import (
     claim_breeding_to_hatchery,
@@ -25,7 +25,14 @@ from bot.engine.breeding_engine import (
 from bot.engine.catalog import RARITY_META, calc_stats, load_catalog
 from bot.engine.dragon_engine import get_dragon_leaderboards, list_player_dragons
 from bot.engine.economy import InsufficientFundsError
-from bot.engine.empower_engine import accept_trade_offer, cancel_trade_offer, list_open_trades
+from bot.engine.empower_engine import (
+    TRADE_FEE_GOLD,
+    accept_trade_offer,
+    cancel_trade_offer,
+    create_trade_offer,
+    get_player_orbs,
+    list_open_trades,
+)
 from bot.engine.market_engine import (
     buy_market_listing,
     cancel_market_listing,
@@ -238,6 +245,27 @@ async def api_live_state(request: Request) -> dict[str, Any]:
                 "leaderboard": lb,
             }
         dragon_bxh = await get_dragon_leaderboards(db, catalog, limit=15)
+        alliance_snap = await get_alliance_hub_snapshot(db, 0)
+        acyc = alliance_snap["cycle"]
+        atheme = acyc["theme"]
+        alliance_out = {
+            "cycle_id": str(acyc["cycle_id"]),
+            "theme_name": atheme.name_vi if atheme else "Đua Điểm Bang Hội",
+            "theme_emoji": atheme.emoji if atheme else "🛡️",
+            "ends_in_sec": max(0, int(acyc["ends_at"]) - int(time.time())),
+            "factions": [
+                {
+                    "alliance_id": aid,
+                    "name_vi": f["spec"].name_vi,
+                    "emoji": f["spec"].emoji,
+                    "wins": int(f["wins"]),
+                    "member_count": int(f["member_count"]),
+                    "total_points": int(f["total_points"]),
+                    "tier": int(f["current_tier"].tier) if f["current_tier"] else 0,
+                }
+                for aid, f in alliance_snap["factions"].items()
+            ],
+        }
     finally:
         await db.close()
 
@@ -248,7 +276,17 @@ async def api_live_state(request: Request) -> dict[str, Any]:
         "top_dragons": dragon_bxh["top_dragons"],
         "top_teams": dragon_bxh["top_teams"],
         "top_collectors": dragon_bxh["top_collectors"],
+        "alliance": alliance_out,
     }
+
+
+def _dragon_elements_payload(catalog, sp) -> list[dict[str, str]]:
+    out = []
+    for ec in sp.elements:
+        el = catalog.elements.get(ec)
+        if el is not None:
+            out.append({"code": el.code, "emoji": el.emoji, "name_vi": el.name_vi, "color": el.color})
+    return out
 
 
 @router.post("/api/portal/demo_gacha")
@@ -275,6 +313,7 @@ async def api_demo_gacha() -> dict[str, Any]:
         "rarity": d.rarity,
         "rarity_name": rmeta["name_vi"],
         "rarity_color": rmeta["color"],
+        "elements": _dragon_elements_payload(catalog, d),
         "is_shiny": random.random() < 0.15,
         "sprite": f"/assets/dragons/{d.id}_{d.slug}/lord.webp",
         "passive_name": catalog.passives[d.passive_id].name_vi if d.passive_id else "",
@@ -639,6 +678,7 @@ async def api_portal_real_gacha(request: Request) -> JSONResponse:
             "rarity": sp.rarity,
             "rarity_name": rmeta["name_vi"],
             "rarity_color": rmeta["color"],
+            "elements": _dragon_elements_payload(catalog, sp),
             "sprite": f"/assets/dragons/{sp.id}_{sp.slug}/lord.webp",
             "summary": res["summary"],
             "gems_after": int(res["new_gems_balance"]),
@@ -651,20 +691,97 @@ async def api_portal_real_gacha(request: Request) -> JSONResponse:
 
 
 @router.get("/api/portal/trades")
-async def api_portal_trades(request: Request) -> JSONResponse:
+async def api_portal_trades(request: Request, include_history: bool = False) -> JSONResponse:
     uid = _get_player_user_id(request)
     catalog = load_catalog(settings.data_dir, active_phase=4)
+    active_cat = load_catalog(settings.data_dir, active_phase=settings.active_phase)
     db = await open_db(_db_path(request))
+    my_orbs_list: list[dict[str, Any]] = []
+    other_players: list[dict[str, Any]] = []
     try:
-        snap = await get_unified_trades_snapshot(db, catalog, include_history=False, limit=50)
+        snap = await get_unified_trades_snapshot(db, catalog, include_history=include_history, limit=60)
+        if uid is not None:
+            raw_orbs = await get_player_orbs(db, uid)
+            for sid, amt in raw_orbs.items():
+                sp = catalog.dragons.get(str(sid))
+                if sp is None or amt <= 0:
+                    continue
+                rmeta = RARITY_META[sp.rarity]
+                my_orbs_list.append(
+                    {
+                        "species_id": sp.id,
+                        "name_vi": sp.name_vi,
+                        "rarity": sp.rarity,
+                        "rarity_color": rmeta["color"],
+                        "amount": int(amt),
+                    }
+                )
+            p_cur = await db.execute(
+                "SELECT user_id, username FROM players WHERE user_id != ? ORDER BY arena_elo DESC, user_id ASC LIMIT 40",
+                (uid,),
+            )
+            other_players = [
+                {"user_id_str": str(r["user_id"]), "username": str(r["username"] or f"Player {r['user_id']}")}
+                for r in await p_cur.fetchall()
+            ]
     finally:
         await db.close()
+    species_choices = [
+        {"species_id": d.id, "name_vi": d.name_vi, "rarity": d.rarity}
+        for d in sorted(active_cat.dragons.values(), key=lambda x: x.id)
+    ]
     return JSONResponse(
         {
             "ok": True,
             "viewer_user_id": uid,
             "viewer_user_id_str": str(uid) if uid is not None else "",
+            "trade_fee_gold": TRADE_FEE_GOLD,
+            "my_orbs": my_orbs_list,
+            "other_players": other_players,
+            "species_choices": species_choices,
+            "include_history": bool(include_history),
             **snap,
+        }
+    )
+
+
+@router.post("/api/portal/trades/orb/create")
+async def api_portal_create_orb_trade(request: Request) -> JSONResponse:
+    uid = _get_player_user_id(request)
+    if uid is None:
+        return JSONResponse({"ok": False, "error": "Hãy đăng nhập bằng mã `/web` để tạo lệnh đổi mảnh!"}, status_code=401)
+    body = await request.json()
+    give_sid = str(body.get("give_species_id") or "").strip().zfill(3) if body.get("give_species_id") else ""
+    want_sid = str(body.get("want_species_id") or "").strip().zfill(3) if body.get("want_species_id") else ""
+    raw_target = str(body.get("target_id") or "").strip()
+    include_history = bool(body.get("include_history", False))
+    try:
+        amount = int(body.get("amount") or 0)
+        target_id = int(raw_target) if raw_target else None
+    except (ValueError, TypeError):
+        return JSONResponse({"ok": False, "error": "Số lượng mảnh hoặc ID người nhận không hợp lệ!"}, status_code=400)
+
+    if target_id is not None and target_id == uid:
+        return JSONResponse({"ok": False, "error": "Không thể tạo lệnh đổi riêng cho chính mình!"}, status_code=400)
+
+    catalog = load_catalog(settings.data_dir, active_phase=4)
+    db = await open_db(_db_path(request))
+    try:
+        res = await create_trade_offer(db, catalog, uid, give_sid, want_sid, amount, target_id=target_id)
+        snap = await get_unified_trades_snapshot(db, catalog, include_history=include_history, limit=60)
+    except (ValueError, InsufficientFundsError) as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+    finally:
+        await db.close()
+
+    g_sp = catalog.dragons.get(give_sid)
+    w_sp = catalog.dragons.get(want_sid)
+    return JSONResponse(
+        {
+            "ok": True,
+            "message": f"Đã tạo lệnh đổi #{res['trade_id']}: đưa {amount}x {g_sp.name_vi if g_sp else give_sid} ⇄ nhận {amount}x {w_sp.name_vi if w_sp else want_sid} (phí {TRADE_FEE_GOLD:,} 🪙)!",
+            "result": res,
+            "snapshot": snap,
         }
     )
 
