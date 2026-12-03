@@ -81,8 +81,9 @@ def sort_and_filter_dragons(
     dragons: list[dict[str, Any]],
     sort_mode: str = "id",
     filter_mode: str = "all",
+    element_filter: str = "ALL",
 ) -> list[dict[str, Any]]:
-    """Filter and sort a player's dragon collection deterministically."""
+    """Filter (location/dupes + element) and sort a player's dragon collection deterministically."""
     if filter_mode == "island":
         filtered = [d for d in dragons if d["habitat_id"] is not None]
     elif filter_mode == "storage":
@@ -92,6 +93,10 @@ def sort_and_filter_dragons(
         filtered = [d for d in dragons if counts[d["species_id"]] >= 2]
     else:
         filtered = list(dragons)
+
+    el_code = (element_filter or "ALL").upper()
+    if el_code != "ALL":
+        filtered = [d for d in filtered if el_code in d.get("elements", [])]
 
     if sort_mode == "power":
         filtered.sort(
@@ -128,6 +133,7 @@ def build_dragon_card_embed(
     total_shown: int = 1,
     dropdown_page: int = 1,
     dropdown_pages: int = 1,
+    element_filter: str = "ALL",
 ) -> discord.Embed:
     """Build a clean, Rarity-framed Embed wrapping the HD Dragon Card PNG (no cluttered text wall)."""
     rmeta = RARITY_META[dragon["rarity"]]
@@ -175,9 +181,13 @@ def build_dragon_card_embed(
     )
 
     emb.set_image(url="attachment://dragon_card.png")
+    el_hint = ""
+    if element_filter != "ALL" and element_filter in catalog.elements:
+        el_spec = catalog.elements[element_filter]
+        el_hint = f" • Hệ: {el_spec.emoji}{el_spec.name_vi}"
     page_hint = f" • Menu Trang {dropdown_page}/{dropdown_pages}" if dropdown_pages > 1 else ""
     emb.set_footer(
-        text=f"{username} • Xếp: {SORT_LABELS.get(sort_mode, 'Mã ID')}{page_hint} • Bấm 📋 Danh Sách để xem & lọc toàn bộ kho rồng"
+        text=f"{username} • Xếp: {SORT_LABELS.get(sort_mode, 'Mã ID')}{el_hint}{page_hint} • Chọn Hệ ở dưới để lọc nhanh"
     )
     return emb
 
@@ -192,6 +202,7 @@ def build_dragon_roster_embed(
     filter_mode: str = "all",
     page: int = 1,
     page_size: int = LIST_PAGE_SIZE,
+    element_filter: str = "ALL",
 ) -> tuple[discord.Embed, list[dict[str, Any]], int, int]:
     """Build a crisp paginated Roster Table Embed (10 dragons/page) scalable to hundreds of dragons."""
     total_all = len(all_dragons)
@@ -206,9 +217,14 @@ def build_dragon_roster_embed(
     start = (safe_page - 1) * page_size
     page_items = filtered_dragons[start : start + page_size]
 
+    el_txt = ""
+    if element_filter != "ALL" and element_filter in catalog.elements:
+        el_s = catalog.elements[element_filter]
+        el_txt = f" + {el_s.emoji} **{el_s.name_vi}**"
+
     header = (
         f"Tổng: **{total_all} rồng** (`{unique_species}` loài • 🏝️ {on_island} Đảo • 📦 {in_storage} Kho)\n"
-        f"🔍 Lọc: **{FILTER_LABELS.get(filter_mode, 'Tất cả')}** ({total_filtered}) • "
+        f"🔍 Lọc: **{FILTER_LABELS.get(filter_mode, 'Tất cả')}**{el_txt} ({total_filtered}) • "
         f"🔀 Sắp xếp: **{SORT_LABELS.get(sort_mode, 'Mã ID')}**"
     )
 
@@ -282,6 +298,54 @@ class _DragonPageSelect(discord.ui.Select):
         await view.render_current(interaction)
 
 
+class _ElementFilterSelect(discord.ui.Select):
+    def __init__(
+        self,
+        catalog: GameCatalog,
+        all_dragons: list[dict[str, Any]],
+        current_element: str = "ALL",
+        row: int = 3,
+    ) -> None:
+        el_counts: Counter[str] = Counter()
+        for d in all_dragons:
+            for e in d.get("elements", []):
+                el_counts[e] += 1
+
+        options: list[discord.SelectOption] = [
+            discord.SelectOption(
+                label=f"Tất cả hệ ({len(all_dragons)} rồng)",
+                value="ALL",
+                emoji="🌐",
+                description="Hiển thị toàn bộ rồng không phân biệt hệ",
+                default=(current_element == "ALL"),
+            )
+        ]
+        for code, el in catalog.elements.items():
+            cnt = el_counts.get(code, 0)
+            options.append(
+                discord.SelectOption(
+                    label=f"Hệ {el.name_vi} ({cnt} rồng)"[:100],
+                    value=code,
+                    emoji=el.emoji,
+                    description=f"Chỉ xem rồng mang hệ {el.name_vi} ({code})"[:100],
+                    default=(current_element == code),
+                )
+            )
+        cur_lbl = (
+            f"Hệ: {catalog.elements[current_element].name_vi}"
+            if current_element != "ALL" and current_element in catalog.elements
+            else "Lọc nhanh theo Hệ (Tất cả)"
+        )
+        super().__init__(placeholder=cur_lbl[:150], options=options[:25], row=row)
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        view: DragonDetailView = self.view
+        await interaction.response.defer()
+        view.element_filter = self.values[0]
+        view.list_page = 1
+        await view.render_current(interaction)
+
+
 class DragonDetailView(discord.ui.View):
     """Pro Discord /rong collection browser: sleek HD Card mode + paginated/filterable Roster List mode."""
 
@@ -296,6 +360,7 @@ class DragonDetailView(discord.ui.View):
         mode: str = "card",
         sort_mode: str = "id",
         filter_mode: str = "all",
+        element_filter: str = "ALL",
         list_page: int = 1,
     ) -> None:
         super().__init__(timeout=300.0)
@@ -306,6 +371,7 @@ class DragonDetailView(discord.ui.View):
         self.mode = mode
         self.sort_mode = sort_mode
         self.filter_mode = filter_mode
+        self.element_filter = element_filter
         self.list_page = list_page
         self.dropdown_page = 1
         self._build_components(dragons or [], team_slots or {})
@@ -327,7 +393,11 @@ class DragonDetailView(discord.ui.View):
             self._build_card_components(all_dragons, team_slots)
 
     def _build_card_components(self, all_dragons: list[dict[str, Any]], team_slots: dict[str, int]) -> None:
-        ordered = sort_and_filter_dragons(all_dragons, sort_mode=self.sort_mode, filter_mode="all")
+        ordered = sort_and_filter_dragons(
+            all_dragons, sort_mode=self.sort_mode, filter_mode="all", element_filter=self.element_filter
+        )
+        if not ordered and self.element_filter != "ALL":
+            ordered = sort_and_filter_dragons(all_dragons, sort_mode=self.sort_mode, filter_mode="all")
         total = len(ordered)
         cur_idx = next((i for i, x in enumerate(ordered) if x["dragon_uid"] == self.dragon_uid), 0)
         dd_pages = max(1, math.ceil(total / CARD_DROPDOWN_PAGE_SIZE))
@@ -397,8 +467,16 @@ class DragonDetailView(discord.ui.View):
             b_dd.callback = self._on_next_dropdown_page
             self.add_item(b_dd)
 
+        # Row 3: Element Filter Dropdown
+        self.add_item(_ElementFilterSelect(self.bot.catalog, all_dragons, current_element=self.element_filter, row=3))
+
     def _build_list_components(self, all_dragons: list[dict[str, Any]], team_slots: dict[str, int]) -> None:
-        filtered = sort_and_filter_dragons(all_dragons, sort_mode=self.sort_mode, filter_mode=self.filter_mode)
+        filtered = sort_and_filter_dragons(
+            all_dragons,
+            sort_mode=self.sort_mode,
+            filter_mode=self.filter_mode,
+            element_filter=self.element_filter,
+        )
         total_pages = max(1, math.ceil(len(filtered) / LIST_PAGE_SIZE))
         self.list_page = max(1, min(self.list_page, total_pages))
         start = (self.list_page - 1) * LIST_PAGE_SIZE
@@ -454,6 +532,9 @@ class DragonDetailView(discord.ui.View):
         b_card.callback = self._on_back_to_card
         self.add_item(b_card)
 
+        # Row 3: Element Filter Dropdown
+        self.add_item(_ElementFilterSelect(self.bot.catalog, all_dragons, current_element=self.element_filter, row=3))
+
     def _make_filter_cb(self, fkey: str):
         async def _cb(interaction: discord.Interaction) -> None:
             await interaction.response.defer()
@@ -470,7 +551,12 @@ class DragonDetailView(discord.ui.View):
         team_slots = await _get_team_slot_map(self.bot.db, self.owner_id)
 
         if self.mode == "list":
-            filtered = sort_and_filter_dragons(dragons, sort_mode=self.sort_mode, filter_mode=self.filter_mode)
+            filtered = sort_and_filter_dragons(
+                dragons,
+                sort_mode=self.sort_mode,
+                filter_mode=self.filter_mode,
+                element_filter=self.element_filter,
+            )
             emb, _, safe_page, _ = build_dragon_roster_embed(
                 self.bot.catalog,
                 self.username,
@@ -480,13 +566,36 @@ class DragonDetailView(discord.ui.View):
                 sort_mode=self.sort_mode,
                 filter_mode=self.filter_mode,
                 page=self.list_page,
+                element_filter=self.element_filter,
             )
             self.list_page = safe_page
             self._build_components(dragons, team_slots)
             await interaction.edit_original_response(content=note, embed=emb, attachments=[], view=self)
             return
 
-        ordered = sort_and_filter_dragons(dragons, sort_mode=self.sort_mode, filter_mode="all")
+        ordered = sort_and_filter_dragons(
+            dragons, sort_mode=self.sort_mode, filter_mode="all", element_filter=self.element_filter
+        )
+        if not ordered:
+            # No dragon matches selected element in Card mode -> switch cleanly to List mode to show notice & allow re-filter
+            self.mode = "list"
+            self.list_page = 1
+            filtered = []
+            emb, _, _, _ = build_dragon_roster_embed(
+                self.bot.catalog,
+                self.username,
+                filtered,
+                dragons,
+                team_slots,
+                sort_mode=self.sort_mode,
+                filter_mode=self.filter_mode,
+                page=1,
+                element_filter=self.element_filter,
+            )
+            self._build_components(dragons, team_slots)
+            await interaction.edit_original_response(content=note, embed=emb, attachments=[], view=self)
+            return
+
         cur_idx = next((i for i, x in enumerate(ordered) if x["dragon_uid"] == self.dragon_uid), 0)
         d = ordered[cur_idx]
         self.dragon_uid = d["dragon_uid"]
@@ -509,6 +618,7 @@ class DragonDetailView(discord.ui.View):
             total_shown=len(ordered),
             dropdown_page=self.dropdown_page,
             dropdown_pages=dd_pages,
+            element_filter=self.element_filter,
         )
         png = await self.bot.renderer.render_dragon_card(
             d["species_id"],
@@ -579,7 +689,9 @@ class DragonDetailView(discord.ui.View):
     async def _on_prev_dragon(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer()
         dragons = await list_player_dragons(self.bot.db, self.bot.catalog, self.owner_id)
-        ordered = sort_and_filter_dragons(dragons, sort_mode=self.sort_mode, filter_mode="all")
+        ordered = sort_and_filter_dragons(
+            dragons, sort_mode=self.sort_mode, filter_mode="all", element_filter=self.element_filter
+        )
         if ordered:
             cur_idx = next((i for i, x in enumerate(ordered) if x["dragon_uid"] == self.dragon_uid), 0)
             self.dragon_uid = ordered[(cur_idx - 1) % len(ordered)]["dragon_uid"]
@@ -588,7 +700,9 @@ class DragonDetailView(discord.ui.View):
     async def _on_next_dragon(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer()
         dragons = await list_player_dragons(self.bot.db, self.bot.catalog, self.owner_id)
-        ordered = sort_and_filter_dragons(dragons, sort_mode=self.sort_mode, filter_mode="all")
+        ordered = sort_and_filter_dragons(
+            dragons, sort_mode=self.sort_mode, filter_mode="all", element_filter=self.element_filter
+        )
         if ordered:
             cur_idx = next((i for i, x in enumerate(ordered) if x["dragon_uid"] == self.dragon_uid), 0)
             self.dragon_uid = ordered[(cur_idx + 1) % len(ordered)]["dragon_uid"]
@@ -597,7 +711,9 @@ class DragonDetailView(discord.ui.View):
     async def _on_next_dropdown_page(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer()
         dragons = await list_player_dragons(self.bot.db, self.bot.catalog, self.owner_id)
-        ordered = sort_and_filter_dragons(dragons, sort_mode=self.sort_mode, filter_mode="all")
+        ordered = sort_and_filter_dragons(
+            dragons, sort_mode=self.sort_mode, filter_mode="all", element_filter=self.element_filter
+        )
         if ordered:
             dd_pages = max(1, math.ceil(len(ordered) / CARD_DROPDOWN_PAGE_SIZE))
             next_p = (self.dropdown_page % dd_pages) + 1

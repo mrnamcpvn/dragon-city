@@ -26,6 +26,7 @@ from bot.views.dragon_views import (
     CARD_DROPDOWN_PAGE_SIZE,
     DragonDetailView,
     build_dragon_card_embed,
+    sort_and_filter_dragons,
 )
 from bot.views.m1_views import (
     BreedingView,
@@ -100,8 +101,14 @@ class CoreLoopCog(commands.Cog):
         for d in dragons:
             loc = "Kho" if d["habitat_id"] is None else "Đảo"
             star_txt = f" {d['stars']}★" if d["stars"] else ""
-            label = f"#{d['species_id']} {d['name_vi']} ({d['rarity']} • Lv.{d['level']}{star_txt} • {loc})"
-            if not q or q in label.lower() or q in d["species_id"]:
+            el_emojis = "".join(self.bot.catalog.elements[e].emoji for e in d["elements"] if e in self.bot.catalog.elements)
+            el_search = " ".join(
+                f"{self.bot.catalog.elements[e].name_vi} {e}".lower()
+                for e in d["elements"]
+                if e in self.bot.catalog.elements
+            )
+            label = f"#{d['species_id']} {d['name_vi']} {el_emojis} ({d['rarity']} • Lv.{d['level']}{star_txt} • {loc})"
+            if not q or q in label.lower() or q in d["species_id"] or q in el_search:
                 choices.append(app_commands.Choice(name=label[:100], value=d["dragon_uid"]))
             if len(choices) >= 25:
                 break
@@ -134,31 +141,66 @@ class CoreLoopCog(commands.Cog):
                 break
         return choices
 
-    @app_commands.command(name="rong", description="Xem Thẻ Rồng HD, Bộ Sưu Tập phân trang có lọc & sắp xếp, cho ăn, xếp chuồng & rèn skill.")
-    @app_commands.describe(rong="Chọn rồng từ danh sách (hoặc nhập Mã ID rồng vd: 001, 004, 023)")
+    @app_commands.command(name="rong", description="Xem Thẻ Rồng HD, Bộ Sưu Tập lọc theo Hệ/Vị trí, cho ăn, xếp chuồng & rèn skill.")
+    @app_commands.describe(
+        rong="Chọn rồng từ danh sách (gõ mã ID, tên hoặc tên hệ vd: lửa, thuần khiết)",
+        he="Lọc nhanh danh sách rồng theo Hệ nguyên tố",
+    )
+    @app_commands.choices(
+        he=[
+            app_commands.Choice(name="🔥 Hệ Lửa (FL)", value="FL"),
+            app_commands.Choice(name="🌊 Hệ Biển (SE)", value="SE"),
+            app_commands.Choice(name="🌿 Hệ Tự Nhiên (NA)", value="NA"),
+            app_commands.Choice(name="🪨 Hệ Đất (TE)", value="TE"),
+            app_commands.Choice(name="⚡ Hệ Sấm (EL)", value="EL"),
+            app_commands.Choice(name="❄️ Hệ Băng (IC)", value="IC"),
+            app_commands.Choice(name="☀️ Hệ Ánh Sáng (LI)", value="LI"),
+            app_commands.Choice(name="🌑 Hệ Bóng Tối (DA)", value="DA"),
+            app_commands.Choice(name="🌀 Hệ Hỗn Mang (CH)", value="CH"),
+            app_commands.Choice(name="⏳ Hệ Thời Không (TI)", value="TI"),
+            app_commands.Choice(name="✨ Hệ Thuần Khiết (PU)", value="PU"),
+            app_commands.Choice(name="🦖 Hệ Nguyên Thủy (PR)", value="PR"),
+        ]
+    )
     @app_commands.autocomplete(rong=_dragon_autocomplete)
-    async def cmd_dragon(self, interaction: discord.Interaction, rong: str | None = None) -> None:
+    async def cmd_dragon(self, interaction: discord.Interaction, rong: str | None = None, he: str | None = None) -> None:
         await interaction.response.defer()
         p = await ensure_player(self.bot.db, interaction.user.id, interaction.user.display_name)
         dragons = await list_player_dragons(self.bot.db, self.bot.catalog, interaction.user.id)
         if not dragons:
             await interaction.followup.send("Bạn chưa sở hữu con rồng nào!")
             return
-        d = resolve_player_dragon(dragons, rong)
-        if d is None:
-            await interaction.followup.send(
-                f"⚠️ Không tìm thấy rồng khớp `{rong}`. Hãy chọn trực tiếp từ danh sách gợi ý hoặc dùng `/rong` để mở Bộ Sưu Tập!",
-                ephemeral=True,
-            )
-            return
+        element_filter = (he or "ALL").upper()
+        if rong:
+            d = resolve_player_dragon(dragons, rong)
+            if d is None:
+                await interaction.followup.send(
+                    f"⚠️ Không tìm thấy rồng khớp `{rong}`. Hãy chọn trực tiếp từ danh sách gợi ý hoặc dùng `/rong` để mở Bộ Sưu Tập!",
+                    ephemeral=True,
+                )
+                return
+            if element_filter != "ALL" and element_filter not in d.get("elements", []):
+                element_filter = "ALL"
+        else:
+            filtered = sort_and_filter_dragons(dragons, sort_mode="id", filter_mode="all", element_filter=element_filter)
+            if not filtered:
+                el_meta = self.bot.catalog.elements.get(element_filter)
+                el_label = f"{el_meta.emoji} **{el_meta.name_vi}**" if el_meta else element_filter
+                await interaction.followup.send(
+                    f"⚠️ Bạn chưa sở hữu con rồng nào mang hệ {el_label}! Hãy thử dùng `/rong` không lọc để xem toàn bộ.",
+                    ephemeral=True,
+                )
+                return
+            d = filtered[0]
 
+        ordered = sort_and_filter_dragons(dragons, sort_mode="id", filter_mode="all", element_filter=element_filter)
         tcur = await self.bot.db.execute(
             "SELECT slot_index, dragon_uid FROM player_arena_teams WHERE user_id = ?",
             (interaction.user.id,),
         )
         team_slots = {str(r["dragon_uid"]): int(r["slot_index"]) for r in await tcur.fetchall()}
-        cur_idx = next((i for i, x in enumerate(dragons) if x["dragon_uid"] == d["dragon_uid"]), 0)
-        dd_pages = max(1, (len(dragons) + CARD_DROPDOWN_PAGE_SIZE - 1) // CARD_DROPDOWN_PAGE_SIZE)
+        cur_idx = next((i for i, x in enumerate(ordered) if x["dragon_uid"] == d["dragon_uid"]), 0)
+        dd_pages = max(1, (len(ordered) + CARD_DROPDOWN_PAGE_SIZE - 1) // CARD_DROPDOWN_PAGE_SIZE)
         dd_page = (cur_idx // CARD_DROPDOWN_PAGE_SIZE) + 1
 
         emb = build_dragon_card_embed(
@@ -170,9 +212,10 @@ class CoreLoopCog(commands.Cog):
             team_slot=team_slots.get(d["dragon_uid"]),
             sort_mode="id",
             cur_position=cur_idx + 1,
-            total_shown=len(dragons),
+            total_shown=len(ordered),
             dropdown_page=dd_page,
             dropdown_pages=dd_pages,
+            element_filter=element_filter,
         )
         png = await self.bot.renderer.render_dragon_card(
             d["species_id"],
@@ -192,6 +235,7 @@ class CoreLoopCog(commands.Cog):
             d["dragon_uid"],
             dragons=dragons,
             team_slots=team_slots,
+            element_filter=element_filter,
         )
         emb.set_image(url=self.bot.renderer.attachment_url("dragon_card"))
         await interaction.followup.send(

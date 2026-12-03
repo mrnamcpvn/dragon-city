@@ -126,6 +126,135 @@ async def test_web_portal_player_session_team_and_real_gacha_endpoints(tmp_path:
             app.state.db_path = old_db
 
 
+@pytest.mark.asyncio
+async def test_web_smart_breeding_includes_under_lv4_and_direct_web_breed_syncs_with_discord(tmp_path: Path):
+    import uuid
+    from bot.engine.breeding_engine import get_breeding_and_hatchery_state
+    from bot.engine.dragon_engine import list_player_dragons
+    from bot.engine.web_companion_engine import compute_smart_breeding_plan, issue_web_login_code
+
+    catalog = load_catalog(ROOT / "data", active_phase=1)
+    db_path = tmp_path / "m19_web_breed.db"
+    db = await open_db(db_path)
+    uid = 709
+    t0 = 1_796_300_000
+    try:
+        await ensure_player(db, uid, "WebBreeder", now=t0)
+        # Seed a Lv.1 Sea Dragon (#002) and Lv.10 Ice Dragon (#006):
+        # (#002 + #006 -> #020 Băng Hải Long, or #001 Lv4 + #002 Lv1 -> #016)
+        u_sea = uuid.uuid4().hex
+        await db.execute(
+            "INSERT INTO player_dragons (dragon_uid, user_id, species_id, level, stars, is_shiny, status, created_at) "
+            "VALUES (?, ?, '002', 1, 0, 0, 'IDLE', ?)",
+            (u_sea, uid, t0 + 1),
+        )
+        await db.commit()
+
+        plan = await compute_smart_breeding_plan(db, catalog, uid, limit=30)
+        # Must include Lv.1 #002 recommendations with can_breed=False & clear Lv.4 reason!
+        under_lv4_recs = [
+            r for r in plan["recommendations"]
+            if "002" in (r["parent1_id"], r["parent2_id"])
+        ]
+        assert len(under_lv4_recs) >= 1
+        assert all(r["can_breed"] is False for r in under_lv4_recs)
+        assert any("Lv.4" in r["block_reason"] for r in under_lv4_recs)
+
+        # Starter #001 (Lv.4) + #004 (Lv.4) recommendation MUST have can_breed=True!
+        ready_rec = next(
+            r for r in plan["recommendations"]
+            if {r["parent1_id"], r["parent2_id"]} == {"001", "004"}
+        )
+        assert ready_rec["can_breed"] is True
+        assert ready_rec["block_reason"] == ""
+        otp = await issue_web_login_code(db, uid, now=t0 + 2)
+    finally:
+        await db.close()
+
+    old_db = getattr(app.state, "db_path", None)
+    app.state.db_path = db_path
+    try:
+        client = TestClient(app)
+        assert client.post("/api/portal/auth/otp", json={"code": otp["code"]}).status_code == 200
+
+        # Trying to breed using Lv.1 #002 via API fails cleanly with 400
+        bad = client.post(
+            "/api/portal/me/breed",
+            json={"parent1_uid": ready_rec["parent1_uid"], "parent2_uid": u_sea},
+        )
+        assert bad.status_code == 400
+        assert "Lv.4" in bad.json()["error"]
+
+        # Breeding ready #001 (Lv.4) + #004 (Lv.4) succeeds & locks Hang Lai
+        ok = client.post(
+            "/api/portal/me/breed",
+            json={"parent1_uid": ready_rec["parent1_uid"], "parent2_uid": ready_rec["parent2_uid"]},
+        )
+        assert ok.status_code == 200
+        bdata = ok.json()
+        assert bdata["ok"] is True
+        assert bdata["slot_index"] == 1
+        assert "_hidden_species_id" not in bdata  # Mystery egg never leaked!
+
+        # Verify Discord breeding state & Web /api/portal/me both show the running breeding slot & disabled recommendations
+        me_after = client.get("/api/portal/me").json()
+        assert len(me_after["breeding_state"]["breeding_slots"]) == 1
+        assert me_after["breeding_plan"]["free_breed_slots"] == 0
+        assert all(r["can_breed"] is False for r in me_after["breeding_plan"]["recommendations"])
+
+        db2 = await open_db(db_path)
+        try:
+            d_state = await get_breeding_and_hatchery_state(db2, catalog, uid)
+            assert len(d_state["breeding_slots"]) == 1
+            p_dragons = await list_player_dragons(db2, catalog, uid)
+            breeding_cnt = sum(1 for d in p_dragons if d["status"] == "BREEDING")
+            assert breeding_cnt == 2
+        finally:
+            await db2.close()
+    finally:
+        if old_db is None:
+            if hasattr(app.state, "db_path"):
+                delattr(app.state, "db_path")
+        else:
+            app.state.db_path = old_db
+
+
+def test_discord_dragon_element_filter():
+    from bot.views.dragon_views import build_dragon_roster_embed, sort_and_filter_dragons
+
+    catalog = load_catalog(ROOT / "data", active_phase=1)
+    sample = [
+        {
+            "stable_id": 1, "dragon_uid": "d1", "species_id": "001", "name_vi": "Hỏa Long",
+            "nickname": None, "rarity": "C", "elements": ["FL"], "level": 10, "stars": 0,
+            "stage": "warrior", "is_shiny": False, "habitat_id": 1, "stats": {"hp": 500, "atk": 120, "spd": 50},
+            "skill_levels": [1, 1, 1, 1],
+        },
+        {
+            "stable_id": 2, "dragon_uid": "d2", "species_id": "002", "name_vi": "Thủy Long",
+            "nickname": None, "rarity": "C", "elements": ["SE"], "level": 12, "stars": 0,
+            "stage": "warrior", "is_shiny": False, "habitat_id": None, "stats": {"hp": 550, "atk": 110, "spd": 55},
+            "skill_levels": [1, 1, 1, 1],
+        },
+        {
+            "stable_id": 3, "dragon_uid": "d3", "species_id": "009", "name_vi": "Hỏa Thạch Long",
+            "nickname": None, "rarity": "R", "elements": ["FL", "TE"], "level": 15, "stars": 1,
+            "stage": "warrior", "is_shiny": False, "habitat_id": 1, "stats": {"hp": 800, "atk": 190, "spd": 60},
+            "skill_levels": [1, 1, 1, 1],
+        },
+    ]
+
+    fl_only = sort_and_filter_dragons(sample, sort_mode="id", filter_mode="all", element_filter="FL")
+    assert [d["dragon_uid"] for d in fl_only] == ["d1", "d3"]
+
+    se_storage = sort_and_filter_dragons(sample, sort_mode="id", filter_mode="storage", element_filter="SE")
+    assert [d["dragon_uid"] for d in se_storage] == ["d2"]
+
+    emb, items, _, _ = build_dragon_roster_embed(catalog, "Tester", fl_only, sample, {}, element_filter="FL")
+    assert "Lửa" in emb.description
+    assert len(items) == 2
+
+
 def test_progression_cog_registers_web_command():
     from bot.cogs.combat_wild import CombatWildCog
     from bot.cogs.core_loop import CoreLoopCog

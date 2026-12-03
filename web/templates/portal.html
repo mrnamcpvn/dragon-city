@@ -157,6 +157,20 @@
     width: 100%; padding: 9px 10px; border-radius: 10px; background: #0c1124;
     border: 1px solid #334155; color: #f8fafc; font-size: 13px;
   }
+  .btn-breed {
+    width: 100%; padding: 8px 12px; border-radius: 10px; border: none; font-size: 12.5px;
+    font-weight: 900; cursor: pointer; background: linear-gradient(90deg, #ec4899, #f59e0b); color: #fff;
+  }
+  .btn-breed:disabled {
+    background: rgba(51, 65, 85, 0.55); color: #94a3b8; border: 1px solid rgba(148,163,184,0.22);
+    cursor: not-allowed;
+  }
+  .lv-warn { color: #fb923c !important; font-weight: 800; }
+  .breed-slot-pill {
+    background: rgba(15, 23, 42, 0.9); border: 1px solid rgba(250, 204, 21, 0.28);
+    border-radius: 11px; padding: 10px 12px; display: flex; justify-content: space-between;
+    align-items: center; gap: 10px; flex-wrap: wrap; font-size: 12.5px;
+  }
   .trade-pill {
     padding: 6px 13px; border-radius: 999px; border: 1px solid #334155; background: #0c1124;
     color: #cbd5e1; font-size: 12.5px; font-weight: 800; cursor: pointer;
@@ -447,6 +461,7 @@ function renderMyRealm() {
   }
   const p = ME_DATA.player;
   const plan = ME_DATA.breeding_plan;
+  const bstate = ME_DATA.breeding_state || { max_breed_slots: 1, breeding_slots: [], hatchery_slots: [] };
   const q = ME_DATA.quest_summary;
   const drOptions = (selectedUid) =>
     `<option value="">— Trống —</option>` +
@@ -454,30 +469,67 @@ function renderMyRealm() {
       `<option value="${d.dragon_uid}" ${d.dragon_uid === selectedUid ? 'selected' : ''}>#${d.species_id} ${d.name_vi} (${d.rarity} • Lv.${d.level}${d.stars ? ' ' + d.stars + '★' : ''})</option>`
     ).join('');
 
-  const recsHtml = plan.recommendations.length ? plan.recommendations.map(r => `
-    <div class="plan-card" style="border-color:${r.target_rarity_color}66;">
-      <div class="plan-row">
-        <div style="display:flex;align-items:center;gap:10px;">
-          <img class="plan-sprite" src="${r.target_sprite}" alt="${r.target_name}">
+  const fmtRem = (sec) => {
+    const s = Math.max(0, Number(sec || 0));
+    if (s === 0) return '✅ Đã xong! Gõ /aptrung trên Discord để thu trứng';
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    return h > 0 ? `⏳ Còn ${h}g ${String(m).padStart(2, '0')}p` : `⏳ Còn ${Math.max(1, m)} phút`;
+  };
+
+  const activeSlotsHtml = (bstate.breeding_slots || []).length
+    ? bstate.breeding_slots.map(bs => `
+        <div class="breed-slot-pill">
           <div>
-            <div style="font-weight:900;font-size:14.5px;color:${r.target_rarity_color};">#${r.target_id} ${r.target_name} (${r.target_rarity})</div>
-            <div style="font-size:11.5px;color:#94a3b8;">${r.is_recipe ? '✨ Công thức độc quyền' : '🧪 Lai nguyên tố'} • Tỉ lệ: <strong style="color:#4ade80;">${r.chance_pct}%</strong></div>
+            <strong style="color:#fde047;">Ô Lai #${bs.slot_index}:</strong>
+            <span>#${bs.parent1_species_id} ${escP(bs.parent1_name)} (Lv.${bs.parent1_level}) ❤️ #${bs.parent2_species_id} ${escP(bs.parent2_name)} (Lv.${bs.parent2_level})</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;">
+            <span style="color:#7dd3fc;">${bs.egg_element_emoji} Trứng ${escP(bs.egg_element_name)} (${bs.progress_pct}%)</span>
+            <strong style="color:${bs.ready ? '#4ade80' : '#f9a8d4'};">${fmtRem(bs.remaining_sec)}</strong>
+          </div>
+        </div>`).join('')
+    : `<div style="font-size:12.5px;color:#86efac;">✨ Hang Lai đang trống (${plan.used_breed_slots}/${plan.max_breed_slots} ô đang dùng) — bạn có thể bấm <strong>❤️ Lai Ngay</strong> cặp đủ điều kiện bên dưới!</div>`;
+
+  const stoneCheckboxHtml = Number(p.breed_stones || 0) > 0
+    ? `<label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:#fde047;font-weight:700;cursor:pointer;">
+        <input type="checkbox" id="use-web-breed-stone"> 🪨 Dùng Đá Bảo Toàn (+20% hiếm • Đang có ${p.breed_stones} viên)
+       </label>`
+    : '';
+
+  const recsHtml = plan.recommendations.length ? plan.recommendations.map(r => {
+    const p1Warn = !r.parent1_ready;
+    const p2Warn = !r.parent2_ready;
+    const p1Tag = p1Warn ? ` • ${escP(r.parent1_reason)}` : '';
+    const p2Tag = p2Warn ? ` • ${escP(r.parent2_reason)}` : '';
+    const btnHtml = r.can_breed
+      ? `<button class="btn-breed" onclick="startWebBreed('${escP(r.parent1_uid)}','${escP(r.parent2_uid)}', ${JSON.stringify(r.parent1_name)}, ${JSON.stringify(r.parent2_name)}, ${JSON.stringify(r.target_name)})">❤️ Lai Ngay (${r.chance_pct}%)</button>`
+      : `<button class="btn-breed" disabled title="${escP(r.block_reason)}">🔒 ${escP(r.block_reason)}</button>`;
+    return `
+      <div class="plan-card" style="border-color:${r.can_breed ? r.target_rarity_color + '99' : 'rgba(148,163,184,0.2)'};">
+        <div class="plan-row">
+          <div style="display:flex;align-items:center;gap:10px;">
+            <img class="plan-sprite" src="${r.target_sprite}" alt="${escP(r.target_name)}">
+            <div>
+              <div style="font-weight:900;font-size:14.5px;color:${r.target_rarity_color};">#${r.target_id} ${escP(r.target_name)} (${r.target_rarity})</div>
+              <div style="font-size:11.5px;color:#94a3b8;">${r.is_recipe ? '✨ Công thức độc quyền' : '🧪 Lai nguyên tố'} • Tỉ lệ: <strong style="color:#4ade80;">${r.chance_pct}%</strong></div>
+            </div>
           </div>
         </div>
-      </div>
-      <div class="plan-row" style="background:rgba(255,255,255,0.04);padding:8px 10px;border-radius:10px;font-size:12px;">
-        <div style="display:flex;align-items:center;gap:6px;">
-          <img src="${r.parent1_sprite}" style="width:32px;height:32px;object-fit:contain;">
-          <span>#${r.parent1_id} ${r.parent1_name} <small style="color:#94a3b8;">Lv.${r.parent1_level}</small></span>
+        <div class="plan-row" style="background:rgba(255,255,255,0.04);padding:8px 10px;border-radius:10px;font-size:12px;">
+          <div style="display:flex;align-items:center;gap:6px;">
+            <img src="${r.parent1_sprite}" style="width:32px;height:32px;object-fit:contain;">
+            <span>#${r.parent1_id} ${escP(r.parent1_name)} <small class="${p1Warn ? 'lv-warn' : ''}" style="color:#94a3b8;">Lv.${r.parent1_level}${p1Tag}</small></span>
+          </div>
+          <span style="color:#f472b6;font-weight:900;">❤️</span>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <img src="${r.parent2_sprite}" style="width:32px;height:32px;object-fit:contain;">
+            <span>#${r.parent2_id} ${escP(r.parent2_name)} <small class="${p2Warn ? 'lv-warn' : ''}" style="color:#94a3b8;">Lv.${r.parent2_level}${p2Tag}</small></span>
+          </div>
         </div>
-        <span style="color:#f472b6;font-weight:900;">❤️</span>
-        <div style="display:flex;align-items:center;gap:6px;">
-          <img src="${r.parent2_sprite}" style="width:32px;height:32px;object-fit:contain;">
-          <span>#${r.parent2_id} ${r.parent2_name} <small style="color:#94a3b8;">Lv.${r.parent2_level}</small></span>
-        </div>
-      </div>
-    </div>
-  `).join('') : `<p style="color:#94a3b8;margin-top:8px;">Hãy nâng ít nhất 2 loài rồng lên <strong>Lv.4</strong> để Máy Tính Lai Tạo gợi ý các loài còn thiếu!</p>`;
+        ${btnHtml}
+      </div>`;
+  }).join('') : `<p style="color:#94a3b8;margin-top:8px;">Bạn cần sở hữu ít nhất 2 loài rồng khác nhau để Máy Tính Lai Tạo gợi ý công thức.</p>`;
 
   root.innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:16px;">
@@ -506,9 +558,42 @@ function renderMyRealm() {
       <div id="team-save-msg" style="font-size:12.5px;margin-top:8px;color:#4ade80;"></div>
     </div>
 
-    <h3 style="color:#fde047;font-size:16px;">🧬 Máy Tính Lai Tạo Thông Minh (${plan.recommendations.length} Loài Chưa Có Bạn Lai Được Ngay!)</h3>
+    <div style="background:rgba(10,15,32,0.65);border:1px solid rgba(236,72,153,0.32);border-radius:14px;padding:14px 16px;margin-bottom:18px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+        <h3 style="color:#f9a8d4;font-size:15px;">🥚 Hang Lai Tạo (${plan.used_breed_slots}/${plan.max_breed_slots} Ô • Đồng Bộ Thời Gian Thực Với <code>/aptrung</code>)</h3>
+        ${stoneCheckboxHtml}
+      </div>
+      <div style="display:flex;flex-direction:column;gap:8px;">${activeSlotsHtml}</div>
+      <div id="web-breed-msg" style="font-size:12.5px;margin-top:8px;font-weight:700;"></div>
+    </div>
+
+    <h3 style="color:#fde047;font-size:16px;">🧬 Máy Tính Lai Tạo Thông Minh (${plan.recommendations.length} Loài Chưa Có • Gồm Cả Rồng &lt; Lv.4 Để Nâng Cấp)</h3>
     <div class="planner-grid">${recsHtml}</div>
   `;
+}
+
+async function startWebBreed(p1Uid, p2Uid, p1Name, p2Name, targetName) {
+  const stoneCb = document.getElementById('use-web-breed-stone');
+  const useStone = Boolean(stoneCb && stoneCb.checked);
+  const stoneTxt = useStone ? ' (có dùng 1 Đá Bảo Toàn +20%)' : '';
+  if (!confirm(`Đưa ${p1Name} ❤️ ${p2Name} vào Hang Lai để săn ${targetName}${stoneTxt}?`)) return;
+  const res = await fetch('/api/portal/me/breed', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ parent1_uid: p1Uid, parent2_uid: p2Uid, use_breed_stone: useStone }),
+  }).then(r => r.json());
+  if (!res.ok) {
+    const msgEl = document.getElementById('web-breed-msg');
+    if (msgEl) { msgEl.style.color = '#f87171'; msgEl.textContent = '⚠️ ' + (res.error || 'Không thể lai!'); }
+    else alert(res.error || 'Không thể lai!');
+    return;
+  }
+  await loadMe();
+  const msgEl = document.getElementById('web-breed-msg');
+  if (msgEl) {
+    msgEl.style.color = res.is_legendary_hype ? '#fde047' : '#4ade80';
+    msgEl.textContent = res.message;
+  }
 }
 
 async function saveWebTeam() {

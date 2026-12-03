@@ -12,7 +12,9 @@ from itsdangerous import BadSignature, URLSafeTimedSerializer
 
 from bot.config import settings
 from bot.db.schema import open_db
+from bot.engine.alliance_engine import record_alliance_action
 from bot.engine.arena_rules import get_current_week_info
+from bot.engine.breeding_engine import get_breeding_and_hatchery_state, start_breeding
 from bot.engine.catalog import RARITY_META, calc_stats, load_catalog
 from bot.engine.dragon_engine import get_dragon_leaderboards, list_player_dragons
 from bot.engine.economy import InsufficientFundsError
@@ -23,8 +25,8 @@ from bot.engine.market_engine import (
     list_dragon_for_sale,
     list_food_for_sale,
 )
-from bot.engine.quest_engine import get_quest_hub_state
-from bot.engine.race_engine import enroll_all_players_in_race, get_active_race, get_race_leaderboard
+from bot.engine.quest_engine import get_quest_hub_state, record_quest_action
+from bot.engine.race_engine import enroll_all_players_in_race, get_active_race, get_race_leaderboard, record_race_action
 from bot.engine.shop_engine import buy_gem_shop_item
 from bot.engine.team_engine import clear_team_slot, get_player_team, set_team_slot
 from bot.engine.trade_hub_engine import get_unified_trades_snapshot
@@ -349,7 +351,17 @@ async def api_portal_me(request: Request) -> dict[str, Any]:
             str(idx): (team_info["slots"][idx]["dragon_uid"] if team_info["slots"].get(idx) else "")
             for idx in (1, 2, 3)
         }
-        plan = await compute_smart_breeding_plan(db, catalog, uid, limit=24)
+        plan_catalog = load_catalog(settings.data_dir, active_phase=settings.active_phase)
+        plan = await compute_smart_breeding_plan(db, plan_catalog, uid, limit=30)
+        bstate = await get_breeding_and_hatchery_state(db, plan_catalog, uid)
+        for bs in bstate["breeding_slots"]:
+            sp1 = plan_catalog.dragons.get(bs["parent1_species_id"])
+            sp2 = plan_catalog.dragons.get(bs["parent2_species_id"])
+            el = plan_catalog.elements.get(bs["egg_element"])
+            bs["parent1_name"] = sp1.name_vi if sp1 else f"#{bs['parent1_species_id']}"
+            bs["parent2_name"] = sp2.name_vi if sp2 else f"#{bs['parent2_species_id']}"
+            bs["egg_element_emoji"] = el.emoji if el else "🥚"
+            bs["egg_element_name"] = el.name_vi if el else bs["egg_element"]
         qst = await get_quest_hub_state(db, uid)
         vip_lv = await get_player_vip_level(db, uid)
     finally:
@@ -364,8 +376,9 @@ async def api_portal_me(request: Request) -> dict[str, Any]:
             "gold": int(p["gold"]),
             "food": int(p["food"]),
             "gems": int(p["gems"]),
+            "breed_stones": int(p.get("breed_stones", 0)),
             "arena_elo": int(p["arena_elo"]),
-            "pity_breed": int(p["pity_breed"]),
+            "pity_breed": int(bstate["pity_breed"]),
             "pity_gacha": int(p["pity_gacha"]),
             "vip_level": vip_lv,
             "vip_badge": vip_badge(vip_lv) if vip_lv > 0 else "",
@@ -374,6 +387,7 @@ async def api_portal_me(request: Request) -> dict[str, Any]:
         "dragons": dragons_out,
         "team_slots": team_slots,
         "breeding_plan": plan,
+        "breeding_state": bstate,
         "quest_summary": {
             "checked_in_today": qst["checked_in_today"],
             "current_streak": qst["current_streak"],
@@ -411,6 +425,57 @@ async def api_portal_save_team(request: Request) -> JSONResponse:
                 str(idx): (team_info["slots"][idx]["dragon_uid"] if team_info["slots"].get(idx) else "")
                 for idx in (1, 2, 3)
             },
+        }
+    )
+
+
+@router.post("/api/portal/me/breed")
+async def api_portal_start_breed(request: Request) -> JSONResponse:
+    uid = _get_player_user_id(request)
+    if uid is None:
+        return JSONResponse({"ok": False, "error": "Bạn chưa đăng nhập bằng mã `/web`!"}, status_code=401)
+    body = await request.json()
+    p1_uid = str(body.get("parent1_uid", "")).strip()
+    p2_uid = str(body.get("parent2_uid", "")).strip()
+    use_stone = bool(body.get("use_breed_stone", False))
+    if not p1_uid or not p2_uid:
+        return JSONResponse({"ok": False, "error": "Thiếu thông tin cặp rồng bố/mẹ để lai tạo!"}, status_code=400)
+
+    catalog = load_catalog(settings.data_dir, active_phase=settings.active_phase)
+    db = await open_db(_db_path(request))
+    try:
+        res = await start_breeding(db, catalog, uid, p1_uid, p2_uid, use_breed_stone=use_stone)
+        await record_race_action(db, uid, "breed_or_hatch", amount=1)
+        await record_alliance_action(db, uid, "breed", amount=1)
+        await record_quest_action(db, uid, "breed_or_hatch", amount=1)
+    except ValueError as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+    finally:
+        await db.close()
+
+    dur = int(res["duration_sec"])
+    hrs, rem = divmod(dur, 3600)
+    mins = rem // 60
+    time_txt = f"{hrs} giờ {mins:02d} phút" if hrs else f"{max(1, mins)} phút"
+    sp1 = catalog.dragons.get(str(res["parent1_species"]))
+    sp2 = catalog.dragons.get(str(res["parent2_species"]))
+    p1_name = sp1.name_vi if sp1 else res["parent1_species"]
+    p2_name = sp2.name_vi if sp2 else res["parent2_species"]
+    msg = (
+        f"🔥 BÁO ĐỘNG HUYỀN THOẠI! Đã đưa {p1_name} ❤️ {p2_name} vào Hang Lai #{res['slot_index']} ({time_txt})!"
+        if res["is_legendary_hype"]
+        else f"❤️ Đã đưa {p1_name} ❤️ {p2_name} vào Hang Lai #{res['slot_index']}! Thời gian bí ẩn: {time_txt} (Pity: {res['pity_after']}/10). Vào Discord /aptrung để theo dõi & thu trứng!"
+    )
+    return JSONResponse(
+        {
+            "ok": True,
+            "slot_id": res["slot_id"],
+            "slot_index": res["slot_index"],
+            "duration_sec": dur,
+            "finish_at": res["finish_at"],
+            "is_legendary_hype": bool(res["is_legendary_hype"]),
+            "pity_after": int(res["pity_after"]),
+            "message": msg,
         }
     )
 
