@@ -54,7 +54,9 @@ async def test_portal_ch4_orb_trade_history_rename_gacha_live(tmp_path: Path):
 
         # Login u1 & u2
         assert c1.post("/api/portal/auth/otp", json={"code": otp1["code"]}).status_code == 200
+        c1.headers.update({"Origin": "http://testserver", "X-CSRF-Token": c1.cookies.get("dr_csrf", "")})
         assert c2.post("/api/portal/auth/otp", json={"code": otp2["code"]}).status_code == 200
+        c2.headers.update({"Origin": "http://testserver", "X-CSRF-Token": c2.cookies.get("dr_csrf", "")})
 
         # 1. /api/portal/me exposes food, pity_gacha, vip_badge, quest_summary
         me1 = c1.get("/api/portal/me").json()

@@ -92,6 +92,7 @@ async def test_portal_world_island_farm_and_hub_flows(tmp_path: Path):
         assert client.post("/api/portal/me/hub/collect").status_code == 401
 
         assert client.post("/api/portal/auth/otp", json={"code": otp["code"]}).status_code == 200
+        client.headers.update({"Origin": "http://testserver", "X-CSRF-Token": client.cookies.get("dr_csrf", "")})
 
         w0 = client.get("/api/portal/me/world").json()
         assert w0["ok"] is True
@@ -157,6 +158,7 @@ async def test_portal_dragons_feed_empower_recall_summon_and_habitat_flows(tmp_p
     try:
         client = TestClient(app)
         assert client.post("/api/portal/auth/otp", json={"code": otp["code"]}).status_code == 200
+        client.headers.update({"Origin": "http://testserver", "X-CSRF-Token": client.cookies.get("dr_csrf", "")})
 
         df = client.get("/api/portal/me/dragons_full").json()
         assert df["ok"] is True
@@ -238,7 +240,9 @@ async def test_portal_live_auction_bid_antisnipe_outbid_and_settle(tmp_path: Pat
         c1 = TestClient(app)
         c2 = TestClient(app)
         assert c1.post("/api/portal/auth/otp", json={"code": otp1["code"]}).status_code == 200
+        c1.headers.update({"Origin": "http://testserver", "X-CSRF-Token": c1.cookies.get("dr_csrf", "")})
         assert c2.post("/api/portal/auth/otp", json={"code": otp2["code"]}).status_code == 200
+        c2.headers.update({"Origin": "http://testserver", "X-CSRF-Token": c2.cookies.get("dr_csrf", "")})
 
         # Public listing works cleanly
         lst = c1.get("/api/portal/auctions").json()

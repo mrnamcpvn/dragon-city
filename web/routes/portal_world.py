@@ -64,11 +64,14 @@ from bot.engine.island_engine import (
     unlock_next_island,
     upgrade_habitat,
 )
+from bot.engine.harvest_guard import check_and_record_harvest_action, verify_harvest_captcha
 from bot.engine.joker_engine import calc_max_joker_usable, get_player_joker_orbs, is_happy_hour
 from bot.engine.quest_engine import record_quest_action
 from bot.engine.race_engine import record_race_action
 from bot.engine.skill_engine import get_active_training
+from bot.renderer.card_renderer import _make_wild_captcha_data_uri
 from web.routes.portal import _db_path, _get_player_user_id
+from web.security import detect_web_source
 
 router = APIRouter()
 
@@ -77,6 +80,50 @@ def _unauth_json() -> JSONResponse:
     return JSONResponse(
         {"ok": False, "error": "Bạn chưa đăng nhập! Hãy gõ /web trong Discord để lấy mã đăng nhập."},
         status_code=401,
+    )
+
+
+async def _run_web_harvest_guard(db: Any, request: Request, uid: int, action: str) -> JSONResponse | None:
+    """Shared anti-bot guard across Discord & Web Portal for gold/food/farm actions."""
+    pcur = await db.execute("SELECT username FROM players WHERE user_id = ?", (uid,))
+    prow = await pcur.fetchone()
+    username = str(prow["username"] or "") if prow else ""
+    source = detect_web_source(request)
+    res = await check_and_record_harvest_action(
+        db,
+        uid,
+        action=action,
+        username=username,
+        source=source,
+    )
+    status = res.get("status")
+    if status == "ALLOW":
+        return None
+    if status == "LOCKED_OUT":
+        return JSONResponse(
+            {
+                "ok": False,
+                "code": "HARVEST_LOCKED",
+                "error": str(res.get("message") or "Tài khoản đang tạm khóa thu hoạch."),
+                "locked_until": int(res.get("locked_until", 0)),
+            },
+            status_code=429,
+        )
+    ch = res.get("challenge") or {}
+    img_uri = _make_wild_captcha_data_uri(str(ch.get("answer", "")), challenge=ch)
+    return JSONResponse(
+        {
+            "ok": False,
+            "code": "NEED_CAPTCHA",
+            "error": "Hệ thống bảo vệ phát hiện thao tác lặp — vui lòng xác minh người thật để tiếp tục!",
+            "captcha": {
+                "prompt": str(ch.get("prompt") or "Nhập chính xác mã trong ảnh"),
+                "image_uri": img_uri,
+                "action": action,
+                "reasons": list(res.get("reasons") or []),
+            },
+        },
+        status_code=403,
     )
 
 
@@ -226,6 +273,48 @@ async def api_portal_world(request: Request) -> JSONResponse:
     )
 
 
+@router.post("/api/portal/me/harvest_guard/verify")
+async def api_portal_harvest_guard_verify(request: Request) -> JSONResponse:
+    uid = _get_player_user_id(request)
+    if uid is None:
+        return _unauth_json()
+    body = await request.json()
+    answer = str(body.get("answer", "")).strip()
+    db = await open_db(_db_path(request))
+    try:
+        pcur = await db.execute("SELECT username FROM players WHERE user_id = ?", (uid,))
+        prow = await pcur.fetchone()
+        username = str(prow["username"] or "") if prow else ""
+        res = await verify_harvest_captcha(
+            db,
+            uid,
+            answer,
+            username=username,
+            source=detect_web_source(request),
+        )
+    finally:
+        await db.close()
+
+    if res.get("status") == "PASS":
+        return JSONResponse(
+            {
+                "ok": True,
+                "status": "PASS",
+                "message": "✅ Xác minh thành công! Bạn có thể tiếp tục thu hoạch ngay.",
+            }
+        )
+    code_status = 429 if res.get("status") == "LOCKED_OUT" else 400
+    return JSONResponse(
+        {
+            "ok": False,
+            "status": res.get("status"),
+            "error": str(res.get("message") or "Xác minh chưa hợp lệ!"),
+            "remaining_tries": res.get("remaining_tries"),
+        },
+        status_code=code_status,
+    )
+
+
 @router.post("/api/portal/me/hub/collect")
 async def api_portal_hub_collect(request: Request) -> JSONResponse:
     uid = _get_player_user_id(request)
@@ -234,6 +323,9 @@ async def api_portal_hub_collect(request: Request) -> JSONResponse:
     catalog = load_catalog(settings.data_dir, active_phase=4)
     db = await open_db(_db_path(request))
     try:
+        guard_resp = await _run_web_harvest_guard(db, request, uid, "collect_hub")
+        if guard_resp is not None:
+            return guard_resp
         res = await collect_all_hub_resources(db, catalog, uid)
     except ValueError as exc:
         return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
@@ -262,6 +354,9 @@ async def api_portal_collect_gold(request: Request) -> JSONResponse:
     catalog = load_catalog(settings.data_dir, active_phase=4)
     db = await open_db(_db_path(request))
     try:
+        guard_resp = await _run_web_harvest_guard(db, request, uid, "collect_gold")
+        if guard_resp is not None:
+            return guard_resp
         res = await collect_all_gold(db, catalog, uid)
         if res["collected_gold"] > 0:
             habs_n = max(1, int(res["habitats_collected"]))
@@ -361,6 +456,9 @@ async def api_portal_farm_plant(request: Request) -> JSONResponse:
     slot_index = int(slot_raw) if slot_raw not in (None, "", 0) else None
     db = await open_db(_db_path(request))
     try:
+        guard_resp = await _run_web_harvest_guard(db, request, uid, "plant_crop")
+        if guard_resp is not None:
+            return guard_resp
         res = await plant_crop(db, uid, crop_type, slot_index=slot_index)
     except (ValueError, InsufficientFundsError) as exc:
         return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
@@ -383,6 +481,9 @@ async def api_portal_farm_harvest(request: Request) -> JSONResponse:
         return _unauth_json()
     db = await open_db(_db_path(request))
     try:
+        guard_resp = await _run_web_harvest_guard(db, request, uid, "harvest_food")
+        if guard_resp is not None:
+            return guard_resp
         res = await harvest_ready_farms(db, uid)
         slots_n = int(res.get("harvested_slots", 0))
         if slots_n > 0:

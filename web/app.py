@@ -49,12 +49,14 @@ from web.routes.portal_combat import router as portal_combat_router
 from web.routes.portal_progression import router as portal_progression_router
 from web.routes.portal_social import router as portal_social_router
 from web.routes.portal_world import router as portal_world_router
+from web.security import portal_security_middleware
 
 WEB_DIR = Path(__file__).resolve().parent
 templates = Jinja2Templates(directory=str(WEB_DIR / "templates"))
 serializer = URLSafeTimedSerializer(settings.web_admin_secret, salt="dragon-realm-admin")
 
 app = FastAPI(title="Dragon Realm — Admin Dashboard & Portal", version="0.4.0")
+app.middleware("http")(portal_security_middleware)
 if settings.assets_dir.exists():
     app.mount("/assets", StaticFiles(directory=str(settings.assets_dir)), name="assets")
 static_dir = WEB_DIR / "static"

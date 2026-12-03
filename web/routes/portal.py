@@ -48,35 +48,43 @@ from bot.engine.vip_engine import get_player_vip_level, vip_badge
 from bot.engine.web_companion_engine import compute_smart_breeding_plan, consume_web_login_code
 from bot.engine.world_boss_engine import _vn_day_key
 from web.counter_guide import build_counter_guide_context
+from web.security import (
+    PLAYER_COOKIE,
+    PLAYER_CSRF_COOKIE,
+    PLAYER_SESSION_TTL_SEC,
+    dumps_player_session,
+    make_player_csrf_token,
+    parse_player_session,
+)
 from web.wiki_builder import build_wiki_context
 
 router = APIRouter()
 WEB_DIR = Path(__file__).resolve().parent.parent
 templates = Jinja2Templates(directory=str(WEB_DIR / "templates"))
-player_serializer = URLSafeTimedSerializer(settings.web_admin_secret, salt="dragon-realm-player")
-PLAYER_COOKIE = "dr_player_session"
 
 
 def _get_player_user_id(request: Request) -> int | None:
-    token = request.cookies.get(PLAYER_COOKIE)
-    if not token:
-        return None
-    try:
-        data = player_serializer.loads(token, max_age=86400 * 7)
-        uid = data.get("uid")
-        return int(uid) if uid is not None else None
-    except (BadSignature, ValueError, TypeError):
-        return None
+    session = parse_player_session(request)
+    return session[0] if session is not None else None
 
 
-def _set_player_cookie(resp: JSONResponse | RedirectResponse, user_id: int) -> None:
+def _set_player_cookie(resp: JSONResponse | RedirectResponse, user_id: int) -> str:
+    session_val, csrf_val, _ = dumps_player_session(user_id)
     resp.set_cookie(
         PLAYER_COOKIE,
-        player_serializer.dumps({"uid": int(user_id), "ts": int(time.time())}),
+        session_val,
         httponly=True,
         samesite="lax",
-        max_age=86400 * 7,
+        max_age=PLAYER_SESSION_TTL_SEC,
     )
+    resp.set_cookie(
+        PLAYER_CSRF_COOKIE,
+        csrf_val,
+        httponly=False,
+        samesite="lax",
+        max_age=PLAYER_SESSION_TTL_SEC,
+    )
+    return csrf_val
 
 
 def _db_path(request: Request) -> Path:
@@ -367,8 +375,22 @@ async def api_portal_otp_login(request: Request) -> JSONResponse:
         await db.close()
     if uid is None:
         return JSONResponse({"ok": False, "error": "Mã đăng nhập không hợp lệ hoặc đã hết hạn (hãy gõ /web trong Discord để lấy mã mới)!"}, status_code=401)
-    resp = JSONResponse({"ok": True, "user_id": uid})
-    _set_player_cookie(resp, uid)
+    session_val, csrf_val, _ = dumps_player_session(uid)
+    resp = JSONResponse({"ok": True, "user_id": uid, "csrf_token": csrf_val})
+    resp.set_cookie(
+        PLAYER_COOKIE,
+        session_val,
+        httponly=True,
+        samesite="lax",
+        max_age=PLAYER_SESSION_TTL_SEC,
+    )
+    resp.set_cookie(
+        PLAYER_CSRF_COOKIE,
+        csrf_val,
+        httponly=False,
+        samesite="lax",
+        max_age=PLAYER_SESSION_TTL_SEC,
+    )
     return resp
 
 
@@ -376,21 +398,24 @@ async def api_portal_otp_login(request: Request) -> JSONResponse:
 async def api_portal_logout() -> JSONResponse:
     resp = JSONResponse({"ok": True})
     resp.delete_cookie(PLAYER_COOKIE)
+    resp.delete_cookie(PLAYER_CSRF_COOKIE)
     return resp
 
 
 @router.get("/api/portal/me")
-async def api_portal_me(request: Request) -> dict[str, Any]:
-    uid = _get_player_user_id(request)
-    if uid is None:
-        return {"logged_in": False}
+async def api_portal_me(request: Request) -> JSONResponse:
+    session = parse_player_session(request)
+    if session is None:
+        return JSONResponse({"logged_in": False})
+    uid, session_ts = session
+    csrf_val = make_player_csrf_token(uid, session_ts)
     catalog = load_catalog(settings.data_dir, active_phase=4)
     db = await open_db(_db_path(request))
     try:
         pcur = await db.execute("SELECT * FROM players WHERE user_id = ?", (uid,))
         prow = await pcur.fetchone()
         if prow is None:
-            return {"logged_in": False}
+            return JSONResponse({"logged_in": False})
         p = dict(prow)
         dragons = await list_player_dragons(db, catalog, uid)
         dragons_out = []
@@ -447,35 +472,47 @@ async def api_portal_me(request: Request) -> dict[str, Any]:
     finally:
         await db.close()
 
-    return {
-        "logged_in": True,
-        "player": {
-            "user_id": int(p["user_id"]),
-            "user_id_str": str(p["user_id"]),
-            "username": str(p["username"] or f"Player {uid}"),
-            "gold": int(p["gold"]),
-            "food": int(p["food"]),
-            "gems": int(p["gems"]),
-            "breed_stones": int(p.get("breed_stones", 0)),
-            "arena_elo": int(p["arena_elo"]),
-            "pity_breed": int(bstate["pity_breed"]),
-            "pity_gacha": int(p["pity_gacha"]),
-            "vip_level": vip_lv,
-            "vip_badge": vip_badge(vip_lv) if vip_lv > 0 else "",
-        },
-        "owned_species_ids": sorted({d["species_id"] for d in dragons_out}),
-        "dragons": dragons_out,
-        "team_slots": team_slots,
-        "breeding_plan": plan,
-        "breeding_state": bstate,
-        "quest_summary": {
-            "checked_in_today": qst["checked_in_today"],
-            "current_streak": qst["current_streak"],
-            "pass_points": qst["pass_points"],
-            "pass_max_points": qst["pass_max_points"],
-            "total_claimable": qst["total_claimable"],
-        },
-    }
+    resp = JSONResponse(
+        {
+            "logged_in": True,
+            "csrf_token": csrf_val,
+            "player": {
+                "user_id": int(p["user_id"]),
+                "user_id_str": str(p["user_id"]),
+                "username": str(p["username"] or f"Player {uid}"),
+                "gold": int(p["gold"]),
+                "food": int(p["food"]),
+                "gems": int(p["gems"]),
+                "breed_stones": int(p.get("breed_stones", 0)),
+                "arena_elo": int(p["arena_elo"]),
+                "pity_breed": int(bstate["pity_breed"]),
+                "pity_gacha": int(p["pity_gacha"]),
+                "vip_level": vip_lv,
+                "vip_badge": vip_badge(vip_lv) if vip_lv > 0 else "",
+            },
+            "owned_species_ids": sorted({d["species_id"] for d in dragons_out}),
+            "dragons": dragons_out,
+            "team_slots": team_slots,
+            "breeding_plan": plan,
+            "breeding_state": bstate,
+            "quest_summary": {
+                "checked_in_today": qst["checked_in_today"],
+                "current_streak": qst["current_streak"],
+                "pass_points": qst["pass_points"],
+                "pass_max_points": qst["pass_max_points"],
+                "total_claimable": qst["total_claimable"],
+            },
+        }
+    )
+    if request.cookies.get(PLAYER_CSRF_COOKIE) != csrf_val:
+        resp.set_cookie(
+            PLAYER_CSRF_COOKIE,
+            csrf_val,
+            httponly=False,
+            samesite="lax",
+            max_age=PLAYER_SESSION_TTL_SEC,
+        )
+    return resp
 
 
 @router.post("/api/portal/me/team")

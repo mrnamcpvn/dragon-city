@@ -1,5 +1,32 @@
 /* Shared FX, Toast, Countdown & Safe API Helper for Dragon Realm Portal V2 */
 (function () {
+  function getCsrfToken() {
+    const m = document.cookie.match(/(?:^|;\s*)dr_csrf=([^;]+)/);
+    if (m && m[1]) return decodeURIComponent(m[1]);
+    return window.__DR_CSRF_TOKEN__ || '';
+  }
+
+  // Global fetch wrapper: auto-inject session-bound X-CSRF-Token on all same-origin mutations
+  if (!window.__DR_CSRF_FETCH_INSTALLED__ && typeof window.fetch === 'function') {
+    window.__DR_CSRF_FETCH_INSTALLED__ = true;
+    const origFetch = window.fetch.bind(window);
+    window.fetch = function (input, init) {
+      const opts = init ? Object.assign({}, init) : {};
+      const method = String(opts.method || (input && input.method) || 'GET').toUpperCase();
+      const urlStr = typeof input === 'string' ? input : (input && input.url ? input.url : '');
+      const isSameOriginApi = urlStr.startsWith('/api/portal/') || urlStr.startsWith('/admin/') || urlStr.startsWith(window.location.origin + '/api/portal/');
+      if (isSameOriginApi && !['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+        const token = getCsrfToken();
+        if (token) {
+          const headers = new Headers(opts.headers || (input && input.headers) || {});
+          if (!headers.has('X-CSRF-Token')) headers.set('X-CSRF-Token', token);
+          opts.headers = headers;
+        }
+      }
+      return origFetch(input, opts);
+    };
+  }
+
   function esc(str) {
     return String(str ?? '')
       .replace(/&/g, '&amp;')
@@ -79,6 +106,50 @@
     }
   }
 
+  function openHarvestCaptchaModal(captchaInfo) {
+    const bg = document.getElementById('hatch-modal');
+    const body = document.getElementById('hatch-modal-body');
+    if (!bg || !body || !captchaInfo) return;
+    body.className = 'celeb-card';
+    body.innerHTML = `
+      <button class="close-btn" onclick="closeHatchModal()">✕</button>
+      <div style="font-size:12px;font-weight:800;color:#fbbf24;letter-spacing:1px;margin-bottom:6px;">🛡️ XÁC MINH NGƯỜI THẬT (ANTI-BOT)</div>
+      <h2 style="font-size:19px;color:#fff;margin-bottom:6px;">${esc(captchaInfo.prompt || 'Nhập chính xác mã trong ảnh')}</h2>
+      <p style="font-size:12.5px;color:#cbd5e1;margin-bottom:10px;">Nhập đáp án bên dưới để tiếp tục thu hoạch &amp; trồng trọt.</p>
+      <div style="background:rgba(9,13,28,0.86);border:1px solid rgba(229,184,92,0.35);border-radius:12px;padding:10px;margin-bottom:12px;">
+        <img src="${esc(captchaInfo.image_uri || '')}" alt="CAPTCHA" style="max-width:100%;height:auto;border-radius:8px;display:block;margin:0 auto;">
+      </div>
+      <form id="dr-harvest-captcha-form" style="display:flex;gap:8px;justify-content:center;align-items:center;">
+        <input id="dr-harvest-captcha-in" type="text" maxlength="16" autocomplete="off" placeholder="Nhập đáp án..." style="padding:10px 12px;border-radius:10px;border:1px solid rgba(255,255,255,0.22);background:#0f172a;color:#fff;font-size:15px;font-weight:800;width:165px;text-align:center;">
+        <button type="submit" class="btn-hub-master" style="padding:10px 16px;">Xác Nhận</button>
+      </form>
+      <div id="dr-harvest-captcha-err" style="color:#f87171;font-size:12.5px;font-weight:700;margin-top:8px;"></div>
+    `;
+    bg.classList.add('open');
+    const inp = document.getElementById('dr-harvest-captcha-in');
+    if (inp) setTimeout(() => inp.focus(), 60);
+    const form = document.getElementById('dr-harvest-captcha-form');
+    if (form) {
+      form.onsubmit = async (ev) => {
+        ev.preventDefault();
+        const ans = (inp ? inp.value : '').trim();
+        const errEl = document.getElementById('dr-harvest-captcha-err');
+        if (!ans) { if (errEl) errEl.textContent = 'Vui lòng nhập đáp án!'; return; }
+        const vr = await apiJson('/api/portal/me/harvest_guard/verify', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ answer: ans }),
+        });
+        if (!vr.ok) {
+          if (errEl) errEl.textContent = vr.error || 'Đáp án chưa đúng!';
+          return;
+        }
+        toast(vr.message || 'Xác minh thành công!', true);
+        if (typeof closeHatchModal === 'function') closeHatchModal();
+      };
+    }
+  }
+
   async function apiJson(url, opts = {}) {
     const res = await fetch(url, opts);
     let data = {};
@@ -86,6 +157,9 @@
       data = await res.json();
     } catch (_) {
       data = { ok: false, error: `Lỗi kết nối (${res.status})` };
+    }
+    if (!data.ok && data.code === 'NEED_CAPTCHA' && data.captcha) {
+      openHarvestCaptchaModal(data.captcha);
     }
     return { status: res.status, ...data };
   }

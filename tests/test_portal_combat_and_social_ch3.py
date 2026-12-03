@@ -48,6 +48,7 @@ async def test_portal_combat_arena_dungeon_roguelike_boss_replay(tmp_path: Path)
         assert client.get("/api/portal/me/combat").status_code == 401
 
         assert client.post("/api/portal/auth/otp", json={"code": otp["code"]}).status_code == 200
+        client.headers.update({"Origin": "http://testserver", "X-CSRF-Token": client.cookies.get("dr_csrf", "")})
 
         hub = client.get("/api/portal/me/combat").json()
         assert hub["ok"] is True
@@ -113,6 +114,7 @@ async def test_portal_social_alliance_race_quests_expedition_raid(tmp_path: Path
         client = TestClient(app)
         assert client.get("/api/portal/me/social").status_code == 401
         assert client.post("/api/portal/auth/otp", json={"code": otp["code"]}).status_code == 200
+        client.headers.update({"Origin": "http://testserver", "X-CSRF-Token": client.cookies.get("dr_csrf", "")})
 
         soc = client.get("/api/portal/me/social").json()
         assert soc["ok"] is True

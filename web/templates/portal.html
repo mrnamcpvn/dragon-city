@@ -705,7 +705,7 @@
   <div class="hatch-modal-card" id="hatch-modal-body"></div>
 </div>
 
-<script src="/static/js/portal_fx.js?v=9"></script>
+<script src="/static/js/portal_fx.js?v=10"></script>
 <script src="/static/js/portal_world.js?v=4"></script>
 <script src="/static/js/portal_auction.js?v=7"></script>
 <script src="/static/js/portal_progression.js?v=7"></script>
@@ -804,6 +804,7 @@ async function loadMe() {
     const data = await fetch('/api/portal/me').then(r => r.json());
     ME_DATA = data;
     window.ME_DATA = data;
+    if (data && data.csrf_token) window.__DR_CSRF_TOKEN__ = data.csrf_token;
     OWNED_SET = new Set(data.logged_in ? (data.owned_species_ids || []) : []);
     renderAuthBar();
     renderMyRealm();

@@ -44,6 +44,7 @@ async def test_portal_armory_perks_and_skill_training_flows(tmp_path: Path):
         assert client.get(f"/api/portal/me/dragons/{duid}/inspect").status_code == 401
 
         assert client.post("/api/portal/auth/otp", json={"code": otp["code"]}).status_code == 200
+        client.headers.update({"Origin": "http://testserver", "X-CSRF-Token": client.cookies.get("dr_csrf", "")})
 
         insp = client.get(f"/api/portal/me/dragons/{duid}/inspect").json()
         assert insp["ok"] is True
@@ -118,6 +119,7 @@ async def test_portal_collections_bag_shop_vip_and_lookup(tmp_path: Path):
         assert client.get("/api/portal/lookup/999").status_code == 404
 
         assert client.post("/api/portal/auth/otp", json={"code": otp["code"]}).status_code == 200
+        client.headers.update({"Origin": "http://testserver", "X-CSRF-Token": client.cookies.get("dr_csrf", "")})
 
         prog = client.get("/api/portal/me/progression").json()
         assert prog["ok"] is True
