@@ -1,10 +1,10 @@
-/* Dragon Realm Webgame — Live2D-style Real-Time Dragon Wing-Flap, Breathing & Elemental VFX Engine
- * Webgame-only (0 MB extra assets, Discord bot untouched).
- * Uses non-destructive Canvas 2D mesh-strip deformation + elemental particles over transparent RGBA dragon sprites.
+/* Dragon Realm Webgame — Distinct 12-Element VFX Aura Engine (Zero Image Distortion)
+ * Keeps every dragon sprite 100% sharp & undistorted while rendering distinct per-element VFX
+ * (flames, water bubbles, zigzag lightning, 6-point snowflakes, leaves, stone shards, star flares, shadow wisps).
  */
 (function () {
   const REDUCE_MOTION = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-  const STORAGE_KEY = 'dr_live_dragon_anim';
+  const STORAGE_KEY = 'dr_elem_vfx_enabled';
   let ENABLED = !REDUCE_MOTION && (localStorage.getItem(STORAGE_KEY) !== '0');
 
   const TARGET_SELECTOR = [
@@ -17,70 +17,52 @@
     '#hatch-rev-img',
     '.my-team-slot-stage img',
     '.dc-art-wrap img',
-    '.hub-champion-spotlight img',
-    '.d-img-wrap img',
   ].join(', ');
 
-  const ELEMENT_VFX = {
-    fire:     { colors: ['#fb923c', '#facc15', '#ef4444'], mode: 'rise',   speed: 1.05, glow: 'rgba(249,115,22,0.45)' },
-    flame:    { colors: ['#fb923c', '#facc15', '#ef4444'], mode: 'rise',   speed: 1.05, glow: 'rgba(249,115,22,0.45)' },
-    sea:      { colors: ['#38bdf8', '#7dd3fc', '#e0f2fe'], mode: 'bubble', speed: 0.85, glow: 'rgba(56,189,248,0.42)' },
-    water:    { colors: ['#38bdf8', '#7dd3fc', '#e0f2fe'], mode: 'bubble', speed: 0.85, glow: 'rgba(56,189,248,0.42)' },
-    nature:   { colors: ['#4ade80', '#bef264', '#fef08a'], mode: 'orbit',  speed: 0.78, glow: 'rgba(74,222,128,0.40)' },
-    terra:    { colors: ['#fbbf24', '#d97706', '#fde68a'], mode: 'orbit',  speed: 0.72, glow: 'rgba(217,119,6,0.38)' },
-    earth:    { colors: ['#fbbf24', '#d97706', '#fde68a'], mode: 'orbit',  speed: 0.72, glow: 'rgba(217,119,6,0.38)' },
-    electric: { colors: ['#fef08a', '#facc15', '#38bdf8'], mode: 'spark',  speed: 1.25, glow: 'rgba(250,204,21,0.48)' },
-    ice:      { colors: ['#bae6fd', '#e0f2fe', '#67e8f9'], mode: 'fall',   speed: 0.75, glow: 'rgba(103,232,249,0.45)' },
-    metal:    { colors: ['#e2e8f0', '#94a3b8', '#fef08a'], mode: 'spark',  speed: 0.90, glow: 'rgba(226,232,240,0.40)' },
-    dark:     { colors: ['#a855f7', '#c084fc', '#6366f1'], mode: 'rise',   speed: 0.92, glow: 'rgba(168,85,247,0.48)' },
-    light:    { colors: ['#fef08a', '#ffffff', '#fbbf24'], mode: 'orbit',  speed: 0.88, glow: 'rgba(254,240,138,0.50)' },
-    pure:     { colors: ['#f9a8d4', '#fef08a', '#7dd3fc'], mode: 'orbit',  speed: 0.92, glow: 'rgba(244,114,182,0.45)' },
-    primal:   { colors: ['#fb7185', '#f97316', '#fde047'], mode: 'rise',   speed: 1.08, glow: 'rgba(244,63,94,0.45)' },
-    time:     { colors: ['#38bdf8', '#c084fc', '#fef08a'], mode: 'orbit',  speed: 1.00, glow: 'rgba(125,211,252,0.48)' },
-    chaos:    { colors: ['#f43f5e', '#a855f7', '#fbbf24'], mode: 'spark',  speed: 1.15, glow: 'rgba(192,132,252,0.50)' },
-    default:  { colors: ['#f6d58e', '#fef0c7', '#c084fc'], mode: 'orbit',  speed: 0.85, glow: 'rgba(229,184,92,0.38)' },
+  // Exact 2-letter catalog codes from data/elements
+  const ELEMENT_PRESETS = {
+    FL: { kind: 'flame',     colors: ['#fef08a', '#fb923c', '#ef4444'], count: 7 },
+    SE: { kind: 'bubble',    colors: ['#e0f2fe', '#38bdf8', '#0284c7'], count: 8 },
+    NA: { kind: 'leaf',      colors: ['#4ade80', '#22c55e', '#a3e635'], count: 6 },
+    TE: { kind: 'shard',     colors: ['#fbbf24', '#d97706', '#b45309'], count: 6 },
+    EL: { kind: 'lightning', colors: ['#fef08a', '#facc15', '#38bdf8'], count: 3 },
+    IC: { kind: 'snowflake', colors: ['#e0f2fe', '#67e8f9', '#bae6fd'], count: 7 },
+    LI: { kind: 'star',      colors: ['#ffffff', '#fef08a', '#fbbf24'], count: 6 },
+    DA: { kind: 'smoke',     colors: ['#7c3aed', '#a855f7', '#4c1d95'], count: 6 },
+    CH: { kind: 'slash',     colors: ['#f43f5e', '#ec4899', '#a855f7'], count: 5 },
+    TI: { kind: 'rune',      colors: ['#2dd4bf', '#5eead4', '#fde047'], count: 5 },
+    PU: { kind: 'halo',      colors: ['#7dd3fc', '#f0f9ff', '#e0f2fe'], count: 6 },
+    PR: { kind: 'ember',     colors: ['#f87171', '#ef4444', '#fb923c'], count: 8 },
   };
 
   const instances = new Map(); // img -> state
   const visibleSet = new Set();
-  const imgCache = new Map(); // url -> HTMLImageElement
   let rafId = 0;
 
-  function resolveElementKey(src) {
+  function resolveElementCode(src) {
     const m = String(src || '').match(/\/assets\/dragons\/(\d{3})_/);
-    if (!m) return 'default';
+    if (!m) return null;
     const sid = m[1];
     const list = window.ALL_DRAGONS || [];
     const found = list.find(d => String(d.id) === sid);
     if (found && Array.isArray(found.elements) && found.elements.length) {
-      const code = String(found.elements[0].code || found.elements[0]).toLowerCase();
-      if (ELEMENT_VFX[code]) return code;
+      const code = String(found.elements[0].code || found.elements[0]).toUpperCase();
+      if (ELEMENT_PRESETS[code]) return code;
     }
-    return 'default';
+    return null;
   }
 
-  function loadSprite(url, cb) {
-    let cached = imgCache.get(url);
-    if (!cached) {
-      cached = new Image();
-      cached.crossOrigin = 'anonymous';
-      cached.decoding = 'async';
-      cached.src = url;
-      imgCache.set(url, cached);
-    }
-    if (cached.complete && cached.naturalWidth > 0) cb(cached);
-    else cached.addEventListener('load', () => cb(cached), { once: true });
-  }
-
-  function makeParticles(count, vfx) {
-    return Array.from({ length: count }, () => ({
-      x: 0.16 + Math.random() * 0.68,
-      y: 0.18 + Math.random() * 0.68,
-      r: 1.3 + Math.random() * 2.2,
-      vx: (Math.random() - 0.5) * 0.004,
-      vy: (Math.random() * 0.006 + 0.003),
-      phase: Math.random() * Math.PI * 2,
-      col: vfx.colors[Math.floor(Math.random() * vfx.colors.length)],
+  function makeParticles(preset, isHero) {
+    const n = isHero ? preset.count + 3 : Math.max(3, Math.ceil(preset.count * 0.6));
+    return Array.from({ length: n }, (_, i) => ({
+      x: 0.14 + Math.random() * 0.72,
+      y: 0.14 + Math.random() * 0.72,
+      s: 0.7 + Math.random() * 0.75,
+      vy: 0.003 + Math.random() * 0.0055,
+      vx: (Math.random() - 0.5) * 0.003,
+      phase: Math.random() * Math.PI * 2 + i * 0.9,
+      rot: Math.random() * Math.PI * 2,
+      col: preset.colors[i % preset.colors.length],
     }));
   }
 
@@ -93,7 +75,7 @@
           else visibleSet.delete(st);
         }
         ensureLoop();
-      }, { rootMargin: '80px' })
+      }, { rootMargin: '60px' })
     : null;
 
   function getHostSize(img) {
@@ -102,13 +84,11 @@
     if (img.closest('.boss-pedestal-stage')) return [215, 215];
     if (img.closest('.auc-spotlight-stage')) return [146, 146];
     if (img.closest('.dc-art-wrap')) return [150, 148];
-    if (img.closest('.d-img-wrap')) return [146, 146];
     if (img.closest('.arena-unit-pedestal')) {
       const idx = Array.from(img.closest('.arena-formation-pedestals')?.children || []).indexOf(img.closest('.arena-unit-pedestal'));
       return idx === 1 ? [108, 108] : [96, 96];
     }
     if (img.closest('.my-team-slot-stage')) return [78, 78];
-    if (img.closest('.hub-champion-spotlight')) return [58, 58];
     if (img.classList.contains('wg-hab-dragon-sprite')) {
       const sibs = Array.from(img.parentElement?.children || []);
       const idx = sibs.indexOf(img);
@@ -116,245 +96,7 @@
       if (idx >= 2) return [70, 70];
       return [86, 86];
     }
-    const cs = window.getComputedStyle(img);
-    const w = Math.max(54, Math.round(img.clientWidth || parseFloat(cs.width) || 120));
-    const h = Math.max(54, Math.round(img.clientHeight || parseFloat(cs.height) || 120));
-    return [w, h];
-  }
-
-  function mountDragon(img) {
-    if (!ENABLED || !img || instances.has(img)) return;
-    if (!isElementVisibleInTab(img)) return;
-    const src = img.getAttribute('src') || '';
-    if (!src.includes('/assets/dragons/') || src.includes('/egg.webp')) return;
-
-    const parent = img.parentElement;
-    if (!parent || parent.classList.contains('dr-live-host')) return;
-
-    const sibs = Array.from(parent.children);
-    const isFlipped = img.classList.contains('wg-hab-dragon-sprite') && sibs.indexOf(img) === 1;
-    const [w, h] = getHostSize(img);
-
-    const host = document.createElement('span');
-    host.className = 'dr-live-host';
-    host.style.width = `${w}px`;
-    host.style.height = `${h}px`;
-    if (img.classList.contains('wg-hab-dragon-sprite')) {
-      host.style.margin = '0 -10px';
-    } else if (img.classList.contains('m-sprite')) {
-      host.style.margin = '0 auto';
-    }
-
-    const canvas = document.createElement('canvas');
-    canvas.className = 'dr-live-canvas';
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    // Give extra breathing/particle headroom around sprite
-    const padRatio = 1.24;
-    canvas.width = Math.round(w * padRatio * dpr);
-    canvas.height = Math.round(h * padRatio * dpr);
-
-    parent.insertBefore(host, img);
-    host.appendChild(img);
-    host.appendChild(canvas);
-    img.classList.add('dr-live-img-hidden');
-
-    const elKey = resolveElementKey(src);
-    const vfx = ELEMENT_VFX[elKey] || ELEMENT_VFX.default;
-    const isHeroSize = w >= 120;
-
-    const st = {
-      img,
-      host,
-      canvas,
-      ctx: canvas.getContext('2d'),
-      src,
-      sprite: null,
-      vfx,
-      isShiny: img.classList.contains('shiny') || img.classList.contains('shiny-img'),
-      isFlipped,
-      isHeroSize,
-      phase: Math.random() * Math.PI * 2,
-      speed: (0.9 + Math.random() * 0.25) * vfx.speed,
-      boost: 0,
-      particles: makeParticles(isHeroSize ? 10 : 5, vfx),
-      attrObs: null,
-    };
-
-    loadSprite(src, (sp) => { st.sprite = sp; });
-
-    // Watch src / shiny class changes (e.g., Dragon Detail modal Baby/Warrior/Lord/Shiny buttons)
-    const attrObs = new MutationObserver(() => {
-      const nextSrc = img.getAttribute('src') || '';
-      st.isShiny = img.classList.contains('shiny') || img.classList.contains('shiny-img');
-      if (nextSrc && nextSrc !== st.src) {
-        st.src = nextSrc;
-        st.vfx = ELEMENT_VFX[resolveElementKey(nextSrc)] || ELEMENT_VFX.default;
-        st.particles = makeParticles(st.isHeroSize ? 10 : 5, st.vfx);
-        st.boost = 1.0;
-        loadSprite(nextSrc, (sp) => { st.sprite = sp; });
-      }
-    });
-    attrObs.observe(img, { attributes: true, attributeFilter: ['src', 'class'] });
-    st.attrObs = attrObs;
-
-    // Tactile hover/click roar boost
-    host.addEventListener('pointerenter', () => { st.boost = Math.min(1.0, st.boost + 0.65); });
-    host.addEventListener('click', () => { st.boost = 1.0; });
-
-    instances.set(img, st);
-    if (io) io.observe(img);
-    else visibleSet.add(st);
-    ensureLoop();
-  }
-
-  function unmountAll() {
-    for (const [img, st] of instances.entries()) {
-      if (st.attrObs) st.attrObs.disconnect();
-      if (io) io.unobserve(img);
-      img.classList.remove('dr-live-img-hidden');
-      if (st.host && st.host.parentElement) {
-        st.host.parentElement.insertBefore(img, st.host);
-        st.host.remove();
-      }
-    }
-    instances.clear();
-    visibleSet.clear();
-    if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
-  }
-
-  function drawDragonFrame(st, tSec) {
-    const { ctx, canvas, sprite, vfx, isShiny, isFlipped } = st;
-    if (!ctx || !sprite || !sprite.naturalWidth) return;
-
-    const cw = canvas.width;
-    const ch = canvas.height;
-    ctx.clearRect(0, 0, cw, ch);
-
-    // Decay interactive boost smoothly
-    if (st.boost > 0.005) st.boost *= 0.94;
-    else st.boost = 0;
-
-    const boostMul = 1 + st.boost * 1.15;
-    const t = tSec * 2.55 * st.speed + st.phase;
-    const flap = Math.sin(t);                       // Wingbeat cycle
-    const breath = Math.sin(t * 0.72 + 0.8);        // Slow organic breathing
-    const sway = Math.sin(t * 0.48) * 0.022;        // Subtle body tilt
-
-    const marginX = cw * 0.10;
-    const marginY = ch * 0.11;
-    const drawW = cw - marginX * 2;
-    const drawH = ch - marginY * 2;
-
-    // Aerodynamic lift: wings push down -> body rises smoothly
-    const bodyLift = -flap * (ch * 0.026) * boostMul;
-
-    // Soft ground shadow beneath floating dragon
-    ctx.save();
-    const shadowScale = 1 - flap * 0.08;
-    const sg = ctx.createRadialGradient(cw * 0.5, ch * 0.91, 2, cw * 0.5, ch * 0.91, drawW * 0.34 * shadowScale);
-    sg.addColorStop(0, 'rgba(0, 0, 0, 0.42)');
-    sg.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    ctx.fillStyle = sg;
-    ctx.beginPath();
-    ctx.ellipse(cw * 0.5, ch * 0.91, drawW * 0.34 * shadowScale, ch * 0.055, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-
-    // Draw 18-strip Live2D mesh deformation (wings flap & bend outward, torso breathes!)
-    const STRIPS = 18;
-    const sw = sprite.naturalWidth;
-    const sh = sprite.naturalHeight;
-    const srcStripW = sw / STRIPS;
-    const dstStripW = drawW / STRIPS;
-
-    ctx.save();
-    ctx.translate(cw * 0.5, ch * 0.5 + bodyLift);
-    if (isFlipped) ctx.scale(-1, 1);
-    ctx.rotate(sway);
-
-    if (isShiny) {
-      ctx.filter = 'hue-rotate(24deg) saturate(1.26) drop-shadow(0 0 8px rgba(56,189,248,0.6))';
-    } else if (st.boost > 0.1) {
-      ctx.filter = `brightness(${(1 + st.boost * 0.22).toFixed(2)}) drop-shadow(0 0 10px ${vfx.glow})`;
-    }
-
-    const halfW = drawW * 0.5;
-    const halfH = drawH * 0.5;
-
-    for (let i = 0; i < STRIPS; i++) {
-      // Normalized horizontal coordinate: -1 (left wingtip) -> 0 (torso) -> +1 (right wingtip)
-      const nx = ((i + 0.5) / STRIPS) * 2 - 1;
-      const absX = Math.abs(nx);
-
-      // Wing zone starts past |nx| > 0.22 with non-linear tip whip
-      const wingFactor = absX > 0.22 ? Math.pow((absX - 0.22) / 0.78, 1.48) : 0;
-      const tipLag = Math.sin(t - absX * 0.65);
-
-      // Wing strips lift & drop organically; torso gently breathes
-      const stripDy = wingFactor * tipLag * (drawH * 0.072) * boostMul;
-      const torsoBreath = (1 - wingFactor) * breath * (drawH * 0.016);
-      const stripScaleY = 1 + (1 - wingFactor) * breath * 0.028 - wingFactor * flap * 0.045 * boostMul;
-
-      // Slight 3D foreshortening on wing tips during downstroke
-      const squeezeX = 1 - wingFactor * Math.max(0, flap) * 0.065;
-      const dx = -halfW + i * dstStripW * squeezeX + (halfW * (1 - squeezeX) * (nx > 0 ? 0.12 : -0.12));
-      const dw = dstStripW * squeezeX + 1.1; // +1.1px overlap eliminates subpixel seams
-      const dh = drawH * stripScaleY;
-      const dy = -dh * 0.5 + stripDy - torsoBreath;
-
-      ctx.drawImage(
-        sprite,
-        i * srcStripW, 0, srcStripW, sh,
-        dx, dy, dw, dh
-      );
-    }
-    ctx.restore();
-
-    // Draw Live Elemental VFX Particles (Embers, Bubbles, Snowflakes, Sparks, Shiny Stars)
-    ctx.save();
-    for (const p of st.particles) {
-      if (vfx.mode === 'rise') {
-        p.y -= p.vy * (0.7 + st.boost * 0.9);
-        p.x += Math.sin(tSec * 2.2 + p.phase) * 0.0022;
-        if (p.y < 0.08) { p.y = 0.86; p.x = 0.2 + Math.random() * 0.6; }
-      } else if (vfx.mode === 'fall') {
-        p.y += p.vy * 0.75;
-        p.x += Math.sin(tSec * 1.6 + p.phase) * 0.002;
-        if (p.y > 0.90) { p.y = 0.10; p.x = 0.18 + Math.random() * 0.64; }
-      } else if (vfx.mode === 'bubble') {
-        p.y -= p.vy * 0.65;
-        p.x += Math.sin(tSec * 1.8 + p.phase) * 0.0028;
-        if (p.y < 0.12) { p.y = 0.84; p.x = 0.2 + Math.random() * 0.6; }
-      } else if (vfx.mode === 'spark') {
-        p.phase += 0.08;
-        p.x = 0.5 + Math.cos(tSec * 2.6 + p.phase) * (0.28 + 0.10 * Math.sin(p.phase * 2));
-        p.y = 0.48 + Math.sin(tSec * 3.1 + p.phase * 1.3) * 0.28;
-      } else {
-        // Gentle orbital fireflies / arcane motes
-        p.x = 0.5 + Math.cos(tSec * 0.95 + p.phase) * (0.30 + 0.08 * Math.sin(tSec + p.phase));
-        p.y = 0.48 + Math.sin(tSec * 1.25 + p.phase * 1.4) * 0.30;
-      }
-
-      const alpha = 0.42 + 0.45 * Math.abs(Math.sin(tSec * 2.4 + p.phase));
-      const px = p.x * cw;
-      const py = p.y * ch;
-      const pr = p.r * (cw / 160);
-
-      ctx.globalAlpha = alpha;
-      if (vfx.mode === 'bubble') {
-        ctx.strokeStyle = p.col;
-        ctx.lineWidth = Math.max(1, pr * 0.45);
-        ctx.beginPath();
-        ctx.arc(px, py, Math.max(1.5, pr * 1.2), 0, Math.PI * 2);
-        ctx.stroke();
-      } else {
-        ctx.fillStyle = isShiny && Math.sin(p.phase) > 0 ? '#7dd3fc' : p.col;
-        ctx.beginPath();
-        ctx.arc(px, py, Math.max(1.2, pr), 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-    ctx.restore();
+    return [120, 120];
   }
 
   function isElementVisibleInTab(el) {
@@ -366,14 +108,284 @@
     return true;
   }
 
-  function tick(nowMs) {
-    if (!ENABLED || document.hidden) {
-      rafId = 0;
-      return;
-    }
-    const tSec = nowMs * 0.001;
-    let activeCount = 0;
+  function mountVfx(img) {
+    if (!ENABLED || !img || instances.has(img)) return;
+    if (!isElementVisibleInTab(img)) return;
+    const src = img.getAttribute('src') || '';
+    if (!src.includes('/assets/dragons/') || src.includes('/egg.webp')) return;
 
+    const parent = img.parentElement;
+    if (!parent || parent.classList.contains('dr-live-host')) return;
+
+    const [w, h] = getHostSize(img);
+    const host = document.createElement('span');
+    host.className = 'dr-live-host';
+    host.style.width = `${w}px`;
+    host.style.height = `${h}px`;
+    if (img.classList.contains('wg-hab-dragon-sprite')) host.style.margin = '0 -10px';
+    else if (img.classList.contains('m-sprite')) host.style.margin = '0 auto';
+
+    const canvas = document.createElement('canvas');
+    canvas.className = 'dr-live-canvas';
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(w * 1.24 * dpr);
+    canvas.height = Math.round(h * 1.24 * dpr);
+
+    // Keep original crisp <img> 100% VISIBLE — ZERO distortion!
+    parent.insertBefore(host, img);
+    host.appendChild(img);
+    host.appendChild(canvas);
+
+    const code = resolveElementCode(src);
+    const preset = (code && ELEMENT_PRESETS[code]) || ELEMENT_PRESETS.LI;
+    const isHero = w >= 120;
+
+    const st = {
+      img,
+      host,
+      canvas,
+      ctx: canvas.getContext('2d'),
+      src,
+      code,
+      preset,
+      isHero,
+      particles: makeParticles(preset, isHero),
+      attrObs: null,
+    };
+
+    const attrObs = new MutationObserver(() => {
+      const nextSrc = img.getAttribute('src') || '';
+      if (nextSrc && nextSrc !== st.src) {
+        st.src = nextSrc;
+        const nc = resolveElementCode(nextSrc);
+        st.code = nc;
+        st.preset = (nc && ELEMENT_PRESETS[nc]) || ELEMENT_PRESETS.LI;
+        st.particles = makeParticles(st.preset, st.isHero);
+      }
+    });
+    attrObs.observe(img, { attributes: true, attributeFilter: ['src'] });
+    st.attrObs = attrObs;
+
+    instances.set(img, st);
+    if (io) io.observe(img);
+    else visibleSet.add(st);
+    ensureLoop();
+  }
+
+  function syncResolvedElements() {
+    if (!window.ALL_DRAGONS || !window.ALL_DRAGONS.length) return;
+    for (const st of instances.values()) {
+      if (!st.code) {
+        const nc = resolveElementCode(st.src);
+        if (nc && ELEMENT_PRESETS[nc]) {
+          st.code = nc;
+          st.preset = ELEMENT_PRESETS[nc];
+          st.particles = makeParticles(st.preset, st.isHero);
+        }
+      }
+    }
+  }
+
+  function unmountAll() {
+    for (const [img, st] of instances.entries()) {
+      if (st.attrObs) st.attrObs.disconnect();
+      if (io) io.unobserve(img);
+      if (st.host && st.host.parentElement) {
+        st.host.parentElement.insertBefore(img, st.host);
+        st.host.remove();
+      }
+    }
+    instances.clear();
+    visibleSet.clear();
+    if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+  }
+
+  function drawSnowflake(ctx, x, y, r, rot, col) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(rot);
+    ctx.strokeStyle = col;
+    ctx.lineWidth = Math.max(1, r * 0.22);
+    ctx.lineCap = 'round';
+    for (let k = 0; k < 3; k++) {
+      ctx.rotate(Math.PI / 3);
+      ctx.beginPath();
+      ctx.moveTo(-r, 0);
+      ctx.lineTo(r, 0);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawStarFlare(ctx, x, y, r, col) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    ctx.moveTo(0, -r * 1.4);
+    ctx.quadraticCurveTo(0, 0, r * 1.4, 0);
+    ctx.quadraticCurveTo(0, 0, 0, r * 1.4);
+    ctx.quadraticCurveTo(0, 0, -r * 1.4, 0);
+    ctx.quadraticCurveTo(0, 0, 0, -r * 1.4);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawFlame(ctx, x, y, r, col) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    ctx.moveTo(0, -r * 1.6);
+    ctx.bezierCurveTo(r * 1.1, -r * 0.2, r * 0.9, r * 1.0, 0, r * 1.1);
+    ctx.bezierCurveTo(-r * 0.9, r * 1.0, -r * 1.1, -r * 0.2, 0, -r * 1.6);
+    ctx.fill();
+    ctx.fillStyle = '#fef9c3';
+    ctx.beginPath();
+    ctx.arc(0, r * 0.3, r * 0.35, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawLeaf(ctx, x, y, r, rot, col) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(rot);
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, r * 1.35, r * 0.62, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawLightningBolt(ctx, x, y, len, angle, col) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+    ctx.strokeStyle = col;
+    ctx.lineWidth = Math.max(1.4, len * 0.08);
+    ctx.lineJoin = 'miter';
+    ctx.shadowColor = col;
+    ctx.shadowBlur = 8;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(len * 0.34, -len * 0.22);
+    ctx.lineTo(len * 0.56, len * 0.14);
+    ctx.lineTo(len, -len * 0.08);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawVfxFrame(st, tSec) {
+    const { ctx, canvas, preset } = st;
+    if (!ctx) return;
+    const cw = canvas.width;
+    const ch = canvas.height;
+    const unit = cw / 150;
+    ctx.clearRect(0, 0, cw, ch);
+
+    const kind = preset.kind;
+    for (const p of st.particles) {
+      let alpha = 0.5 + 0.42 * Math.abs(Math.sin(tSec * 2.2 + p.phase));
+
+      if (kind === 'flame' || kind === 'ember') {
+        p.y -= p.vy * 1.15;
+        p.x += Math.sin(tSec * 3.1 + p.phase) * 0.0025;
+        if (p.y < 0.08) { p.y = 0.88; p.x = 0.20 + Math.random() * 0.60; }
+        ctx.globalAlpha = alpha * Math.min(1, p.y * 1.3);
+        drawFlame(ctx, p.x * cw, p.y * ch, (kind === 'flame' ? 3.8 : 2.8) * p.s * unit, p.col);
+      } else if (kind === 'bubble') {
+        p.y -= p.vy * 0.85;
+        p.x += Math.sin(tSec * 2.0 + p.phase) * 0.003;
+        if (p.y < 0.10) { p.y = 0.86; p.x = 0.18 + Math.random() * 0.64; }
+        const r = 4.2 * p.s * unit;
+        const bx = p.x * cw, by = p.y * ch;
+        ctx.globalAlpha = 0.65;
+        ctx.strokeStyle = p.col;
+        ctx.lineWidth = Math.max(1.2, unit);
+        ctx.beginPath();
+        ctx.arc(bx, by, r, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(bx - r * 0.34, by - r * 0.34, r * 0.22, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (kind === 'snowflake') {
+        p.y += p.vy * 0.72;
+        p.x += Math.sin(tSec * 1.4 + p.phase) * 0.0022;
+        p.rot += 0.018;
+        if (p.y > 0.90) { p.y = 0.08; p.x = 0.16 + Math.random() * 0.68; }
+        ctx.globalAlpha = 0.78;
+        drawSnowflake(ctx, p.x * cw, p.y * ch, 4.6 * p.s * unit, p.rot, p.col);
+      } else if (kind === 'lightning') {
+        const flash = Math.sin(tSec * 7.5 + p.phase * 3.1);
+        if (flash > 0.62) {
+          ctx.globalAlpha = (flash - 0.62) * 2.6;
+          const bx = (0.20 + (Math.sin(p.phase + Math.floor(tSec * 4)) * 0.5 + 0.5) * 0.58) * cw;
+          const by = (0.20 + (Math.cos(p.phase + Math.floor(tSec * 4)) * 0.5 + 0.5) * 0.55) * ch;
+          drawLightningBolt(ctx, bx, by, 22 * p.s * unit, p.rot + Math.floor(tSec * 4), p.col);
+        }
+      } else if (kind === 'leaf') {
+        p.y += p.vy * 0.55;
+        p.x += Math.sin(tSec * 1.8 + p.phase) * 0.0035;
+        p.rot += 0.03;
+        if (p.y > 0.88) { p.y = 0.10; p.x = 0.15 + Math.random() * 0.70; }
+        ctx.globalAlpha = 0.76;
+        drawLeaf(ctx, p.x * cw, p.y * ch, 3.6 * p.s * unit, p.rot, p.col);
+      } else if (kind === 'smoke') {
+        p.y -= p.vy * 0.65;
+        p.x += Math.sin(tSec * 1.3 + p.phase) * 0.0025;
+        if (p.y < 0.10) { p.y = 0.86; p.x = 0.22 + Math.random() * 0.56; }
+        const r = 10 * p.s * unit;
+        const gx = p.x * cw, gy = p.y * ch;
+        const g = ctx.createRadialGradient(gx, gy, 1, gx, gy, r);
+        g.addColorStop(0, p.col);
+        g.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.globalAlpha = 0.36 * p.y;
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(gx, gy, r, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (kind === 'shard') {
+        const ang = tSec * 0.85 + p.phase;
+        const sx = (0.5 + Math.cos(ang) * 0.36) * cw;
+        const sy = (0.55 + Math.sin(ang) * 0.24) * ch;
+        const r = 4.2 * p.s * unit;
+        ctx.save();
+        ctx.translate(sx, sy);
+        ctx.rotate(ang * 1.5);
+        ctx.globalAlpha = 0.78;
+        ctx.fillStyle = p.col;
+        ctx.beginPath();
+        ctx.moveTo(0, -r); ctx.lineTo(r * 0.7, 0); ctx.lineTo(0, r); ctx.lineTo(-r * 0.7, 0); ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      } else if (kind === 'rune' || kind === 'halo') {
+        const ang = tSec * 0.9 + p.phase;
+        const rx = (0.5 + Math.cos(ang) * 0.36) * cw;
+        const ry = (0.5 + Math.sin(ang * 1.2) * 0.32) * ch;
+        const r = 4.5 * p.s * unit;
+        ctx.globalAlpha = alpha * 0.85;
+        ctx.strokeStyle = p.col;
+        ctx.lineWidth = Math.max(1.2, unit);
+        ctx.beginPath();
+        ctx.arc(rx, ry, r, 0, Math.PI * 2);
+        ctx.stroke();
+      } else {
+        // Light star flares / Chaos slashes
+        const sx = (0.5 + Math.cos(tSec * 0.8 + p.phase) * 0.35) * cw;
+        const sy = (0.48 + Math.sin(tSec * 1.1 + p.phase * 1.3) * 0.32) * ch;
+        ctx.globalAlpha = alpha;
+        drawStarFlare(ctx, sx, sy, 4.4 * p.s * unit, p.col);
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function tick(nowMs) {
+    if (!ENABLED || document.hidden) { rafId = 0; return; }
+    syncResolvedElements();
+    const tSec = nowMs * 0.001;
     for (const st of visibleSet) {
       if (!st.img.isConnected) {
         visibleSet.delete(st);
@@ -382,15 +394,10 @@
         continue;
       }
       if (!isElementVisibleInTab(st.host)) continue;
-      drawDragonFrame(st, tSec);
-      activeCount++;
+      drawVfxFrame(st, tSec);
     }
-
-    if (visibleSet.size > 0) {
-      rafId = requestAnimationFrame(tick);
-    } else {
-      rafId = 0;
-    }
+    if (visibleSet.size > 0) rafId = requestAnimationFrame(tick);
+    else rafId = 0;
   }
 
   function ensureLoop() {
@@ -405,7 +412,8 @@
     if (scanTimer) return;
     scanTimer = setTimeout(() => {
       scanTimer = 0;
-      document.querySelectorAll(TARGET_SELECTOR).forEach(mountDragon);
+      syncResolvedElements();
+      document.querySelectorAll(TARGET_SELECTOR).forEach(mountVfx);
       ensureLoop();
     }, 60);
   }
@@ -415,8 +423,8 @@
     if (!btn) return;
     btn.classList.toggle('active', ENABLED);
     btn.innerHTML = ENABLED
-      ? `<span style="color:#34d399;">●</span> Rồng Động 60fps: <b>BẬT</b>`
-      : `<span style="color:#94a3b8;">○</span> Rồng Động 60fps: <b>TẮT</b>`;
+      ? `<span style="color:#34d399;">●</span> Hiệu Ứng Hệ: <b>BẬT</b>`
+      : `<span style="color:#94a3b8;">○</span> Hiệu Ứng Hệ: <b>TẮT</b>`;
   }
 
   window.toggleLiveDragonAnim = function () {

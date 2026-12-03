@@ -395,9 +395,10 @@
   .trade-toast.ok { background: rgba(34,197,94,0.18); border: 1px solid #22c55e; color: #bbf7d0; }
   .trade-toast.err { background: rgba(239,68,68,0.18); border: 1px solid #ef4444; color: #fecaca; }
 </style>
-<link rel="stylesheet" href="/static/css/portal-theme.css?v=5">
-<link rel="stylesheet" href="/static/css/portal-world-game.css?v=5">
-<link rel="stylesheet" href="/static/css/portal-stages.css?v=6">
+<link rel="stylesheet" href="/static/css/portal-theme.css?v=6">
+<link rel="stylesheet" href="/static/css/portal-world-game.css?v=6">
+<link rel="stylesheet" href="/static/css/portal-stages.css?v=7">
+<script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/4.0.0/model-viewer.min.js"></script>
 </head>
 <body>
 <div class="app-shell">
@@ -490,7 +491,7 @@
       <strong>Tuần {{ week_id }}</strong>
       <span>{{ rule_name }}</span>
       <button id="live-anim-toggle" class="live-anim-pill" onclick="toggleLiveDragonAnim()">
-        <span style="color:#34d399;">●</span> Rồng Động 60fps: <b>BẬT</b>
+        <span style="color:#34d399;">●</span> Hiệu Ứng Hệ: <b>BẬT</b>
       </button>
     </div>
   </aside>
@@ -706,12 +707,12 @@
 
 <script src="/static/js/portal_fx.js?v=4"></script>
 <script src="/static/js/portal_world.js?v=4"></script>
-<script src="/static/js/portal_auction.js?v=5"></script>
-<script src="/static/js/portal_progression.js?v=5"></script>
-<script src="/static/js/portal_combat.js?v=5"></script>
-<script src="/static/js/portal_social.js?v=5"></script>
-<script src="/static/js/portal_trade.js?v=5"></script>
-<script src="/static/js/portal_live_dragon.js?v=6"></script>
+<script src="/static/js/portal_auction.js?v=7"></script>
+<script src="/static/js/portal_progression.js?v=7"></script>
+<script src="/static/js/portal_combat.js?v=7"></script>
+<script src="/static/js/portal_social.js?v=7"></script>
+<script src="/static/js/portal_trade.js?v=7"></script>
+<script src="/static/js/portal_live_dragon.js?v=7"></script>
 <script>
 let ALL_DRAGONS = [];
 let CURRENT_MODAL_DRAGON = null;
@@ -780,6 +781,8 @@ async function initPortal() {
   const data = await res.json();
   ALL_DRAGONS = data.dragons;
   window.ALL_DRAGONS = data.dragons;
+  window.MODELS_3D = data.models_3d || {};
+  if (typeof refreshLiveDragons === 'function') refreshLiveDragons();
   const elSel = document.getElementById('q-el');
   data.elements.forEach(e => {
     const opt = document.createElement('option');
@@ -1413,6 +1416,7 @@ function renderBook() {
         <span class="rar-pill" style="background:${d.rarity_color}">${d.rarity}</span>
       </div>
       ${OWNED_SET.has(d.id) ? '<span class="owned-badge">✅ Đã có</span>' : ''}
+      ${d.model_3d ? '<span class="owned-badge" style="top:38px;left:10px;right:auto;background:rgba(229,184,92,0.28);border-color:#f6d58e;color:#fef0c7;">🧊 3D</span>' : ''}
       <div class="d-img-wrap"><img src="${d.sprites.lord}" loading="lazy" alt="${d.name_vi}"></div>
       <div class="d-name">${d.name_vi}</div>
       <div class="d-en">${d.name_en}</div>
@@ -1421,37 +1425,76 @@ function renderBook() {
   `).join('');
 }
 
+let MODAL_VIEW_3D = false;
+let MODAL_LOCAL_GLB_URL = null;
+
 function openDragon(id) {
   CURRENT_MODAL_DRAGON = ALL_DRAGONS.find(x => x.id === id);
   MODAL_STAGE = 'lord';
   MODAL_SHINY = false;
+  MODAL_VIEW_3D = !!(CURRENT_MODAL_DRAGON && CURRENT_MODAL_DRAGON.model_3d);
+  if (MODAL_LOCAL_GLB_URL) { URL.revokeObjectURL(MODAL_LOCAL_GLB_URL); MODAL_LOCAL_GLB_URL = null; }
   drawModal();
   document.getElementById('d-modal').classList.add('open');
 }
 
 function closeModal() {
   if (typeof stopBattleReplayTimer === 'function') stopBattleReplayTimer();
+  if (MODAL_LOCAL_GLB_URL) { URL.revokeObjectURL(MODAL_LOCAL_GLB_URL); MODAL_LOCAL_GLB_URL = null; }
   document.getElementById('d-modal').classList.remove('open');
   document.getElementById('d-modal-body').style.gridTemplateColumns = '';
 }
-function setStage(st) { MODAL_STAGE = st; drawModal(); }
-function toggleShiny() { MODAL_SHINY = !MODAL_SHINY; drawModal(); }
+function setStage(st) { MODAL_STAGE = st; MODAL_VIEW_3D = false; drawModal(); }
+function toggleShiny() { MODAL_SHINY = !MODAL_SHINY; MODAL_VIEW_3D = false; drawModal(); }
+function toggleModal3D() { MODAL_VIEW_3D = !MODAL_VIEW_3D; drawModal(); }
+function previewLocalGlb(input) {
+  const file = input && input.files && input.files[0];
+  if (!file) return;
+  if (MODAL_LOCAL_GLB_URL) URL.revokeObjectURL(MODAL_LOCAL_GLB_URL);
+  MODAL_LOCAL_GLB_URL = URL.createObjectURL(file);
+  MODAL_VIEW_3D = true;
+  drawModal();
+}
 
 function drawModal() {
   const d = CURRENT_MODAL_DRAGON;
   const mb = document.getElementById('d-modal-body');
   mb.style.gridTemplateColumns = '';
+  const activeGlb = MODAL_LOCAL_GLB_URL || d.model_3d || '';
+  const mediaHtml = (MODAL_VIEW_3D && activeGlb)
+    ? `<div class="dr-3d-stage">
+         <model-viewer
+           src="${escP(activeGlb)}"
+           alt="${escP(d.name_vi)} 3D"
+           camera-controls
+           auto-rotate
+           autoplay
+           shadow-intensity="1"
+           exposure="1.15"
+           interaction-prompt="auto"
+           style="width:100%;height:270px;background:transparent;">
+         </model-viewer>
+         <div style="font-size:11px;color:#f6d58e;margin-top:4px;">Kéo để xoay 360° • Cuộn để phóng to/thu nhỏ</div>
+       </div>`
+    : `<img class="m-sprite ${MODAL_SHINY ? 'shiny' : ''}" src="${d.sprites[MODAL_STAGE]}" alt="${d.name_vi}">`;
   mb.innerHTML = `
     <button class="close-btn" onclick="closeModal()">✕</button>
     <div style="text-align:center;">
-      <img class="m-sprite ${MODAL_SHINY ? 'shiny' : ''}" src="${d.sprites[MODAL_STAGE]}" alt="${d.name_vi}">
+      ${mediaHtml}
       <div class="stage-btns">
-        <button class="${MODAL_STAGE==='baby'?'active':''}" onclick="setStage('baby')">Ấu Long</button>
-        <button class="${MODAL_STAGE==='warrior'?'active':''}" onclick="setStage('warrior')">Chiến Binh</button>
-        <button class="${MODAL_STAGE==='lord'?'active':''}" onclick="setStage('lord')">Chúa Tể</button>
-        <button class="${MODAL_SHINY?'active':''}" onclick="toggleShiny()">✨ Shiny</button>
+        <button class="${!MODAL_VIEW_3D && MODAL_STAGE==='baby'?'active':''}" onclick="setStage('baby')">Ấu Long</button>
+        <button class="${!MODAL_VIEW_3D && MODAL_STAGE==='warrior'?'active':''}" onclick="setStage('warrior')">Chiến Binh</button>
+        <button class="${!MODAL_VIEW_3D && MODAL_STAGE==='lord'?'active':''}" onclick="setStage('lord')">Chúa Tể</button>
+        <button class="${!MODAL_VIEW_3D && MODAL_SHINY?'active':''}" onclick="toggleShiny()">✨ Shiny</button>
+        ${activeGlb ? `<button class="${MODAL_VIEW_3D?'active':''}" onclick="toggleModal3D()">🧊 Xem 3D</button>` : ''}
       </div>
-      <div style="margin-top:12px; font-size:12px; color:#cbd5e1;">
+      <div style="margin-top:9px;">
+        <label style="display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:8px;border:1px dashed rgba(229,184,92,0.45);background:rgba(229,184,92,0.08);color:#f6d58e;font-size:11.5px;font-weight:700;cursor:pointer;">
+          <span>🧊 Thử File .glb 3D</span>
+          <input type="file" accept=".glb,.gltf" style="display:none;" onchange="previewLocalGlb(this)">
+        </label>
+      </div>
+      <div style="margin-top:10px; font-size:12px; color:#cbd5e1;">
         🪙 ${d.gold_per_min}/phút • 🥚 Ấp: ${d.hatch_hours}h • GĐ ${d.phase}
       </div>
     </div>

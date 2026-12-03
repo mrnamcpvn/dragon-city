@@ -484,3 +484,10 @@
   border-color: rgba(246, 213, 142, 0.52);
   background: rgba(229, 184, 92, 0.12);
 }
+
+.dr-3d-stage {
+  border-radius: 16px;
+  padding: 6px;
+  background: radial-gradient(circle at 50% 45%, rgba(229, 184, 92, 0.18), rgba(11, 9, 20, 0.88) 72%);
+  border: 1px solid rgba(229, 184, 92, 0.34);
+}

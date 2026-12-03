@@ -65,13 +65,18 @@
       ? AUCTION_DATA.active.map(a => {
           const isLeader = myUid !== null && Number(a.highest_bidder_id) === myUid;
           const snipeCls = !a.ended && a.remaining_sec <= 30 ? 'anti-snipe' : '';
-          const spriteHtml = a.sprite
+          const glb3d = (window.MODELS_3D && a.reward_code) ? window.MODELS_3D[String(a.reward_code).padStart(3, '0')] : null;
+          const spriteHtml = glb3d
             ? `<div class="auc-spotlight-stage">
-                 <div class="gacha-light-beam" style="width:150px;--gacha-col:${esc(a.rarity_color)};"></div>
-                 <svg class="dc-rune-ring" style="width:150px;height:150px;color:${esc(a.rarity_color)};opacity:0.30;" viewBox="0 0 160 160" fill="none" stroke="currentColor"><circle cx="80" cy="80" r="72" stroke-width="1.2" stroke-dasharray="5 6"/><circle cx="80" cy="80" r="54" stroke-width="1"/></svg>
-                 <img src="${esc(a.sprite)}" alt="${esc(a.title_vi)}" style="filter:drop-shadow(0 12px 22px rgba(0,0,0,0.85)) drop-shadow(0 0 22px ${esc(a.rarity_color)}88);" class="${a.is_shiny ? 'shiny-img' : ''}">
+                 <model-viewer src="${esc(glb3d)}" alt="${esc(a.title_vi)} 3D" camera-controls auto-rotate autoplay shadow-intensity="1" exposure="1.15" style="width:100%;height:174px;position:relative;z-index:2;background:transparent;"></model-viewer>
                </div>`
-            : `<div class="auc-spotlight-stage"><div style="font-size:58px;position:relative;z-index:2;">🏆</div></div>`;
+            : a.sprite
+              ? `<div class="auc-spotlight-stage">
+                   <div class="gacha-light-beam" style="width:150px;--gacha-col:${esc(a.rarity_color)};"></div>
+                   <svg class="dc-rune-ring" style="width:150px;height:150px;color:${esc(a.rarity_color)};opacity:0.30;" viewBox="0 0 160 160" fill="none" stroke="currentColor"><circle cx="80" cy="80" r="72" stroke-width="1.2" stroke-dasharray="5 6"/><circle cx="80" cy="80" r="54" stroke-width="1"/></svg>
+                   <img src="${esc(a.sprite)}" alt="${esc(a.title_vi)}" style="filter:drop-shadow(0 12px 22px rgba(0,0,0,0.85)) drop-shadow(0 0 22px ${esc(a.rarity_color)}88);" class="${a.is_shiny ? 'shiny-img' : ''}">
+                 </div>`
+              : `<div class="auc-spotlight-stage"><div style="font-size:58px;position:relative;z-index:2;">🏆</div></div>`;
 
           const leaderText = a.highest_bidder_id
             ? (isLeader

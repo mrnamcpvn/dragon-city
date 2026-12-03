@@ -137,5 +137,11 @@ async def test_portal_ch4_orb_trade_history_rename_gacha_live(tmp_path: Path):
         assert isinstance(live["top_teams"], list)
         assert isinstance(live["top_dragons"], list)
         assert isinstance(live["top_collectors"], list)
+
+        # 6. 3D Models auto-discovery API & dragons payload
+        m3d = c1.get("/api/portal/models_3d").json()
+        assert m3d["ok"] is True and isinstance(m3d["models"], dict)
+        dr_cat = c1.get("/api/portal/dragons").json()
+        assert "models_3d" in dr_cat and "model_3d" in dr_cat["dragons"][0]
     finally:
         app.state.db_path = old_db

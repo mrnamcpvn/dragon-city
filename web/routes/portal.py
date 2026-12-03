@@ -122,9 +122,28 @@ async def wiki_page(request: Request) -> HTMLResponse:
     return templates.TemplateResponse(request, "wiki.html", {"wiki": wiki_ctx})
 
 
+def _discover_3d_models() -> dict[str, str]:
+    """Scan web/static/models/*.glb and map 3-digit species IDs to public static URLs."""
+    models_dir = Path(__file__).resolve().parent.parent / "static" / "models"
+    found: dict[str, str] = {}
+    if not models_dir.is_dir():
+        return found
+    for glb in sorted(models_dir.glob("*.glb")):
+        prefix = glb.stem[:3]
+        if prefix.isdigit():
+            found.setdefault(prefix, f"/static/models/{glb.name}")
+    return found
+
+
+@router.get("/api/portal/models_3d")
+async def api_portal_models_3d() -> dict[str, Any]:
+    return {"ok": True, "models": _discover_3d_models()}
+
+
 @router.get("/api/portal/dragons")
 async def api_dragons() -> dict[str, Any]:
     catalog = load_catalog(settings.data_dir, active_phase=4)
+    models_3d = _discover_3d_models()
     dragons_out = []
     for did in sorted(catalog.dragons.keys()):
         d = catalog.dragons[did]
@@ -179,11 +198,13 @@ async def api_dragons() -> dict[str, Any]:
                     "warrior": f"/assets/dragons/{d.id}_{d.slug}/warrior.webp",
                     "lord": f"/assets/dragons/{d.id}_{d.slug}/lord.webp",
                 },
+                "model_3d": models_3d.get(d.id),
             }
         )
     return {
         "count": len(dragons_out),
         "active_phase": settings.active_phase,
+        "models_3d": models_3d,
         "elements": [el.model_dump() for el in catalog.elements.values()],
         "dragons": dragons_out,
     }
