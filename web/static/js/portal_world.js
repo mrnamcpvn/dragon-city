@@ -15,9 +15,24 @@
 
   let WORLD_DATA = null;
   let ACTIVE_ISLAND_SLOT = 1;
+  let WORLD_CAMERA = 'island';
   let DRAGONS_FULL = null;
   let DRAGON_SUBTAB = 'roster';
   let WORLD_TICK_ID = null;
+
+  const WORLD_ART = {
+    meadow: '/static/img/world/island_meadow.webp',
+    volcanic: '/static/img/world/island_volcanic.webp',
+    frost: '/static/img/world/island_frost.webp',
+    eclipse: '/static/img/world/island_eclipse.webp',
+    crystal_vip: '/static/img/world/island_crystal_vip.webp',
+    farm: '/static/img/world/island_farm.webp',
+  };
+
+  const CROP_SVG = {
+    sprout: `<svg class="wg-crop-visual" viewBox="0 0 64 64" fill="none"><path d="M32 54V28" stroke="#22c55e" stroke-width="4" stroke-linecap="round"/><path d="M32 36C22 36 15 28 16 18C25 18 32 25 32 36Z" fill="#4ade80" stroke="#14532d" stroke-width="2"/><path d="M32 30C42 30 49 22 48 12C39 12 32 19 32 30Z" fill="#22c55e" stroke="#14532d" stroke-width="2"/><circle cx="32" cy="14" r="3" fill="#fef08a"/></svg>`,
+    ripe: `<svg class="wg-crop-visual" viewBox="0 0 64 64" fill="none"><ellipse cx="32" cy="40" rx="22" ry="15" fill="#16a34a" stroke="#14532d" stroke-width="2"/><ellipse cx="22" cy="34" rx="12" ry="10" fill="#22c55e"/><ellipse cx="42" cy="34" rx="12" ry="10" fill="#22c55e"/><ellipse cx="32" cy="28" rx="14" ry="11" fill="#4ade80"/><circle cx="22" cy="36" r="6" fill="#f43f5e" stroke="#fef08a" stroke-width="1.8"/><circle cx="42" cy="35" r="6" fill="#f59e0b" stroke="#fef08a" stroke-width="1.8"/><circle cx="32" cy="25" r="7" fill="#ec4899" stroke="#fef08a" stroke-width="2"/><circle cx="30" cy="23" r="2" fill="#fff"/></svg>`,
+  };
 
   function renderAuthRequiredBox(targetId, heading, desc) {
     const el = document.getElementById(targetId);
@@ -74,190 +89,304 @@
   function renderWorldView() {
     const root = document.getElementById('island-world-root');
     if (!root || !WORLD_DATA) return;
-    const p = WORLD_DATA.player;
     const fs = WORLD_DATA.farms_summary;
     const isl = WORLD_DATA.islands.find(i => i.slot === ACTIVE_ISLAND_SLOT) || WORLD_DATA.islands[0];
 
-    // Island pills
-    const islPills = WORLD_DATA.islands.map(i => `
-      <button class="island-pill ${i.slot === isl.slot ? 'active' : ''}" onclick="selectPortalIsland(${i.slot})">
-        🏝️ ${esc(i.name_vi)} <span style="opacity:0.8;">(${fmtNum(i.total_collectable)} 🪙)</span>
+    const farmBadgeNum = fs.ready > 0 ? fs.ready : fs.empty;
+    const farmBadgeStyle = fs.ready > 0 ? 'background:#f59e0b;color:#161005;' : 'background:#10b981;color:#fff;';
+
+    // Floating Island selector chips (shown when in Island camera)
+    const islChips = WORLD_DATA.islands.map(i => `
+      <button class="wg-isl-chip ${i.slot === isl.slot ? 'active' : ''}" onclick="selectPortalIsland(${i.slot})">
+        <span>${esc(i.name_vi)}</span>
+        <span style="color:#f6d58e;">${fmtCompact(i.total_collectable)}</span>
       </button>`).join('');
 
-    const unlockIslBtn = WORLD_DATA.next_island
-      ? `<button class="island-pill" style="border-color:#fde047;color:#fde047;" onclick="unlockPortalIsland(this)">
-          🔓 Mở ${esc(WORLD_DATA.next_island.name_vi)} (${fmtNum(WORLD_DATA.next_island.cost)} ${WORLD_DATA.next_island.currency === 'gems' ? '💎' : '🪙'})
+    const unlockIslChip = WORLD_DATA.next_island
+      ? `<button class="wg-isl-chip unlock" onclick="unlockPortalIsland(this)">
+          + Mở ${esc(WORLD_DATA.next_island.name_vi)} (${fmtCompact(WORLD_DATA.next_island.cost)} ${WORLD_DATA.next_island.currency === 'gems' ? '💎' : '🪙'})
         </button>`
       : '';
 
-    // Grid slots 1..6 on selected island
-    const habByGrid = {};
-    (isl.habitats || []).forEach(h => { habByGrid[Number(h.grid_slot)] = h; });
-    const habCards = Array.from({ length: 6 }, (_, idx) => {
-      const gslot = idx + 1;
-      const h = habByGrid[gslot];
-      if (!h) {
-        return `
-          <div class="hab-card empty-slot">
-            <div class="slot-plus-ring">+</div>
-            <div style="font-weight:600;color:#94a3b8;font-size:13px;">Ô Đất Trống #${gslot}</div>
-            <button class="btn-slot-build" onclick="openBuildHabitatModal(${isl.slot}, ${gslot})">+ Xây Chuồng Mới</button>
-          </div>`;
-      }
-      const pct = h.capacity_gold > 0 ? Math.min(100, Math.round((h.stored_gold / h.capacity_gold) * 100)) : 0;
-      const dStrips = h.dragons.length
-        ? h.dragons.map(d => `
-            <div class="hab-mini-dragon" title="${esc(d.name_vi)} Lv.${d.level} (+${d.gold_per_min} 🪙/p)" onclick="switchTab('dragons')">
-              <img src="${esc(d.sprite)}" alt="${esc(d.name_vi)}">
-              <div>
-                <div style="font-weight:800;color:#fff;">${esc(d.name_vi)}</div>
-                <div style="font-size:10.5px;color:#fde047;">Lv.${d.level} ${d.stars ? d.stars + '★' : ''} • +${d.gold_per_min}/p</div>
+    let sceneHtml = '';
+    let backdropUrl = WORLD_ART[isl.theme] || WORLD_ART.meadow;
+    let bottomStatusHtml = '';
+    let quickDockHtml = '';
+
+    if (WORLD_CAMERA === 'island') {
+      const habByGrid = {};
+      (isl.habitats || []).forEach(h => { habByGrid[Number(h.grid_slot)] = h; });
+
+      const plotsHtml = Array.from({ length: 6 }, (_, idx) => {
+        const gslot = idx + 1;
+        const h = habByGrid[gslot];
+        if (!h) {
+          return `
+            <div class="wg-plot-anchor slot-${gslot}">
+              <div class="wg-empty-plot" title="Xây chuồng mới tại Ô #${gslot}" onclick="openBuildHabitatModal(${isl.slot}, ${gslot})">
+                <span class="wg-empty-tag">+ Xây Chuồng #${gslot}</span>
               </div>
-            </div>`).join('')
-        : `<span style="font-size:12px;color:#64748b;">Chưa có rồng nào trong chuồng — hãy sang tab Rồng để xếp lên!</span>`;
+            </div>`;
+        }
+        const pct = h.capacity_gold > 0 ? Math.min(100, Math.round((h.stored_gold / h.capacity_gold) * 100)) : 0;
+        const dragonsOnPad = h.dragons.slice(0, 3).map(d =>
+          `<img class="wg-hab-dragon-sprite ${d.is_shiny ? 'shiny-img' : ''}" src="${esc(d.sprite)}" alt="${esc(d.name_vi)}">`
+        ).join('');
+        const coinBubble = h.stored_gold > 0
+          ? `<button type="button" class="wg-coin-bubble ${pct >= 80 ? 'full' : ''}" title="Bấm để thu vàng ngay!" onclick="event.stopPropagation(); collectPortalGoldOnly(this)">
+               ${SVG.coin} ${fmtNum(h.stored_gold)}
+             </button>`
+          : '';
+        const upgChip = h.upgrade_cost
+          ? `<button type="button" class="wg-hab-upg-chip" onclick="event.stopPropagation(); upgradePortalHabitat(${h.habitat_id}, this)">⬆ Lv.${h.level + 1} · ${fmtCompact(h.upgrade_cost)}</button>`
+          : '';
 
-      const upgBtn = h.upgrade_cost
-        ? `<button class="btn-rpg empower" onclick="upgradePortalHabitat(${h.habitat_id}, this)">Nâng Lv.${h.level + 1} (${fmtNum(h.upgrade_cost)} 🪙)</button>`
-        : `<span class="hub-chip" style="color:#34d399;border-color:rgba(52,211,153,0.4);">Chuồng Tối Đa Lv.3</span>`;
-
-      return `
-        <div class="hab-card" style="--hab-col:${esc(h.element_color)};">
-          <div style="display:flex;justify-content:space-between;align-items:center;">
-            <span style="font-weight:700;font-size:14px;color:${esc(h.element_color)};">
-              ${esc(h.element_emoji)} Chuồng ${esc(h.element_name)} • Lv.${h.level}
-            </span>
-            <span class="cap-meta" style="font-size:12px;color:#94a3b8;font-weight:600;">${h.dragons.length}/${h.max_dragons} rồng • +${fmtNum(h.gold_per_min)}/p</span>
-          </div>
-          <div class="hab-dragons-strip">${dStrips}</div>
-          <div>
-            <div class="cap-meta" style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:5px;">
-              <span style="color:#fbbf24;font-weight:700;">🪙 ${fmtNum(h.stored_gold)} / ${fmtNum(h.capacity_gold)}</span>
-              <span style="color:#94a3b8;">${pct}%</span>
+        return `
+          <div class="wg-plot-anchor slot-${gslot}">
+            <div class="wg-habitat" style="--hab-col:${esc(h.element_color)};" onclick="openHabitatDetailModal(${h.habitat_id})">
+              ${coinBubble}
+              <div class="wg-hab-dragons">${dragonsOnPad}</div>
+              <div class="wg-hab-pad"></div>
+              <div class="wg-hab-plate">
+                <span class="wg-hab-plate-title">${esc(h.element_emoji)} ${esc(h.element_name)}</span>
+                <span class="wg-hab-plate-lv">Lv.${h.level}</span>
+              </div>
+              <div class="wg-hab-mini-bar" title="Tích lũy ${fmtNum(h.stored_gold)} / ${fmtNum(h.capacity_gold)} Vàng (${pct}%)">
+                <div class="wg-hab-mini-fill" style="width:${pct}%"></div>
+              </div>
+              ${upgChip}
             </div>
-            <div class="cap-bar"><div class="cap-fill" style="width:${pct}%"></div></div>
-          </div>
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:2px;">
-            <span style="font-size:11.5px;color:#64748b;">Ô đất #${h.grid_slot}</span>
-            ${upgBtn}
-          </div>
+          </div>`;
+      }).join('');
+
+      sceneHtml = `<div class="wg-world-layer habitat-grid">${plotsHtml}</div>`;
+      bottomStatusHtml = `
+        <div class="wg-status-pill">
+          <strong>${esc(isl.name_vi)}</strong>
+          <span>Chờ thu: <b style="color:#f6d58e;">${fmtNum(isl.total_collectable)}</b> Vàng</span>
+          <span>• Rồng trong kho: <b style="color:#7dd3fc;">${WORLD_DATA.storage_dragons}</b></span>
+          <span>• Mẹo: Bấm vào bong bóng vàng để thu nhanh hoặc bấm vào chuồng để xem chi tiết</span>
         </div>`;
-    }).join('');
 
-    // Farm cards
-    const farmBySlot = {};
-    (WORLD_DATA.farms || []).forEach(f => { farmBySlot[Number(f.slot_index)] = f; });
-    const farmCards = Array.from({ length: 6 }, (_, idx) => {
-      const sno = idx + 1;
-      const f = farmBySlot[sno];
-      if (!f) {
-        const nf = WORLD_DATA.next_farm;
-        const canUnlock = nf && nf.slot_index === sno;
-        return `
-          <div class="farm-card locked">
-            <div style="font-weight:800;color:#94a3b8;">🔒 Ô Nông Trại #${sno}</div>
-            <div style="font-size:12px;color:#64748b;">Mở khóa để tăng sản lượng Trái Cây nuôi rồng!</div>
-            ${canUnlock ? `
-              <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
-                <button class="btn-rpg empower" onclick="unlockPortalFarm('gold', this)">🔓 ${fmtNum(nf.cost_gold)} 🪙</button>
-                <button class="btn-rpg hab" onclick="unlockPortalFarm('gems', this)">💎 ${nf.cost_gems}</button>
-              </div>` : `<span style="font-size:11.5px;color:#64748b;">Mở tuần tự từ Ô #${nf ? nf.slot_index : 6}</span>`}
-          </div>`;
-      }
-      if (f.state === 'READY') {
-        return `
-          <div class="farm-card ready">
-            <div style="display:flex;justify-content:space-between;align-items:center;">
-              <span style="font-weight:900;color:#fde047;">🌾 Ô Trại #${sno} • CHÍN!</span>
-              <span style="font-size:12px;font-weight:800;color:#34d399;">+${fmtNum(f.yield_food)} 🍖</span>
-            </div>
-            <div style="font-size:13px;font-weight:700;color:#fff;">${esc(f.crop_name)}</div>
-            <button class="btn-rpg feed" onclick="harvestPortalFarms(this)">🧺 Thu Hoạch Ngay!</button>
-          </div>`;
-      }
-      if (f.state === 'GROWING') {
-        return `
-          <div class="farm-card">
-            <div style="display:flex;justify-content:space-between;align-items:center;">
-              <span style="font-weight:800;color:#38bdf8;">🌱 Ô Trại #${sno}</span>
-              <span style="font-size:12px;color:#34d399;font-weight:800;">+${fmtNum(f.yield_food)} 🍖</span>
-            </div>
-            <div style="font-size:13px;font-weight:700;color:#e2e8f0;">${esc(f.crop_name)}</div>
-            <div style="font-size:12.5px;color:#fde047;font-weight:800;" data-world-cd="${f.remaining_sec}">⏳ ${fmtCountdown(f.remaining_sec)}</div>
-          </div>`;
-      }
-      return `
-        <div class="farm-card">
-          <div style="font-weight:800;color:#cbd5e1;">🪴 Ô Trại #${sno} Đang Trống</div>
-          <div style="font-size:12px;color:#94a3b8;">Chọn giống cây để gieo vào ô này:</div>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:4px;">
-            ${WORLD_DATA.crops.map(c => `
-              <button class="btn-rpg" onclick="plantPortalCrop('${esc(c.key)}', ${sno}, this)">
-                ${esc(c.name_vi.split(' (')[0])} (${fmtNum(c.cost_gold)}🪙)
-              </button>`).join('')}
-          </div>
-        </div>`;
-    }).join('');
-
-    const plantAllBtns = fs.empty > 0
-      ? `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px;">
-          <span style="font-size:12.5px;color:#94a3b8;font-weight:700;">⚡ Gieo nhanh toàn bộ ${fs.empty} ô trống:</span>
-          ${WORLD_DATA.crops.map(c => `
-            <button class="btn-rpg feed" onclick="plantPortalCrop('${esc(c.key)}', null, this)">
-              🌱 ${esc(c.name_vi)} (${fmtNum(c.cost_gold * fs.empty)} 🪙)
-            </button>`).join('')}
-        </div>`
-      : '';
-
-    root.innerHTML = `
-      <div class="hub-hero">
-        <div>
-          <h2 style="margin:0;">Trung Tâm Đảo Bay &amp; Nông Trại</h2>
-          <div class="hub-stats-row">
-            <span class="hub-chip">Chờ thu trên đảo: <b>${fmtNum(WORLD_DATA.total_collectable_gold)} 🪙</b></span>
-            <span class="hub-chip">Ô vườn chín / trống: <b>${fs.ready}</b> / <b>${fs.empty}</b></span>
-            <span class="hub-chip">Rồng trong kho chưa xếp: <b style="color:#38bdf8 !important;">${WORLD_DATA.storage_dragons}</b></span>
-          </div>
-        </div>
-        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
-          <button class="btn-hub-master" onclick="collectAllPortalHub(this)">Thu Hoạch Tất Cả (Đảo + Vườn)</button>
-        </div>
-      </div>
-
-      <div class="island-tabs-bar">
-        ${islPills}
-        ${unlockIslBtn}
-        <button class="btn-sm" style="margin-left:auto;" onclick="collectPortalGoldOnly(this)">🪙 Thu Toàn Bộ Vàng (${fmtNum(WORLD_DATA.total_collectable_gold)})</button>
-      </div>
-
-      <div class="island-stage theme-${esc(isl.theme)}">
-        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
-          <div>
-            <h3 style="font-size:18px;color:#fff;margin:0;">${esc(isl.name_vi)} (6 Ô Chuồng)</h3>
-            <span style="font-size:12px;color:#cbd5e1;">Đảo này đang tích lũy: <b style="color:#fde047;">${fmtNum(isl.total_collectable)} 🪙</b> • Rồng trong kho chưa xếp chuồng: <b style="color:#38bdf8;">${WORLD_DATA.storage_dragons}</b></span>
-          </div>
-          <button class="btn-rpg hab" onclick="autoPlacePortalDragons(this)">✨ Tự Động Xếp Rồng Từ Kho Lên Chuồng</button>
-        </div>
-        <div class="habitat-grid">${habCards}</div>
-      </div>
-
-      <div class="farm-section">
-        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
-          <div>
-            <h3 style="font-size:18px;color:#34d399;margin:0;">🌾 NÔNG TRẠI TRÁI CÂY (FOOD)</h3>
-            <span style="font-size:12px;color:#cbd5e1;">Chín: <b>${fs.ready}</b> • Đang trồng: <b>${fs.growing}</b> • Trống: <b>${fs.empty}</b></span>
+      quickDockHtml = `
+        <div class="wg-quick-dock">
+          <div style="font-size:12.5px;color:#b6aec4;">
+            <strong style="color:#fef0c7;">Lối tắt nhanh:</strong>
+            Tổng vàng chờ thu toàn bộ đảo: <b style="color:#f6d58e;">${fmtNum(WORLD_DATA.total_collectable_gold)}</b> •
+            Nông trại: <b style="color:#6ee7b7;">${fs.ready} chín / ${fs.growing} đang mọc / ${fs.empty} trống</b>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            ${fs.ready > 0 ? `<button class="btn-rpg feed" onclick="harvestPortalFarms(this)">🧺 Thu Hoạch ${fs.ready} Ô Chín</button>` : ''}
-            ${fs.growing > 0 ? `<button class="btn-rpg empower" onclick="speedupPortalFarms(this)">⚡ Chín Tức Thì (${fs.total_speedup_gems} 💎)</button>` : ''}
+            <button class="btn-sm" onclick="collectPortalGoldOnly(this)">Thu Toàn Bộ Vàng (${fmtCompact(WORLD_DATA.total_collectable_gold)})</button>
+            <button class="btn-rpg hab" onclick="setWorldCamera('farm')">Sang Nông Trại Trên Mây</button>
+          </div>
+        </div>`;
+    } else {
+      // SKY FARM CAMERA
+      backdropUrl = WORLD_ART.farm;
+      const farmBySlot = {};
+      (WORLD_DATA.farms || []).forEach(f => { farmBySlot[Number(f.slot_index)] = f; });
+
+      const farmPlotsHtml = Array.from({ length: 6 }, (_, idx) => {
+        const sno = idx + 1;
+        const f = farmBySlot[sno];
+        if (!f) {
+          const nf = WORLD_DATA.next_farm;
+          const canUnlock = nf && nf.slot_index === sno;
+          return `
+            <div class="wg-farm-anchor fslot-${sno}" onclick="${canUnlock ? 'openUnlockFarmModal()' : ''}">
+              <div class="wg-soil-bed locked">
+                <span style="font-size:18px;opacity:0.75;">🔒</span>
+              </div>
+              <span class="wg-farm-tag" style="color:${canUnlock ? '#f6d58e' : '#94a3b8'};">
+                ${canUnlock ? `Mở Ô #${sno} (${fmtCompact(nf.cost_gold)})` : `Ô Khóa #${sno}`}
+              </span>
+            </div>`;
+        }
+        if (f.state === 'READY') {
+          return `
+            <div class="wg-farm-anchor fslot-${sno}" onclick="harvestPortalFarms(this)">
+              <button type="button" class="wg-coin-bubble full" style="top:-58px;" onclick="event.stopPropagation(); harvestPortalFarms(this)">
+                +${fmtCompact(f.yield_food)} Trái Cây
+              </button>
+              <div class="wg-soil-bed ready">${CROP_SVG.ripe}</div>
+              <span class="wg-farm-tag" style="border-color:#fde047;color:#fef08a;">Thu hoạch #${sno}</span>
+            </div>`;
+        }
+        if (f.state === 'GROWING') {
+          return `
+            <div class="wg-farm-anchor fslot-${sno}" title="${esc(f.crop_name)} (+${fmtNum(f.yield_food)} Trái Cây)">
+              <div class="wg-soil-bed">${CROP_SVG.sprout}</div>
+              <span class="wg-farm-tag" style="color:#7dd3fc;" data-world-cd="${f.remaining_sec}">⏳ ${fmtCountdown(f.remaining_sec)}</span>
+            </div>`;
+        }
+        return `
+          <div class="wg-farm-anchor fslot-${sno}" onclick="openPlantCropModal(${sno})">
+            <div class="wg-soil-bed"><span style="color:#f6d58e;font-size:20px;font-weight:700;">+</span></div>
+            <span class="wg-farm-tag" style="border-color:rgba(52,211,153,0.55);color:#6ee7b7;">Gieo Hạt Ô #${sno}</span>
+          </div>`;
+      }).join('');
+
+      sceneHtml = `<div class="wg-world-layer habitat-grid">${farmPlotsHtml}</div>`;
+      bottomStatusHtml = `
+        <div class="wg-status-pill">
+          <strong>Nông Trại Trên Mây</strong>
+          <span>Chín: <b style="color:#f6d58e;">${fs.ready}</b> • Đang mọc: <b style="color:#7dd3fc;">${fs.growing}</b> • Trống: <b style="color:#6ee7b7;">${fs.empty}</b></span>
+          <span>• Bấm vào luống đất để gieo hạt hoặc thu hoạch trực tiếp</span>
+        </div>`;
+
+      const quickPlantBtns = fs.empty > 0
+        ? WORLD_DATA.crops.map(c => `
+            <button class="btn-rpg feed" onclick="plantPortalCrop('${esc(c.key)}', null, this)">
+              ${esc(c.name_vi.split(' (')[0])} (${fmtCompact(c.cost_gold * fs.empty)})
+            </button>`).join('')
+        : `<span style="font-size:12.5px;color:#94a3b8;">Tất cả ô vườn đã được gieo trồng.</span>`;
+
+      quickDockHtml = `
+        <div class="wg-quick-dock">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <strong style="font-size:12.5px;color:#fef0c7;">Gieo nhanh ${fs.empty} ô trống:</strong>
+            ${quickPlantBtns}
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            ${fs.ready > 0 ? `<button class="btn-sm" onclick="harvestPortalFarms(this)">Thu Hoạch ${fs.ready} Ô Chín</button>` : ''}
+            ${fs.growing > 0 ? `<button class="btn-rpg empower" onclick="speedupPortalFarms(this)">Chín Tức Thì (${fs.total_speedup_gems} Gems)</button>` : ''}
+          </div>
+        </div>`;
+    }
+
+    root.innerHTML = `
+      <div class="wg-viewport">
+        <div class="wg-backdrop" style="background-image:url('${esc(backdropUrl)}');"></div>
+        <div class="wg-vignette"></div>
+        <div class="wg-mist"></div>
+
+        <div class="wg-hud-top">
+          <div class="wg-hud-left">
+            <div class="wg-camera-switch">
+              <button class="wg-cam-btn ${WORLD_CAMERA === 'island' ? 'active' : ''}" onclick="setWorldCamera('island')">
+                Đảo Bay (${WORLD_DATA.islands.length})
+              </button>
+              <button class="wg-cam-btn ${WORLD_CAMERA === 'farm' ? 'active' : ''}" onclick="setWorldCamera('farm')">
+                Nông Trại
+                ${farmBadgeNum > 0 ? `<span class="wg-cam-badge" style="${farmBadgeStyle}">${farmBadgeNum}</span>` : ''}
+              </button>
+            </div>
+            ${WORLD_CAMERA === 'island' ? `<div class="wg-island-strip">${islChips}${unlockIslChip}</div>` : ''}
+          </div>
+
+          <div class="wg-hud-actions">
+            ${WORLD_DATA.storage_dragons > 0 && WORLD_CAMERA === 'island'
+              ? `<button class="wg-cta-glass" onclick="autoPlacePortalDragons(this)">Xếp ${WORLD_DATA.storage_dragons} Rồng Lên Đảo</button>`
+              : ''}
+            <button class="wg-cta-collect" onclick="collectAllPortalHub(this)">Thu Hoạch Tất Cả</button>
           </div>
         </div>
-        ${plantAllBtns}
-        <div class="farm-grid">${farmCards}</div>
-      </div>`;
+
+        ${sceneHtml}
+
+        <div class="wg-hud-bottom">
+          ${bottomStatusHtml}
+        </div>
+      </div>
+      ${quickDockHtml}`;
   }
+
+  window.setWorldCamera = function (cam) {
+    WORLD_CAMERA = cam === 'farm' ? 'farm' : 'island';
+    renderWorldView();
+  };
+
+  window.openHabitatDetailModal = function (habitatId) {
+    if (!WORLD_DATA) return;
+    let h = null;
+    for (const isl of (WORLD_DATA.islands || [])) {
+      const found = (isl.habitats || []).find(x => Number(x.habitat_id) === Number(habitatId));
+      if (found) { h = found; break; }
+    }
+    if (!h) return;
+    const bg = document.getElementById('d-modal');
+    const body = document.getElementById('d-modal-body');
+    if (!bg || !body) return;
+    const pct = h.capacity_gold > 0 ? Math.min(100, Math.round((h.stored_gold / h.capacity_gold) * 100)) : 0;
+    const dRows = h.dragons.length
+      ? h.dragons.map(d => `
+          <div class="hab-mini-dragon" style="padding:8px 12px;" onclick="closeModal(); switchTab('dragons');">
+            <img src="${esc(d.sprite)}" alt="${esc(d.name_vi)}" style="width:48px;height:48px;">
+            <div>
+              <div style="font-family:var(--font-display);font-size:15px;font-weight:700;color:#fff;">${esc(d.name_vi)}</div>
+              <div style="font-size:12px;color:#f6d58e;">Lv.${d.level} ${d.stars ? d.stars + '★' : ''} • +${fmtNum(d.gold_per_min)} Vàng/phút</div>
+            </div>
+          </div>`).join('')
+      : `<p style="color:#94a3b8;font-size:13px;">Chuồng đang trống — hãy bấm "Xếp Rồng Lên Đảo" hoặc vào tab Đàn Rồng.</p>`;
+    body.style.gridTemplateColumns = '1fr';
+    body.innerHTML = `
+      <button class="close-btn" onclick="closeModal()">✕</button>
+      <div>
+        <h2 style="font-family:var(--font-display);color:${esc(h.element_color)};margin-bottom:4px;">${esc(h.element_emoji)} Chuồng ${esc(h.element_name)} • Cấp ${h.level}</h2>
+        <p style="color:#b6aec4;font-size:13px;margin-bottom:12px;">Sức chứa rồng: <b>${h.dragons.length}/${h.max_dragons}</b> • Sản lượng: <b style="color:#f6d58e;">+${fmtNum(h.gold_per_min)} Vàng/phút</b></p>
+        <div style="margin-bottom:14px;">
+          <div style="display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:5px;">
+            <span style="color:#f6d58e;font-weight:700;">Vàng đang tích lũy: ${fmtNum(h.stored_gold)} / ${fmtNum(h.capacity_gold)}</span>
+            <span style="color:#b6aec4;">${pct}%</span>
+          </div>
+          <div class="cap-bar"><div class="cap-fill" style="width:${pct}%"></div></div>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px;margin-bottom:16px;">${dRows}</div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;">
+          ${h.stored_gold > 0 ? `<button class="btn-sm" onclick="closeModal(); collectPortalGoldOnly(this)">Thu Vàng Ngay</button>` : ''}
+          ${h.upgrade_cost ? `<button class="btn-rpg empower" onclick="closeModal(); upgradePortalHabitat(${h.habitat_id}, this)">Nâng Chuồng Lv.${h.level + 1} (${fmtNum(h.upgrade_cost)} Vàng)</button>` : `<span class="hub-chip" style="color:#34d399;">Chuồng Đạt Cấp Tối Đa Lv.3</span>`}
+          <button class="btn-rpg hab" onclick="closeModal(); switchTab('dragons')">Quản Lý Đàn Rồng</button>
+        </div>
+      </div>`;
+    bg.classList.add('open');
+  };
+
+  window.openPlantCropModal = function (slotIndex) {
+    if (!WORLD_DATA) return;
+    const bg = document.getElementById('d-modal');
+    const body = document.getElementById('d-modal-body');
+    if (!bg || !body) return;
+    body.style.gridTemplateColumns = '1fr';
+    body.innerHTML = `
+      <button class="close-btn" onclick="closeModal()">✕</button>
+      <div>
+        <h2 style="font-family:var(--font-display);color:#fef0c7;margin-bottom:6px;">Gieo Hạt Giống — Luống #${slotIndex}</h2>
+        <p style="color:#b6aec4;font-size:13px;margin-bottom:14px;">Chọn loại Trái Cây Rồng để gieo vào luống đất này:</p>
+        <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px;">
+          ${WORLD_DATA.crops.map(c => `
+            <button class="btn-rpg" style="padding:12px;text-align:left;border-color:rgba(52,211,153,0.35);" onclick="closeModal(); plantPortalCrop('${esc(c.key)}', ${slotIndex}, this)">
+              <div style="font-size:14px;font-weight:700;color:#6ee7b7;margin-bottom:4px;">${esc(c.name_vi)}</div>
+              <div style="font-size:12px;color:#f6d58e;">Giá gieo: <b>${fmtNum(c.cost_gold)} Vàng</b></div>
+              <div style="font-size:11.5px;color:#b6aec4;">Thu hoạch: <b>+${fmtNum(c.yield_food)} Trái Cây</b></div>
+            </button>`).join('')}
+        </div>
+      </div>`;
+    bg.classList.add('open');
+  };
+
+  window.openUnlockFarmModal = function () {
+    if (!WORLD_DATA || !WORLD_DATA.next_farm) return;
+    const nf = WORLD_DATA.next_farm;
+    const bg = document.getElementById('d-modal');
+    const body = document.getElementById('d-modal-body');
+    if (!bg || !body) return;
+    body.style.gridTemplateColumns = '1fr';
+    body.innerHTML = `
+      <button class="close-btn" onclick="closeModal()">✕</button>
+      <div>
+        <h2 style="font-family:var(--font-display);color:#fef0c7;margin-bottom:6px;">Mở Khóa Luống Nông Trại #${nf.slot_index}</h2>
+        <p style="color:#b6aec4;font-size:13px;margin-bottom:14px;">Mở thêm đất canh tác để tăng sản lượng Trái Cây nuôi rồng mỗi ngày.</p>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;">
+          <button class="btn-rpg empower" onclick="closeModal(); unlockPortalFarm('gold', this)">Mở bằng ${fmtNum(nf.cost_gold)} Vàng</button>
+          <button class="btn-rpg hab" onclick="closeModal(); unlockPortalFarm('gems', this)">Mở bằng ${nf.cost_gems} Gems</button>
+        </div>
+      </div>`;
+    bg.classList.add('open');
+  };
 
   window.selectPortalIsland = function (slot) {
     ACTIVE_ISLAND_SLOT = Number(slot);
+    WORLD_CAMERA = 'island';
     renderWorldView();
   };
 
