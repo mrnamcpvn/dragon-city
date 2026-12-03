@@ -117,11 +117,14 @@
     const parent = img.parentElement;
     if (!parent || parent.classList.contains('dr-live-host')) return;
 
+    const sibs = Array.from(parent.children);
+    const isFlipped = img.classList.contains('wg-hab-dragon-sprite') && sibs.indexOf(img) === 1;
     const [w, h] = getHostSize(img);
     const host = document.createElement('span');
-    host.className = 'dr-live-host';
+    host.className = 'dr-live-host' + (isFlipped ? ' is-flipped' : '');
     host.style.width = `${w}px`;
     host.style.height = `${h}px`;
+    host.style.setProperty('--idle-delay', `${(-Math.random() * 3.2).toFixed(2)}s`);
     if (img.classList.contains('wg-hab-dragon-sprite')) host.style.margin = '0 -10px';
     else if (img.classList.contains('m-sprite')) host.style.margin = '0 auto';
 

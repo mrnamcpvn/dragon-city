@@ -432,7 +432,17 @@
   .my-team-pedestals { grid-template-columns: 1fr; }
 }
 
-/* ==================== LIVE2D DRAGON ANIMATOR OVERLAY ==================== */
+/* ==================== LIVE ELEMENTAL VFX + SUBTLE NATURAL IDLE MOTION ==================== */
+@keyframes drAliveFloat {
+  0%, 100% { transform: translateY(0px) scale(1); }
+  50% { transform: translateY(-5px) scale(1.018); }
+}
+
+@keyframes drAliveFloatFlip {
+  0%, 100% { transform: scaleX(-1) translateY(0px) scale(1); }
+  50% { transform: scaleX(-1) translateY(-5px) scale(1.018); }
+}
+
 .dr-live-host {
   position: relative;
   display: inline-flex;
@@ -443,14 +453,25 @@
   z-index: 2;
 }
 
-.dr-live-img-hidden {
-  opacity: 0 !important;
-  width: 100% !important;
-  height: 100% !important;
-  margin: 0 !important;
-  animation: none !important;
-  pointer-events: none;
+.dr-live-host > img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  animation: drAliveFloat 3.3s ease-in-out infinite;
+  animation-delay: var(--idle-delay, 0s);
+  will-change: transform;
 }
+
+.dr-live-host.is-flipped > img {
+  animation-name: drAliveFloatFlip;
+}
+
+.d-img-wrap img {
+  animation: drAliveFloat 3.6s ease-in-out infinite;
+}
+
+.d-card:nth-child(2n) .d-img-wrap img { animation-delay: -1.1s; }
+.d-card:nth-child(3n) .d-img-wrap img { animation-delay: -2.2s; }
 
 .dr-live-canvas {
   position: absolute;
@@ -460,6 +481,7 @@
   height: 124%;
   transform: translate(-50%, -50%);
   pointer-events: none;
+  z-index: 3;
 }
 
 .live-anim-pill {
