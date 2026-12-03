@@ -436,6 +436,19 @@ async def attempt_catch_wild(
         expected_code = str(sp_row["captcha_code"] or "").strip().upper()
 
         if enforce_antibot:
+            gcur = await db.execute(
+                "SELECT locked_until FROM harvest_guard_state WHERE user_id = ?",
+                (user_id,),
+            )
+            grow = await gcur.fetchone()
+            if grow and int(grow["locked_until"]) > ts:
+                rem_min = max(1, (int(grow["locked_until"]) - ts + 59) // 60)
+                await db.execute("ROLLBACK")
+                return {
+                    "status": "LOCKED_OUT",
+                    "message": f"🚫 Tài khoản đang bị tạm khóa chống auto (còn **{rem_min} phút**) nên tạm thời không thể săn Rồng Lạc!",
+                }
+
             acur = await db.execute(
                 "SELECT locked, verified, last_attempt_ms FROM wild_spawn_attempts WHERE spawn_id = ? AND user_id = ?",
                 (spawn_id, user_id),

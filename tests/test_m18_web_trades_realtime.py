@@ -59,6 +59,7 @@ async def test_admin_realtime_trade_sse_quick_buy_and_admin_override_cancel(tmp_
 
         # 2. Login as Admin -> /admin HTML exposes live Web Worker poller & Chrome Notification controls
         r_login = client.post("/login", data={"password": "test-secret-pw"}, follow_redirects=False)
+        client.headers.update({"Origin": "http://testserver"})
         assert r_login.status_code == 303
         html = client.get("/admin").text
         assert "/admin/api/trades" in html
@@ -166,6 +167,7 @@ async def test_portal_public_trade_view_and_authenticated_trading_without_sse(tm
         # Player A logs in and lists 2,000 Food directly from /portal
         client_a = TestClient(app)
         assert client_a.post("/api/portal/auth/otp", json={"code": otp_a["code"]}).status_code == 200
+        client_a.headers.update({"Origin": "http://testserver", "X-CSRF-Token": client_a.cookies.get("dr_csrf", "")})
         r_sell = client_a.post(
             "/api/portal/trades/market/sell_food",
             json={"food_amount": 2_000, "currency": "gold", "price": 5_000},
@@ -176,6 +178,7 @@ async def test_portal_public_trade_view_and_authenticated_trading_without_sse(tm
         # Player B logs in -> cannot cancel Player A's listing, CAN buy Food & accept Orb swap!
         client_b = TestClient(app)
         assert client_b.post("/api/portal/auth/otp", json={"code": otp_b["code"]}).status_code == 200
+        client_b.headers.update({"Origin": "http://testserver", "X-CSRF-Token": client_b.cookies.get("dr_csrf", "")})
         assert client_b.post(f"/api/portal/trades/market/{lid}/cancel").status_code == 400
 
         r_buy = client_b.post(f"/api/portal/trades/market/{lid}/buy")

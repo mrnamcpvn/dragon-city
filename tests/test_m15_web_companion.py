@@ -84,6 +84,7 @@ async def test_web_portal_player_session_team_and_real_gacha_endpoints(tmp_path:
         r_login = client.post("/api/portal/auth/otp", json={"code": otp["code"]})
         assert r_login.status_code == 200
         assert r_login.json()["ok"] is True
+        client.headers.update({"Origin": "http://testserver", "X-CSRF-Token": client.cookies.get("dr_csrf", "")})
 
         # Authenticated /api/portal/me returns profile, dragons, breeding plan & team
         r_me = client.get("/api/portal/me")
@@ -176,6 +177,7 @@ async def test_web_smart_breeding_includes_under_lv4_and_direct_web_breed_syncs_
     try:
         client = TestClient(app)
         assert client.post("/api/portal/auth/otp", json={"code": otp["code"]}).status_code == 200
+        client.headers.update({"Origin": "http://testserver", "X-CSRF-Token": client.cookies.get("dr_csrf", "")})
 
         # Portal HTML must NEVER use raw JSON.stringify(...) inside double-quoted onclick="..." attributes!
         html_portal = client.get("/portal").text

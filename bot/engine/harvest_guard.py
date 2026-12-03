@@ -500,42 +500,141 @@ async def get_harvest_audit_logs(db: aiosqlite.Connection, limit: int = 40) -> l
     return [dict(r) for r in await cur.fetchall()]
 
 
+LOCK_MODE_MINUTES: dict[str, int] = {
+    "lock_30m": 30,
+    "lock_1h": 60,
+    "lock_2h": 120,
+    "lock_6h": 360,
+    "lock_12h": 720,
+    "lock_24h": 1440,
+}
+
+
+def format_lock_duration_vi(minutes: int) -> str:
+    mins = max(1, int(minutes))
+    if mins < 60:
+        return f"{mins} phút"
+    hrs, rem = divmod(mins, 60)
+    if rem == 0:
+        return f"{hrs} giờ"
+    return f"{hrs} giờ {rem} phút"
+
+
 async def get_harvest_suspects(db: aiosqlite.Connection, limit: int = 25, now: int | None = None) -> list[dict[str, Any]]:
+    """
+    Build ranked Top Suspicious Players list combining:
+      - harvest_guard_state (suspicion_score, failed_streak, challenge_required, locked_until)
+      - harvest_audit (flagged_bot count, latest source/reason, Electron telemetry)
+      - wild_catch_audit (flagged_bot count from Wild Spawn speed/captcha traps)
+    """
     ts = int(now if now is not None else time.time())
     cur = await db.execute(
         """
-        SELECT g.*, COALESCE(p.username, '') AS username
-        FROM harvest_guard_state g
-        LEFT JOIN players p ON p.user_id = g.user_id
-        WHERE g.suspicion_score > 0
-           OR g.challenge_required = 1
-           OR g.locked_until > ?
-           OR g.failed_streak > 0
-        ORDER BY (g.locked_until > ?) DESC, g.suspicion_score DESC, g.updated_at DESC
-        LIMIT ?
+        WITH ha_agg AS (
+            SELECT ha.user_id,
+                   SUM(CASE WHEN ha.flagged_bot = 1 AND ha.source != 'admin' AND ha.created_at > COALESCE(g.last_verified_at, 0) THEN 1 ELSE 0 END) AS harvest_flags,
+                   MAX(CASE WHEN ha.source != 'admin' THEN ha.audit_id ELSE NULL END) AS last_ha_id
+            FROM harvest_audit ha
+            LEFT JOIN harvest_guard_state g ON g.user_id = ha.user_id
+            GROUP BY ha.user_id
+        ),
+        wa_agg AS (
+            SELECT wa.user_id,
+                   SUM(CASE WHEN wa.flagged_bot = 1 AND wa.created_at > COALESCE(g.last_verified_at, 0) THEN 1 ELSE 0 END) AS wild_flags
+            FROM wild_catch_audit wa
+            LEFT JOIN harvest_guard_state g ON g.user_id = wa.user_id
+            GROUP BY wa.user_id
+        ),
+        all_uids AS (
+            SELECT user_id FROM harvest_guard_state
+            WHERE suspicion_score > 0
+               OR challenge_required = 1
+               OR locked_until > ?
+               OR failed_streak > 0
+            UNION
+            SELECT user_id FROM ha_agg WHERE harvest_flags > 0
+            UNION
+            SELECT user_id FROM wa_agg WHERE wild_flags > 0
+        )
+        SELECT u.user_id,
+               COALESCE(p.username, '') AS username,
+               COALESCE(g.suspicion_score, 0) AS suspicion_score,
+               COALESCE(g.actions_since_captcha, 0) AS actions_since_captcha,
+               COALESCE(g.challenge_required, 0) AS challenge_required,
+               COALESCE(g.failed_streak, 0) AS failed_streak,
+               COALESCE(g.locked_until, 0) AS locked_until,
+               COALESCE(g.updated_at, 0) AS updated_at,
+               COALESCE(ha.harvest_flags, 0) AS harvest_flags,
+               COALESCE(wa.wild_flags, 0) AS wild_flags,
+               COALESCE(last_ha.source, '') AS last_source,
+               COALESCE(last_ha.reason, '') AS last_reason
+        FROM all_uids u
+        LEFT JOIN players p ON p.user_id = u.user_id
+        LEFT JOIN harvest_guard_state g ON g.user_id = u.user_id
+        LEFT JOIN ha_agg ha ON ha.user_id = u.user_id
+        LEFT JOIN harvest_audit last_ha ON last_ha.audit_id = ha.last_ha_id
+        LEFT JOIN wa_agg wa ON wa.user_id = u.user_id
         """,
-        (ts, ts, limit),
+        (ts,),
     )
     rows = []
     for r in await cur.fetchall():
         d = dict(r)
-        d["is_locked"] = int(d["locked_until"]) > ts
-        d["lock_remaining_min"] = max(0, (int(d["locked_until"]) - ts + 59) // 60) if d["is_locked"] else 0
+        locked_until = int(d["locked_until"])
+        is_locked = locked_until > ts
+        rem_min = max(0, (locked_until - ts + 59) // 60) if is_locked else 0
+        h_flags = int(d["harvest_flags"])
+        w_flags = int(d["wild_flags"])
+        total_flags = h_flags + w_flags
+        susp = int(d["suspicion_score"])
+        risk_score = susp + h_flags * 10 + w_flags * 15
+        last_reason = str(d["last_reason"] or "")
+        if not last_reason and w_flags > 0:
+            last_reason = "WILD_BOT_FLAG"
+        d["is_locked"] = is_locked
+        d["lock_remaining_min"] = rem_min
+        d["lock_remaining_text"] = format_lock_duration_vi(rem_min) if is_locked else ""
+        d["total_flags"] = total_flags
+        d["risk_score"] = risk_score
+        d["last_reason"] = last_reason
         rows.append(d)
-    return rows
+
+    rows.sort(
+        key=lambda x: (
+            1 if x["is_locked"] else 0,
+            x["risk_score"],
+            x["total_flags"],
+            x["suspicion_score"],
+            x["updated_at"],
+        ),
+        reverse=True,
+    )
+    return rows[:limit]
 
 
 async def admin_update_harvest_guard(
     db: aiosqlite.Connection,
     user_id: int,
     mode: str,
+    *,
+    duration_minutes: int | None = None,
     now: int | None = None,
 ) -> dict[str, Any]:
     ts = int(now if now is not None else time.time())
     await db.execute("BEGIN IMMEDIATE")
     try:
         await _ensure_guard_row(db, user_id, ts)
+        pcur = await db.execute("SELECT username FROM players WHERE user_id = ?", (user_id,))
+        prow = await pcur.fetchone()
+        uname = str(prow["username"] or "") if prow else ""
+        resolved_minutes = 0
+        new_locked_until = 0
+
         if mode == "reset":
+            # Ensure reset clears all historical audit flags even under clock skew / simulated timestamps
+            m_ha = await (await db.execute("SELECT COALESCE(MAX(created_at), 0) FROM harvest_audit WHERE user_id = ?", (user_id,))).fetchone()
+            m_wa = await (await db.execute("SELECT COALESCE(MAX(created_at), 0) FROM wild_catch_audit WHERE user_id = ?", (user_id,))).fetchone()
+            reset_ts = max(ts, int(m_ha[0]), int(m_wa[0]))
             await db.execute(
                 """
                 UPDATE harvest_guard_state
@@ -550,7 +649,21 @@ async def admin_update_harvest_guard(
                     updated_at = ?
                 WHERE user_id = ?
                 """,
-                (ts, ts, user_id),
+                (reset_ts, ts, user_id),
+            )
+            await _log_harvest_audit_in_tx(
+                db,
+                user_id=user_id,
+                username=uname,
+                action="admin_reset",
+                source="admin",
+                outcome="ADMIN_RESET",
+                reaction_ms=0,
+                interval_sec=0,
+                suspicion_score=0,
+                flagged_bot=0,
+                reason="ADMIN_UNLOCK",
+                ts=ts,
             )
         elif mode == "force_captcha":
             await db.execute(
@@ -563,21 +676,65 @@ async def admin_update_harvest_guard(
                 """,
                 (SUSPICION_CAPTCHA_THRESHOLD, ts, user_id),
             )
-        elif mode == "lock_1h":
+            await _log_harvest_audit_in_tx(
+                db,
+                user_id=user_id,
+                username=uname,
+                action="admin_force_captcha",
+                source="admin",
+                outcome="CAPTCHA_PROMPT",
+                reaction_ms=0,
+                interval_sec=0,
+                suspicion_score=SUSPICION_CAPTCHA_THRESHOLD,
+                flagged_bot=0,
+                reason="ADMIN_FORCE_CAPTCHA",
+                ts=ts,
+            )
+        elif mode in LOCK_MODE_MINUTES or mode == "lock_custom":
+            if mode == "lock_custom":
+                if duration_minutes is None:
+                    raise ValueError("Vui lòng nhập thời lượng khóa (số phút).")
+                resolved_minutes = int(duration_minutes)
+            else:
+                resolved_minutes = int(duration_minutes) if duration_minutes is not None else LOCK_MODE_MINUTES[mode]
+            if resolved_minutes < 5 or resolved_minutes > 10080:
+                raise ValueError("Thời gian khóa phải từ 5 phút đến 7 ngày (10,080 phút).")
+            new_locked_until = ts + resolved_minutes * 60
             await db.execute(
                 """
                 UPDATE harvest_guard_state
                 SET locked_until = ?,
                     challenge_required = 1,
+                    suspicion_score = MAX(suspicion_score, ?),
                     updated_at = ?
                 WHERE user_id = ?
                 """,
-                (ts + 3600, ts, user_id),
+                (new_locked_until, SUSPICION_CAPTCHA_THRESHOLD, ts, user_id),
+            )
+            await _log_harvest_audit_in_tx(
+                db,
+                user_id=user_id,
+                username=uname,
+                action="admin_ban",
+                source="admin",
+                outcome="LOCKED_OUT",
+                reaction_ms=0,
+                interval_sec=0,
+                suspicion_score=SUSPICION_CAPTCHA_THRESHOLD,
+                flagged_bot=1,
+                reason=f"ADMIN_BAN_{resolved_minutes}M",
+                ts=ts,
             )
         else:
             raise ValueError(f"Unsupported harvest guard admin mode: {mode}")
         await db.execute("COMMIT")
-        return {"user_id": user_id, "mode": mode}
+        return {
+            "user_id": user_id,
+            "mode": mode,
+            "duration_minutes": resolved_minutes,
+            "duration_label": format_lock_duration_vi(resolved_minutes) if resolved_minutes > 0 else "",
+            "locked_until": new_locked_until,
+        }
     except Exception:
         if db.in_transaction:
             await db.execute("ROLLBACK")

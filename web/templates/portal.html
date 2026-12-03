@@ -540,6 +540,32 @@
 </div>
 
 <script>
+(function () {
+  if (window.__DR_CSRF_FETCH_INSTALLED__ || typeof window.fetch !== 'function') return;
+  window.__DR_CSRF_FETCH_INSTALLED__ = true;
+  const origFetch = window.fetch.bind(window);
+  function getCsrfToken() {
+    const m = document.cookie.match(/(?:^|;\s*)dr_csrf=([^;]+)/);
+    if (m && m[1]) return decodeURIComponent(m[1]);
+    return window.__DR_CSRF_TOKEN__ || '';
+  }
+  window.fetch = function (input, init) {
+    const opts = init ? Object.assign({}, init) : {};
+    const method = String(opts.method || (input && input.method) || 'GET').toUpperCase();
+    const urlStr = typeof input === 'string' ? input : (input && input.url ? input.url : '');
+    const isApi = urlStr.startsWith('/api/portal/') || urlStr.startsWith('/admin/') || urlStr.startsWith(window.location.origin + '/api/portal/');
+    if (isApi && !['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+      const token = getCsrfToken();
+      if (token) {
+        const headers = new Headers(opts.headers || (input && input.headers) || {});
+        if (!headers.has('X-CSRF-Token')) headers.set('X-CSRF-Token', token);
+        opts.headers = headers;
+      }
+    }
+    return origFetch(input, opts);
+  };
+})();
+
 let ALL_DRAGONS = [];
 let CURRENT_MODAL_DRAGON = null;
 let MODAL_STAGE = 'lord';
@@ -584,6 +610,7 @@ async function loadMe() {
   try {
     const data = await fetch('/api/portal/me').then(r => r.json());
     ME_DATA = data;
+    if (data && data.csrf_token) window.__DR_CSRF_TOKEN__ = data.csrf_token;
     OWNED_SET = new Set(data.logged_in ? (data.owned_species_ids || []) : []);
     renderAuthBar();
     renderMyRealm();
