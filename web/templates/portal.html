@@ -497,14 +497,14 @@ function renderMyRealm() {
        </label>`
     : '';
 
-  const recsHtml = plan.recommendations.length ? plan.recommendations.map(r => {
+  const recsHtml = plan.recommendations.length ? plan.recommendations.map((r, idx) => {
     const p1Warn = !r.parent1_ready;
     const p2Warn = !r.parent2_ready;
     const p1Tag = p1Warn ? ` • ${escP(r.parent1_reason)}` : '';
     const p2Tag = p2Warn ? ` • ${escP(r.parent2_reason)}` : '';
     const btnHtml = r.can_breed
-      ? `<button class="btn-breed" onclick="startWebBreed('${escP(r.parent1_uid)}','${escP(r.parent2_uid)}', ${JSON.stringify(r.parent1_name)}, ${JSON.stringify(r.parent2_name)}, ${JSON.stringify(r.target_name)})">❤️ Lai Ngay (${r.chance_pct}%)</button>`
-      : `<button class="btn-breed" disabled title="${escP(r.block_reason)}">🔒 ${escP(r.block_reason)}</button>`;
+      ? `<button type="button" class="btn-breed" onclick="startWebBreedByIdx(${idx})">❤️ Lai Ngay (${r.chance_pct}%)</button>`
+      : `<button type="button" class="btn-breed" disabled title="${escP(r.block_reason)}">🔒 ${escP(r.block_reason)}</button>`;
     return `
       <div class="plan-card" style="border-color:${r.can_breed ? r.target_rarity_color + '99' : 'rgba(148,163,184,0.2)'};">
         <div class="plan-row">
@@ -572,27 +572,37 @@ function renderMyRealm() {
   `;
 }
 
-async function startWebBreed(p1Uid, p2Uid, p1Name, p2Name, targetName) {
+async function startWebBreedByIdx(idx) {
+  const recs = (ME_DATA && ME_DATA.breeding_plan && ME_DATA.breeding_plan.recommendations) || [];
+  const r = recs[idx];
+  if (!r) return;
   const stoneCb = document.getElementById('use-web-breed-stone');
   const useStone = Boolean(stoneCb && stoneCb.checked);
   const stoneTxt = useStone ? ' (có dùng 1 Đá Bảo Toàn +20%)' : '';
-  if (!confirm(`Đưa ${p1Name} ❤️ ${p2Name} vào Hang Lai để săn ${targetName}${stoneTxt}?`)) return;
-  const res = await fetch('/api/portal/me/breed', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ parent1_uid: p1Uid, parent2_uid: p2Uid, use_breed_stone: useStone }),
-  }).then(r => r.json());
-  if (!res.ok) {
+  if (!confirm(`Đưa ${r.parent1_name} ❤️ ${r.parent2_name} vào Hang Lai để săn ${r.target_name}${stoneTxt}?`)) return;
+  try {
+    const resp = await fetch('/api/portal/me/breed', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ parent1_uid: r.parent1_uid, parent2_uid: r.parent2_uid, use_breed_stone: useStone }),
+    });
+    const res = await resp.json();
+    if (!res.ok) {
+      const msgEl = document.getElementById('web-breed-msg');
+      if (msgEl) { msgEl.style.color = '#f87171'; msgEl.textContent = '⚠️ ' + (res.error || 'Không thể lai!'); }
+      else alert(res.error || 'Không thể lai!');
+      return;
+    }
+    await loadMe();
     const msgEl = document.getElementById('web-breed-msg');
-    if (msgEl) { msgEl.style.color = '#f87171'; msgEl.textContent = '⚠️ ' + (res.error || 'Không thể lai!'); }
-    else alert(res.error || 'Không thể lai!');
-    return;
-  }
-  await loadMe();
-  const msgEl = document.getElementById('web-breed-msg');
-  if (msgEl) {
-    msgEl.style.color = res.is_legendary_hype ? '#fde047' : '#4ade80';
-    msgEl.textContent = res.message;
+    if (msgEl) {
+      msgEl.style.color = res.is_legendary_hype ? '#fde047' : '#4ade80';
+      msgEl.textContent = res.message;
+    }
+    const hangBox = document.getElementById('web-breed-msg');
+    if (hangBox) hangBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  } catch (err) {
+    alert('Lỗi kết nối khi bắt đầu lai tạo: ' + err.message);
   }
 }
 

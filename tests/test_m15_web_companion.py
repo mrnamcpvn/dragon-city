@@ -177,6 +177,11 @@ async def test_web_smart_breeding_includes_under_lv4_and_direct_web_breed_syncs_
         client = TestClient(app)
         assert client.post("/api/portal/auth/otp", json={"code": otp["code"]}).status_code == 200
 
+        # Portal HTML must NEVER use raw JSON.stringify(...) inside double-quoted onclick="..." attributes!
+        html_portal = client.get("/portal").text
+        assert "startWebBreedByIdx(" in html_portal
+        assert 'onclick="startWebBreed(' not in html_portal
+
         # Trying to breed using Lv.1 #002 via API fails cleanly with 400
         bad = client.post(
             "/api/portal/me/breed",
