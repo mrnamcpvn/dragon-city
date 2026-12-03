@@ -88,9 +88,9 @@
       if (!h) {
         return `
           <div class="hab-card empty-slot">
-            <div style="font-size:32px;opacity:0.8;">🏗️</div>
-            <div style="font-weight:800;color:#cbd5e1;font-size:13.5px;">Ô Đất Trống #${gslot}</div>
-            <button class="btn-rpg feed" style="margin-top:4px;" onclick="openBuildHabitatModal(${isl.slot}, ${gslot})">➕ Xây Chuồng Mới</button>
+            <div class="slot-plus-ring">+</div>
+            <div style="font-weight:600;color:#94a3b8;font-size:13px;">Ô Đất Trống #${gslot}</div>
+            <button class="btn-slot-build" onclick="openBuildHabitatModal(${isl.slot}, ${gslot})">+ Xây Chuồng Mới</button>
           </div>`;
       }
       const pct = h.capacity_gold > 0 ? Math.min(100, Math.round((h.stored_gold / h.capacity_gold) * 100)) : 0;
@@ -106,27 +106,27 @@
         : `<span style="font-size:12px;color:#64748b;">Chưa có rồng nào trong chuồng — hãy sang tab Rồng để xếp lên!</span>`;
 
       const upgBtn = h.upgrade_cost
-        ? `<button class="btn-rpg empower" onclick="upgradePortalHabitat(${h.habitat_id}, this)">⬆️ Nâng Lv.${h.level + 1} (${fmtNum(h.upgrade_cost)} 🪙)</button>`
-        : `<span class="hub-chip" style="color:#34d399;border-color:rgba(52,211,153,0.4);">✨ Chuồng Tối Đa Lv.3</span>`;
+        ? `<button class="btn-rpg empower" onclick="upgradePortalHabitat(${h.habitat_id}, this)">Nâng Lv.${h.level + 1} (${fmtNum(h.upgrade_cost)} 🪙)</button>`
+        : `<span class="hub-chip" style="color:#34d399;border-color:rgba(52,211,153,0.4);">Chuồng Tối Đa Lv.3</span>`;
 
       return `
         <div class="hab-card" style="--hab-col:${esc(h.element_color)};">
           <div style="display:flex;justify-content:space-between;align-items:center;">
-            <span style="font-weight:900;font-size:14px;color:${esc(h.element_color)};">
+            <span style="font-weight:700;font-size:14px;color:${esc(h.element_color)};">
               ${esc(h.element_emoji)} Chuồng ${esc(h.element_name)} • Lv.${h.level}
             </span>
-            <span style="font-size:11.5px;color:#94a3b8;font-weight:700;">🐉 ${h.dragons.length}/${h.max_dragons} • +${fmtNum(h.gold_per_min)}/p</span>
+            <span class="cap-meta" style="font-size:12px;color:#94a3b8;font-weight:600;">${h.dragons.length}/${h.max_dragons} rồng • +${fmtNum(h.gold_per_min)}/p</span>
           </div>
           <div class="hab-dragons-strip">${dStrips}</div>
           <div>
-            <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px;">
-              <span style="color:#fde047;font-weight:800;">🪙 ${fmtNum(h.stored_gold)} / ${fmtNum(h.capacity_gold)}</span>
+            <div class="cap-meta" style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:5px;">
+              <span style="color:#fbbf24;font-weight:700;">🪙 ${fmtNum(h.stored_gold)} / ${fmtNum(h.capacity_gold)}</span>
               <span style="color:#94a3b8;">${pct}%</span>
             </div>
             <div class="cap-bar"><div class="cap-fill" style="width:${pct}%"></div></div>
           </div>
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:2px;">
-            <span style="font-size:11px;color:#64748b;">Ô đất #${h.grid_slot}</span>
+            <span style="font-size:11.5px;color:#64748b;">Ô đất #${h.grid_slot}</span>
             ${upgBtn}
           </div>
         </div>`;
@@ -200,17 +200,15 @@
     root.innerHTML = `
       <div class="hub-hero">
         <div>
-          <h2 style="font-size:21px;color:#fde047;margin:0;">🏝️ TRUNG TÂM ĐẢO BAY &amp; NÔNG TRẠI</h2>
+          <h2 style="margin:0;">Trung Tâm Đảo Bay &amp; Nông Trại</h2>
           <div class="hub-stats-row">
-            <span class="hub-chip">🪙 Ví: <b>${fmtNum(p.gold)}</b></span>
-            <span class="hub-chip">🍖 Trái Cây: <b>${fmtNum(p.food)}</b></span>
-            <span class="hub-chip">💎 Gems: <b>${fmtNum(p.gems)}</b></span>
-            <span class="hub-chip">🪙 Chờ thu trên đảo: <b>${fmtNum(WORLD_DATA.total_collectable_gold)}</b></span>
-            <span class="hub-chip">🌾 Ô chín / trống: <b>${fs.ready}</b> / <b>${fs.empty}</b></span>
+            <span class="hub-chip">Chờ thu trên đảo: <b>${fmtNum(WORLD_DATA.total_collectable_gold)} 🪙</b></span>
+            <span class="hub-chip">Ô vườn chín / trống: <b>${fs.ready}</b> / <b>${fs.empty}</b></span>
+            <span class="hub-chip">Rồng trong kho chưa xếp: <b style="color:#38bdf8 !important;">${WORLD_DATA.storage_dragons}</b></span>
           </div>
         </div>
         <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
-          <button class="btn-hub-master" onclick="collectAllPortalHub(this)">✨ THU HOẠCH TẤT CẢ (ĐẢO + VƯỜN)</button>
+          <button class="btn-hub-master" onclick="collectAllPortalHub(this)">Thu Hoạch Tất Cả (Đảo + Vườn)</button>
         </div>
       </div>
 
@@ -420,15 +418,13 @@
     const headerHtml = `
       <div class="hub-hero" style="margin-bottom:14px;">
         <div>
-          <h2 style="font-size:21px;color:#fde047;margin:0;">🐉 THÁNH ĐIỆN NUÔI RỒNG, TĂNG SAO &amp; TRIỆU HỒI</h2>
+          <h2 style="margin:0;">Thánh Điện Nuôi Rồng, Tăng Sao &amp; Triệu Hồi</h2>
           <div class="hub-stats-row">
-            <span class="hub-chip">🍖 Trái Cây: <b>${fmtNum(p.food)}</b></span>
-            <span class="hub-chip">🪙 Vàng: <b>${fmtNum(p.gold)}</b></span>
-            <span class="hub-chip">🐉 Tổng Rồng: <b>${DRAGONS_FULL.dragons.length}</b></span>
-            <span class="hub-chip">${DRAGONS_FULL.happy_hour ? '🔥 <b style="color:#34d399;">HAPPY HOUR CUỐI TUẦN (Dùng tới 99 Mảnh Vạn Năng!)</b>' : '🃏 Mảnh Vạn Năng: tối đa 20% (Cuối tuần 99!)'}</span>
+            <span class="hub-chip">Tổng đàn rồng: <b>${DRAGONS_FULL.dragons.length}</b></span>
+            <span class="hub-chip">${DRAGONS_FULL.happy_hour ? '<b style="color:#34d399 !important;">Happy Hour Cuối Tuần: Dùng tới 99 Mảnh Vạn Năng</b>' : 'Mảnh Vạn Năng: tối đa 20% (Cuối tuần 99!)'}</span>
           </div>
         </div>
-        <button class="btn-rpg hab" onclick="autoPlacePortalDragons(this)">✨ Tự Động Xếp Kho Lên Chuồng</button>
+        <button class="btn-rpg hab" onclick="autoPlacePortalDragons(this)">Tự Động Xếp Kho Lên Chuồng</button>
       </div>
       ${trainingBannerHtml}
       <div class="sanctuary-subtabs">
