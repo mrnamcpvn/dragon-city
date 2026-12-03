@@ -432,15 +432,60 @@
   .my-team-pedestals { grid-template-columns: 1fr; }
 }
 
-/* ==================== LIVE ELEMENTAL VFX + SUBTLE NATURAL IDLE MOTION ==================== */
+/* ==================== AAA DRAGON PRESENTATION: GROUNDING, SILHOUETTE FOIL, 2.5D PARALLAX & POKE ==================== */
 @keyframes drAliveFloat {
-  0%, 100% { transform: translateY(0px) scale(1); }
-  50% { transform: translateY(-5px) scale(1.018); }
+  0%, 100% { transform: translate3d(0, 0px, 0) scale(1); }
+  50% { transform: translate3d(0, -5px, 0) scale(1.018); }
 }
 
 @keyframes drAliveFloatFlip {
-  0%, 100% { transform: scaleX(-1) translateY(0px) scale(1); }
-  50% { transform: scaleX(-1) translateY(-5px) scale(1.018); }
+  0%, 100% { transform: scaleX(-1) translate3d(0, 0px, 0) scale(1); }
+  50% { transform: scaleX(-1) translate3d(0, -5px, 0) scale(1.018); }
+}
+
+@keyframes drShadowSync {
+  0%, 100% { transform: translateX(-50%) scale(1, 1); opacity: 0.62; }
+  50% { transform: translateX(-50%) scale(0.84, 0.82); opacity: 0.36; }
+}
+
+@keyframes drFoilSweep {
+  0%, 58% { background-position: -160% 0%; opacity: 0; }
+  66% { opacity: 0.88; }
+  84% { opacity: 0.88; }
+  94%, 100% { background-position: 220% 0%; opacity: 0; }
+}
+
+@keyframes drPrismaticSweep {
+  0% { background-position: -140% 0%; }
+  100% { background-position: 240% 0%; }
+}
+
+@keyframes drPokeBounce {
+  0% { transform: translate3d(0, 0, 0) scale(1); filter: brightness(1); }
+  22% { transform: translate3d(0, 4px, 0) scale(1.06, 0.93); filter: brightness(1.18); }
+  52% { transform: translate3d(0, -15px, 0) scale(0.96, 1.07); filter: brightness(1.32); }
+  78% { transform: translate3d(0, -2px, 0) scale(1.03, 0.98); filter: brightness(1.1); }
+  100% { transform: translate3d(0, 0, 0) scale(1); filter: brightness(1); }
+}
+
+@keyframes drPokeBounceFlip {
+  0% { transform: scaleX(-1) translate3d(0, 0, 0) scale(1); filter: brightness(1); }
+  22% { transform: scaleX(-1) translate3d(0, 4px, 0) scale(1.06, 0.93); filter: brightness(1.18); }
+  52% { transform: scaleX(-1) translate3d(0, -15px, 0) scale(0.96, 1.07); filter: brightness(1.32); }
+  78% { transform: scaleX(-1) translate3d(0, -2px, 0) scale(1.03, 0.98); filter: brightness(1.1); }
+  100% { transform: scaleX(-1) translate3d(0, 0, 0) scale(1); filter: brightness(1); }
+}
+
+@keyframes drPokeRingOut {
+  0% { transform: translate(-50%, -50%) scale(0.35); opacity: 0.92; }
+  100% { transform: translate(-50%, -50%) scale(1.48); opacity: 0; }
+}
+
+@keyframes drEmotePop {
+  0% { transform: translate(-50%, 6px) scale(0.75); opacity: 0; }
+  22% { transform: translate(-50%, -10px) scale(1.04); opacity: 1; }
+  80% { transform: translate(-50%, -26px) scale(1); opacity: 1; }
+  100% { transform: translate(-50%, -38px) scale(0.94); opacity: 0; }
 }
 
 .dr-live-host {
@@ -451,27 +496,333 @@
   flex-shrink: 0;
   vertical-align: middle;
   z-index: 2;
+  --el-col: #e5b85c;
+  --px: 0;
+  --py: 0;
 }
 
-.dr-live-host > img {
+/* Synchronized contact shadow grounded beneath dragon feet */
+.dr-ground-shadow {
+  position: absolute;
+  left: 50%;
+  bottom: 2%;
+  width: 66%;
+  height: 15%;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, rgba(4, 3, 10, 0.82) 0%, rgba(4, 3, 10, 0.42) 52%, transparent 76%);
+  pointer-events: none;
+  z-index: 0;
+  animation: drShadowSync 3.3s ease-in-out infinite;
+  animation-delay: var(--idle-delay, 0s);
+}
+
+/* Subtle elemental bounce light from ground onto dragon lower body */
+.dr-under-glow {
+  position: absolute;
+  left: 50%;
+  bottom: 4%;
+  width: 78%;
+  height: 24%;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, color-mix(in srgb, var(--el-col) 44%, transparent) 0%, transparent 72%);
+  filter: blur(6px);
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0.42;
+  transition: opacity 0.25s ease;
+}
+
+.dr-live-host[data-rarity="E"] .dr-under-glow,
+.dr-live-host[data-rarity="L"] .dr-under-glow { opacity: 0.65; }
+.dr-live-host[data-rarity="H"] .dr-under-glow,
+.dr-live-host[data-shiny="1"] .dr-under-glow { opacity: 0.88; }
+
+/* Unified sprite + silhouette-foil stage so image & sheen float in exact pixel lockstep */
+.dr-sprite-stage {
+  position: relative;
   width: 100%;
   height: 100%;
-  object-fit: contain;
+  z-index: 2;
   animation: drAliveFloat 3.3s ease-in-out infinite;
   animation-delay: var(--idle-delay, 0s);
   will-change: transform;
+  transform-origin: center 60%;
 }
 
-.dr-live-host.is-flipped > img {
+.dr-live-host.is-flipped .dr-sprite-stage {
   animation-name: drAliveFloatFlip;
 }
 
+.dr-live-host.is-poked .dr-sprite-stage {
+  animation: drPokeBounce 0.54s cubic-bezier(0.22, 1, 0.36, 1) !important;
+}
+
+.dr-live-host.is-flipped.is-poked .dr-sprite-stage {
+  animation: drPokeBounceFlip 0.54s cubic-bezier(0.22, 1, 0.36, 1) !important;
+}
+
+.dr-sprite-stage > img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  position: relative;
+  z-index: 1;
+  filter: drop-shadow(0 8px 12px rgba(0, 0, 0, 0.55));
+  transition: filter 0.25s ease;
+}
+
+/* Rarity-tiered silhouette rim-glow (hugs dragon outline, never rectangular box) */
+.dr-live-host[data-rarity="VR"] .dr-sprite-stage > img {
+  filter: drop-shadow(0 8px 12px rgba(0, 0, 0, 0.58)) drop-shadow(0 0 8px color-mix(in srgb, var(--el-col) 40%, transparent));
+}
+
+.dr-live-host[data-rarity="E"] .dr-sprite-stage > img {
+  filter: drop-shadow(0 9px 14px rgba(0, 0, 0, 0.62)) drop-shadow(0 0 11px color-mix(in srgb, var(--el-col) 58%, transparent));
+}
+
+.dr-live-host[data-rarity="L"] .dr-sprite-stage > img {
+  filter: drop-shadow(0 10px 16px rgba(0, 0, 0, 0.68)) drop-shadow(0 0 12px color-mix(in srgb, var(--el-col) 68%, transparent)) drop-shadow(0 0 22px rgba(245, 198, 92, 0.32));
+}
+
+.dr-live-host[data-rarity="H"] .dr-sprite-stage > img {
+  filter: drop-shadow(0 12px 18px rgba(0, 0, 0, 0.72)) drop-shadow(0 0 14px color-mix(in srgb, var(--el-col) 78%, transparent)) drop-shadow(0 0 26px rgba(254, 240, 138, 0.48));
+}
+
+.dr-live-host[data-shiny="1"] .dr-sprite-stage > img {
+  filter: drop-shadow(0 12px 18px rgba(0, 0, 0, 0.72)) drop-shadow(0 0 16px rgba(254, 240, 138, 0.82)) drop-shadow(0 0 28px rgba(192, 132, 252, 0.55));
+}
+
+/* Alpha-clipped Specular Foil Sweep — lights ONLY the dragon's actual silhouette */
+.dr-foil-mask {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  -webkit-mask-image: var(--dr-mask);
+  mask-image: var(--dr-mask);
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  -webkit-mask-position: center;
+  mask-position: center;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  mix-blend-mode: screen;
+  opacity: 0;
+  background-size: 260% 260%;
+  background-repeat: no-repeat;
+  transition: opacity 0.25s ease;
+}
+
+/* C / R: crisp metallic sheen on hover only */
+.dr-live-host:hover .dr-foil-mask {
+  opacity: 0.52;
+  background-image: linear-gradient(
+    calc(112deg + var(--px, 0) * 26deg),
+    transparent 34%,
+    rgba(255, 252, 238, 0.52) 49%,
+    rgba(255, 252, 238, 0.14) 56%,
+    transparent 66%
+  );
+  background-position: calc(50% + var(--px, 0) * 48%) calc(50% + var(--py, 0) * 30%);
+}
+
+/* VR / E: gentle periodic elemental gleam across dragon scales */
+.dr-live-host[data-rarity="VR"] .dr-foil-mask,
+.dr-live-host[data-rarity="E"] .dr-foil-mask {
+  background-image: linear-gradient(
+    115deg,
+    transparent 34%,
+    color-mix(in srgb, var(--el-col) 48%, #ffffff) 49%,
+    rgba(255, 255, 255, 0.72) 52%,
+    transparent 65%
+  );
+  animation: drFoilSweep 6.4s ease-in-out infinite;
+  animation-delay: var(--idle-delay, 0s);
+}
+
+/* L: Imperial Gold + Element metallic sweep */
+.dr-live-host[data-rarity="L"] .dr-foil-mask {
+  background-image: linear-gradient(
+    112deg,
+    transparent 30%,
+    rgba(254, 240, 138, 0.32) 43%,
+    rgba(255, 252, 235, 0.86) 50%,
+    color-mix(in srgb, var(--el-col) 58%, #fde047) 57%,
+    transparent 70%
+  );
+  animation: drFoilSweep 4.8s ease-in-out infinite;
+  animation-delay: var(--idle-delay, 0s);
+}
+
+/* H (Heroic) & Shiny: Hearthstone Golden / Prismatic Iridescent Foil */
+.dr-live-host[data-rarity="H"] .dr-foil-mask,
+.dr-live-host[data-shiny="1"] .dr-foil-mask {
+  opacity: 0.72;
+  mix-blend-mode: color-dodge;
+  background-size: 300% 300%;
+  background-image: linear-gradient(
+    calc(110deg + var(--px, 0) * 32deg),
+    transparent 24%,
+    rgba(254, 240, 138, 0.38) 38%,
+    rgba(255, 255, 255, 0.85) 47%,
+    rgba(192, 132, 252, 0.56) 54%,
+    rgba(103, 232, 249, 0.45) 61%,
+    transparent 74%
+  );
+  animation: drPrismaticSweep 4.2s linear infinite;
+  animation-delay: var(--idle-delay, 0s);
+}
+
+/* Poke shockwave ring & floating emote */
+.dr-poke-ring {
+  position: absolute;
+  left: 50%;
+  top: 52%;
+  width: 78%;
+  height: 78%;
+  border-radius: 50%;
+  border: 2.5px solid var(--el-col);
+  box-shadow: 0 0 18px var(--el-col), inset 0 0 12px color-mix(in srgb, var(--el-col) 45%, transparent);
+  pointer-events: none;
+  z-index: 4;
+  animation: drPokeRingOut 0.58s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.dr-poke-emote {
+  position: absolute;
+  left: 50%;
+  top: 8%;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(11, 9, 22, 0.9);
+  border: 1px solid color-mix(in srgb, var(--el-col) 75%, #fde047);
+  color: #fef9c3;
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 8;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.55);
+  animation: drEmotePop 1.05s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Dragon Book subtle float + hover parallax shift */
+.d-img-wrap {
+  position: relative;
+}
+
+.d-img-wrap::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 6px;
+  width: 58%;
+  height: 14px;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, rgba(4, 3, 10, 0.72), transparent 74%);
+  pointer-events: none;
+  z-index: 0;
+}
+
 .d-img-wrap img {
+  position: relative;
+  z-index: 1;
   animation: drAliveFloat 3.6s ease-in-out infinite;
+  transition: filter 0.24s ease, transform 0.24s ease;
+  filter: drop-shadow(0 8px 12px rgba(0, 0, 0, 0.52));
+}
+
+.d-card[data-rarity="E"] .d-img-wrap img {
+  filter: drop-shadow(0 8px 12px rgba(0, 0, 0, 0.56)) drop-shadow(0 0 10px color-mix(in srgb, var(--el-col, #a855f7) 52%, transparent));
+}
+
+.d-card[data-rarity="L"] .d-img-wrap img {
+  filter: drop-shadow(0 9px 14px rgba(0, 0, 0, 0.62)) drop-shadow(0 0 12px color-mix(in srgb, var(--el-col, #f59e0b) 62%, transparent)) drop-shadow(0 0 20px rgba(245, 198, 92, 0.28));
+}
+
+.d-card[data-rarity="H"] .d-img-wrap img {
+  filter: drop-shadow(0 10px 16px rgba(0, 0, 0, 0.68)) drop-shadow(0 0 14px color-mix(in srgb, var(--el-col, #fde047) 75%, transparent)) drop-shadow(0 0 24px rgba(254, 240, 138, 0.44));
 }
 
 .d-card:nth-child(2n) .d-img-wrap img { animation-delay: -1.1s; }
 .d-card:nth-child(3n) .d-img-wrap img { animation-delay: -2.2s; }
+
+/* 3-Layer 2.5D Marvel Snap Hero Showcase (Dragon Detail Modal) */
+.dr-hero-showcase {
+  position: relative;
+  width: 292px;
+  height: 292px;
+  margin: 0 auto 10px;
+  border-radius: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  cursor: pointer;
+  user-select: none;
+  background:
+    radial-gradient(circle at 50% 48%, color-mix(in srgb, var(--showcase-col, #e5b85c) 24%, transparent), rgba(10, 8, 20, 0.92) 72%);
+  border: 1.5px solid color-mix(in srgb, var(--showcase-col, #e5b85c) 46%, rgba(255, 255, 255, 0.12));
+  box-shadow: inset 0 0 40px rgba(0, 0, 0, 0.55), 0 18px 42px rgba(0, 0, 0, 0.55);
+  --px: 0;
+  --py: 0;
+}
+
+.dr-hero-bg-layer {
+  position: absolute;
+  inset: -14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 0;
+  transform: translate3d(calc(var(--px) * -12px), calc(var(--py) * -10px), 0);
+  transition: transform 0.16s ease-out;
+}
+
+.dr-hero-rune-svg {
+  width: 248px;
+  height: 248px;
+  color: var(--showcase-col, #e5b85c);
+  opacity: 0.28;
+  animation: arcaneSpin 36s linear infinite;
+}
+
+.dr-hero-mid-layer {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform: translate3d(calc(var(--px) * 9px), calc(var(--py) * 7px), 0);
+  transition: transform 0.16s ease-out;
+}
+
+.dr-hero-showcase .dr-live-canvas {
+  transform: translate(calc(-50% + var(--px) * 16px), calc(-50% + var(--py) * 12px));
+  transition: transform 0.16s ease-out;
+}
+
+.dr-hero-hint {
+  font-size: 11px;
+  color: #9e96b2;
+  margin-bottom: 10px;
+  letter-spacing: 0.02em;
+}
+
+/* 2.5D Card Parallax layer harmony on Đàn Rồng */
+.my-d-card .dc-rune-ring {
+  transform: translate3d(calc(var(--px, 0) * -8px), calc(var(--py, 0) * -6px), 0);
+}
+
+.my-d-card .dr-live-host {
+  transform: translate3d(calc(var(--px, 0) * 6px), calc(var(--py, 0) * 5px), 0);
+  transition: transform 0.18s ease-out;
+  cursor: pointer;
+}
 
 .dr-live-canvas {
   position: absolute;
@@ -481,7 +832,7 @@
   height: 124%;
   transform: translate(-50%, -50%);
   pointer-events: none;
-  z-index: 3;
+  z-index: 5;
 }
 
 .live-anim-pill {
@@ -512,4 +863,102 @@
   padding: 6px;
   background: radial-gradient(circle at 50% 45%, rgba(229, 184, 92, 0.18), rgba(11, 9, 20, 0.88) 72%);
   border: 1px solid rgba(229, 184, 92, 0.34);
+}
+
+/* ==================== COMBAT REPLAY HIT JUICE (LUNGE, HIT-FLASH, SHAKE, DMG POP) ==================== */
+@keyframes combatLungeRight {
+  0% { transform: translateX(0) scale(1); }
+  35% { transform: translateX(26px) scale(1.08); }
+  100% { transform: translateX(0) scale(1); }
+}
+
+@keyframes combatLungeLeft {
+  0% { transform: translateX(0) scale(1); }
+  35% { transform: translateX(-26px) scale(1.08); }
+  100% { transform: translateX(0) scale(1); }
+}
+
+@keyframes combatHitFlash {
+  0% { transform: translateX(0); filter: brightness(1); }
+  20% { transform: translateX(-6px); filter: brightness(2.2) saturate(0.4); }
+  45% { transform: translateX(6px); filter: brightness(1.6) drop-shadow(0 0 12px #f87171); }
+  70% { transform: translateX(-3px); filter: brightness(1.2); }
+  100% { transform: translateX(0); filter: brightness(1); }
+}
+
+@keyframes replayStageShake {
+  0%, 100% { transform: translate(0, 0); }
+  20% { transform: translate(-4px, 2px); }
+  40% { transform: translate(4px, -2px); }
+  65% { transform: translate(-2px, 1px); }
+}
+
+@keyframes dmgFloatUp {
+  0% { transform: translate(-50%, 6px) scale(0.7); opacity: 0; }
+  22% { transform: translate(-50%, -10px) scale(1.14); opacity: 1; }
+  75% { transform: translate(-50%, -26px) scale(1); opacity: 1; }
+  100% { transform: translate(-50%, -38px) scale(0.92); opacity: 0; }
+}
+
+.fighter-card {
+  position: relative;
+  overflow: visible;
+}
+
+.fighter-card.is-attacking-right {
+  z-index: 4;
+  animation: combatLungeRight 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+  border-color: rgba(250, 204, 21, 0.72);
+  box-shadow: 0 0 22px rgba(250, 204, 21, 0.28);
+}
+
+.fighter-card.is-attacking-left {
+  z-index: 4;
+  animation: combatLungeLeft 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+  border-color: rgba(250, 204, 21, 0.72);
+  box-shadow: 0 0 22px rgba(250, 204, 21, 0.28);
+}
+
+.fighter-card.is-hit img {
+  animation: combatHitFlash 0.38s ease-out;
+}
+
+.fighter-card.is-hit {
+  border-color: rgba(248, 113, 113, 0.85);
+  box-shadow: 0 0 20px rgba(239, 68, 68, 0.35);
+}
+
+.replay-arena-backdrop.is-shaking {
+  animation: replayStageShake 0.28s ease-out;
+}
+
+.combat-dmg-pop {
+  position: absolute;
+  left: 34px;
+  top: -6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(127, 29, 29, 0.92);
+  border: 1px solid #fca5a5;
+  color: #fef08a;
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  pointer-events: none;
+  z-index: 10;
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.6);
+  animation: dmgFloatUp 0.75s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.combat-dmg-pop.crit {
+  background: linear-gradient(135deg, #b91c1c, #f59e0b);
+  border-color: #fef08a;
+  color: #ffffff;
+  font-size: 13.5px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dr-sprite-stage, .dr-ground-shadow, .dr-foil-mask, .dr-hero-rune-svg, .d-img-wrap img {
+    animation: none !important;
+  }
 }

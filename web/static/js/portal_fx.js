@@ -117,6 +117,8 @@
       const card = e.target && e.target.closest ? e.target.closest('.my-d-card, .d-card') : null;
       if (activeCard && activeCard !== card) {
         activeCard.style.transform = '';
+        activeCard.style.setProperty('--px', '0');
+        activeCard.style.setProperty('--py', '0');
       }
       activeCard = card;
       if (!card) return;
@@ -126,6 +128,8 @@
       const py = (e.clientY - r.top) / r.height;
       card.style.setProperty('--mx', `${(px * 100).toFixed(1)}%`);
       card.style.setProperty('--my', `${(py * 100).toFixed(1)}%`);
+      card.style.setProperty('--px', ((px - 0.5) * 2).toFixed(3));
+      card.style.setProperty('--py', ((py - 0.5) * 2).toFixed(3));
       const rx = (0.5 - py) * 5.5;
       const ry = (px - 0.5) * 6.5;
       card.style.transform = `perspective(950px) rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg) translateY(-4px)`;
@@ -135,6 +139,8 @@
       if (!activeCard) return;
       if (!e.relatedTarget || !activeCard.contains(e.relatedTarget)) {
         activeCard.style.transform = '';
+        activeCard.style.setProperty('--px', '0');
+        activeCard.style.setProperty('--py', '0');
         activeCard = null;
       }
     });

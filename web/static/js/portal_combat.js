@@ -70,19 +70,38 @@
 
     function renderFrame(idx) {
       const f = frames[idx] || null;
+      const prevF = idx > 0 ? frames[idx - 1] : null;
       const isFinal = !f || idx >= frames.length - 1;
       const p1Active = f ? f.p1_active : 0;
       const p2Active = f ? f.p2_active : 0;
 
-      const renderSide = (units, snapArr, activeIdx) => units.map((u, i) => {
+      const calcDeltas = (units, snapArr, prevArr) => units.map((u, i) => {
+        const curHp = snapArr ? Math.max(0, Number(snapArr[i].hp)) : Math.max(0, Number(u.hp));
+        const oldHp = prevArr ? Math.max(0, Number(prevArr[i].hp)) : Math.max(0, Number(u.max_hp || u.hp));
+        return idx > 0 ? Math.max(0, oldHp - curHp) : 0;
+      });
+
+      const p1Deltas = calcDeltas(replay.p1_team, f ? f.p1 : null, prevF ? prevF.p1 : null);
+      const p2Deltas = calcDeltas(replay.p2_team, f ? f.p2 : null, prevF ? prevF.p2 : null);
+      const p1TookDmg = p1Deltas.some(d => d > 0);
+      const p2TookDmg = p2Deltas.some(d => d > 0);
+      const stageShakeCls = (p1TookDmg || p2TookDmg) ? 'is-shaking' : '';
+
+      const renderSide = (units, snapArr, activeIdx, deltas, didAttack, sideDir) => units.map((u, i) => {
         const snap = snapArr ? snapArr[i] : { hp: u.hp, max_hp: u.max_hp, alive: u.hp > 0, titan_shield: u.titan_shield };
         const hp = Math.max(0, Number(snap.hp));
         const maxHp = Math.max(1, Number(snap.max_hp || u.max_hp));
         const pct = Math.min(100, Math.round((hp / maxHp) * 100));
         const barCls = pct <= 25 ? 'low' : (pct <= 55 ? 'mid' : '');
         const actCls = (snap.alive && i === activeIdx) ? 'active-fighter' : (!snap.alive ? 'ko' : '');
+        const dmg = deltas[i] || 0;
+        const hitCls = dmg > 0 ? 'is-hit' : '';
+        const atkCls = (didAttack && snap.alive && i === activeIdx) ? (sideDir === 'right' ? 'is-attacking-right' : 'is-attacking-left') : '';
+        const isBig = dmg >= maxHp * 0.24;
+        const dmgBadge = dmg > 0 ? `<span class="combat-dmg-pop ${isBig ? 'crit' : ''}">-${fmtNum(dmg)}</span>` : '';
         return `
-          <div class="fighter-card ${actCls}">
+          <div class="fighter-card ${actCls} ${hitCls} ${atkCls}">
+            ${dmgBadge}
             <img src="${esc(u.sprite)}" alt="${esc(u.name_vi)}" class="${u.is_shiny ? 'shiny-img' : ''}">
             <div style="flex:1;min-width:0;">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:4px;">
@@ -95,8 +114,8 @@
           </div>`;
       }).join('');
 
-      const p1Html = renderSide(replay.p1_team, f ? f.p1 : null, p1Active);
-      const p2Html = renderSide(replay.p2_team, f ? f.p2 : null, p2Active);
+      const p1Html = renderSide(replay.p1_team, f ? f.p1 : null, p1Active, p1Deltas, p2TookDmg, 'right');
+      const p2Html = renderSide(replay.p2_team, f ? f.p2 : null, p2Active, p2Deltas, p1TookDmg, 'left');
 
       const shownLogs = [];
       for (let k = 0; k <= idx && k < frames.length; k++) {
@@ -119,7 +138,7 @@
             <h2 style="color:#fde047;margin:0;font-size:18px;">⚔️ ${esc(headline)}</h2>
             <span class="hub-chip">Hiệp ${Math.min(idx + 1, Math.max(1, frames.length))} / ${Math.max(1, frames.length)}</span>
           </div>
-          <div class="replay-arena-backdrop">
+          <div class="replay-arena-backdrop ${stageShakeCls}">
             <div class="replay-vs-grid" style="margin:0;">
               <div>
                 <div style="font-size:12px;font-weight:800;color:#6ee7b7;margin-bottom:6px;">${esc(replay.p1_name)}</div>

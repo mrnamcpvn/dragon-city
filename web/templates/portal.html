@@ -397,7 +397,7 @@
 </style>
 <link rel="stylesheet" href="/static/css/portal-theme.css?v=6">
 <link rel="stylesheet" href="/static/css/portal-world-game.css?v=6">
-<link rel="stylesheet" href="/static/css/portal-stages.css?v=8">
+<link rel="stylesheet" href="/static/css/portal-stages.css?v=9">
 <script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/4.0.0/model-viewer.min.js"></script>
 </head>
 <body>
@@ -705,14 +705,14 @@
   <div class="hatch-modal-card" id="hatch-modal-body"></div>
 </div>
 
-<script src="/static/js/portal_fx.js?v=4"></script>
+<script src="/static/js/portal_fx.js?v=9"></script>
 <script src="/static/js/portal_world.js?v=4"></script>
 <script src="/static/js/portal_auction.js?v=7"></script>
 <script src="/static/js/portal_progression.js?v=7"></script>
-<script src="/static/js/portal_combat.js?v=7"></script>
+<script src="/static/js/portal_combat.js?v=9"></script>
 <script src="/static/js/portal_social.js?v=7"></script>
 <script src="/static/js/portal_trade.js?v=7"></script>
-<script src="/static/js/portal_live_dragon.js?v=8"></script>
+<script src="/static/js/portal_live_dragon.js?v=9"></script>
 <script>
 let ALL_DRAGONS = [];
 let CURRENT_MODAL_DRAGON = null;
@@ -1410,7 +1410,7 @@ function renderBook() {
   document.getElementById('book-count').textContent = `Hiển thị ${filtered.length} / ${ALL_DRAGONS.length} loài Rồng`;
   const grid = document.getElementById('book-grid');
   grid.innerHTML = filtered.map(d => `
-    <div class="d-card" style="border-color:${d.rarity_border}" onclick="openDragon('${d.id}')">
+    <div class="d-card" data-rarity="${d.rarity}" style="border-color:${d.rarity_border};--el-col:${(d.elements && d.elements[0] && d.elements[0].color) || d.rarity_color}" onclick="openDragon('${d.id}')">
       <div class="d-top">
         <span>#${d.id} • GĐ ${d.phase}</span>
         <span class="rar-pill" style="background:${d.rarity_color}">${d.rarity}</span>
@@ -1461,6 +1461,7 @@ function drawModal() {
   const mb = document.getElementById('d-modal-body');
   mb.style.gridTemplateColumns = '';
   const activeGlb = MODAL_LOCAL_GLB_URL || d.model_3d || '';
+  const showcaseCol = (d.elements && d.elements[0] && d.elements[0].color) || d.rarity_color || '#e5b85c';
   const mediaHtml = (MODAL_VIEW_3D && activeGlb)
     ? `<div class="dr-3d-stage">
          <model-viewer
@@ -1476,7 +1477,20 @@ function drawModal() {
          </model-viewer>
          <div style="font-size:11px;color:#f6d58e;margin-top:4px;">Kéo để xoay 360° • Cuộn để phóng to/thu nhỏ</div>
        </div>`
-    : `<img class="m-sprite ${MODAL_SHINY ? 'shiny' : ''}" src="${d.sprites[MODAL_STAGE]}" alt="${d.name_vi}">`;
+    : `<div class="dr-hero-showcase" style="--showcase-col:${escP(showcaseCol)};" title="Nhấp vào rồng để tương tác">
+         <div class="dr-hero-bg-layer">
+           <svg class="dr-hero-rune-svg" viewBox="0 0 160 160" fill="none" stroke="currentColor">
+             <circle cx="80" cy="80" r="72" stroke-width="1.2" stroke-dasharray="5 6"/>
+             <circle cx="80" cy="80" r="54" stroke-width="1"/>
+             <polygon points="80,14 137,113 23,113" stroke-width="0.9"/>
+             <polygon points="80,146 23,47 137,47" stroke-width="0.9"/>
+           </svg>
+         </div>
+         <div class="dr-hero-mid-layer">
+           <img class="m-sprite ${MODAL_SHINY ? 'shiny' : ''}" src="${d.sprites[MODAL_STAGE]}" alt="${d.name_vi}">
+         </div>
+       </div>
+       <div class="dr-hero-hint">Di chuột tạo chiều sâu 2.5D • Chạm rồng để tương tác</div>`;
   mb.innerHTML = `
     <button class="close-btn" onclick="closeModal()">✕</button>
     <div style="text-align:center;">
