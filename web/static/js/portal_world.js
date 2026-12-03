@@ -1,6 +1,17 @@
 /* Island, Farm Garden & Full Dragon Sanctuary Controller for Dragon Realm Portal V2 */
 (function () {
-  const { esc, fmtNum, fmtCountdown, toast, burst, apiJson, showCelebModal } = window.DRFX;
+  const { esc, fmtNum, fmtCompact, fmtCountdown, toast, burst, apiJson, showCelebModal } = window.DRFX;
+
+  const SVG = {
+    pencil: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>`,
+    sword: `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="14.5 17.5 3 6 3 3 6 3 17.5 14.5"/><line x1="13" y1="19" x2="19" y2="13"/><line x1="16" y1="16" x2="20" y2="20"/></svg>`,
+    heart: `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#f87171" stroke-width="2.2"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>`,
+    coin: `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#e5b85c" stroke-width="2.2"><circle cx="12" cy="12" r="9"/><path d="M12 7v10"/></svg>`,
+    spark: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l2.4 7.2L22 12l-7.6 2.8L12 22l-2.4-7.2L2 12l7.6-2.8z"/></svg>`,
+    home: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>`,
+    recall: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>`,
+    runeRing: `<svg class="dc-rune-ring" viewBox="0 0 160 160" fill="none" stroke="currentColor"><circle cx="80" cy="80" r="72" stroke-width="1" stroke-dasharray="4 6"/><circle cx="80" cy="80" r="56" stroke-width="0.9" stroke-opacity="0.7"/><polygon points="80,14 137,113 23,113" stroke-width="0.8" stroke-opacity="0.5"/><polygon points="80,146 23,47 137,47" stroke-width="0.8" stroke-opacity="0.5"/></svg>`,
+  };
 
   let WORLD_DATA = null;
   let ACTIVE_ISLAND_SLOT = 1;
@@ -415,16 +426,31 @@
          </div>`
       : '';
 
-    const headerHtml = `
-      <div class="hub-hero" style="margin-bottom:14px;">
+    const champ = (DRAGONS_FULL.dragons || []).slice().sort((a, b) => (b.power || 0) - (a.power || 0))[0];
+    const champHtml = champ ? `
+      <div class="hub-champion-spotlight">
+        <img src="${esc(champ.sprite)}" alt="${esc(champ.name_display)}" class="${champ.is_shiny ? 'shiny-img' : ''}">
         <div>
-          <h2 style="margin:0;">Thánh Điện Nuôi Rồng, Tăng Sao &amp; Triệu Hồi</h2>
+          <div style="font-size:10.5px;text-transform:uppercase;letter-spacing:0.08em;color:#e5b85c;font-weight:700;">Chủ Lực Đàn Rồng</div>
+          <div style="font-family:var(--font-display);font-size:16.5px;font-weight:700;color:#f6f2eb;">${esc(champ.name_display)}</div>
+          <div style="font-size:12px;color:#b6aec4;">Lv.${champ.level}${champ.stars ? ' • ' + champ.stars + '★' : ''} • <b style="color:#f6d58e;">${fmtNum(champ.power)} LC</b></div>
+        </div>
+      </div>` : '';
+
+    const headerHtml = `
+      <div class="hub-hero" style="margin-bottom:16px;">
+        <div>
+          <h2 style="margin:0;">Thánh Điện Nuôi Rồng &amp; Tăng Sao</h2>
+          <div class="hub-hero-lead">Huấn luyện cấp độ, khai mở sao rồng và khảm ngọc tăng sức mạnh chiến đấu</div>
           <div class="hub-stats-row">
             <span class="hub-chip">Tổng đàn rồng: <b>${DRAGONS_FULL.dragons.length}</b></span>
             <span class="hub-chip">${DRAGONS_FULL.happy_hour ? '<b style="color:#34d399 !important;">Happy Hour Cuối Tuần: Dùng tới 99 Mảnh Vạn Năng</b>' : 'Mảnh Vạn Năng: tối đa 20% (Cuối tuần 99!)'}</span>
           </div>
         </div>
-        <button class="btn-rpg hab" onclick="autoPlacePortalDragons(this)">Tự Động Xếp Kho Lên Chuồng</button>
+        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+          ${champHtml}
+          <button class="btn-rpg hab" onclick="autoPlacePortalDragons(this)">Tự Động Xếp Chuồng</button>
+        </div>
       </div>
       ${trainingBannerHtml}
       <div class="sanctuary-subtabs">
@@ -436,19 +462,24 @@
     if (DRAGON_SUBTAB === 'summon') {
       const sCards = DRAGONS_FULL.summon_list.length
         ? DRAGONS_FULL.summon_list.map(s => `
-            <div class="my-d-card" style="--rar-col:${esc(s.rarity_color)};">
-              <div style="display:flex;justify-content:space-between;align-items:center;">
-                <span class="rar-pill" style="background:${esc(s.rarity_color)};">${esc(s.rarity)}</span>
-                <span style="font-size:12px;color:#94a3b8;">#${esc(s.species_id)}</span>
+            <div class="my-d-card rar-${esc(s.rarity)}" style="--rar-col:${esc(s.rarity_color)};">
+              <div class="dc-stage">
+                ${SVG.runeRing}
+                <div class="dc-top-bar">
+                  <span class="dc-rar-tag">${esc(s.rarity)}</span>
+                  <span class="dc-id-pill">#${esc(s.species_id)}</span>
+                </div>
+                <div class="dc-art-wrap"><img src="${esc(s.sprite)}" alt="${esc(s.name_vi)}"></div>
               </div>
-              <div class="my-d-hero"><img src="${esc(s.sprite)}" alt="${esc(s.name_vi)}"></div>
-              <div style="font-weight:900;font-size:15px;color:#fff;margin-bottom:6px;">${esc(s.name_vi)}</div>
-              <div style="font-size:12px;color:#cbd5e1;margin-bottom:8px;">
-                Mảnh: <b style="color:#fde047;">${s.own_orbs}</b> ${s.usable_joker ? `+ <b style="color:#38bdf8;">${s.usable_joker} 🃏</b>` : ''} / <b>${s.cost_orbs}</b>
+              <div class="dc-body">
+                <div class="dc-name">${esc(s.name_vi)}</div>
+                <div style="font-size:12.5px;color:#b6aec4;">
+                  Mảnh hiện có: <b style="color:#f6d58e;">${s.own_orbs}</b>${s.usable_joker ? ` + <b style="color:#7dd3fc;">${s.usable_joker} Vạn Năng</b>` : ''} / <b>${s.cost_orbs}</b>
+                </div>
+                <button class="btn-rpg ${s.can_summon ? 'empower' : ''}" style="width:100%;" ${s.can_summon ? '' : 'disabled'} onclick="summonPortalDragon('${esc(s.species_id)}', this)">
+                  ${s.can_summon ? 'Triệu Hồi Vào Nhà Ấp' : `Còn thiếu ${Math.max(0, s.cost_orbs - s.own_orbs - s.usable_joker)} Mảnh`}
+                </button>
               </div>
-              <button class="btn-rpg ${s.can_summon ? 'empower' : ''}" style="width:100%;" ${s.can_summon ? '' : 'disabled'} onclick="summonPortalDragon('${esc(s.species_id)}', this)">
-                ${s.can_summon ? '🔮 Triệu Hồi Vào Nhà Ấp!' : `Còn thiếu ${Math.max(0, s.cost_orbs - s.own_orbs - s.usable_joker)} Mảnh`}
-              </button>
             </div>`).join('')
         : `<div class="live-card">Hiện bạn chưa có Mảnh Rồng riêng nào trong túi. Hãy Phân Rã rồng trùng hoặc đi Đấu Giá / Phó Bản để kiếm Mảnh!</div>`;
       root.innerHTML = `${headerHtml}<div class="my-dragon-grid">${sCards}</div>`;
@@ -457,17 +488,22 @@
 
     if (DRAGON_SUBTAB === 'shop') {
       const gCards = DRAGONS_FULL.gold_shop.map(g => `
-        <div class="my-d-card" style="--rar-col:#38bdf8;">
-          <div style="display:flex;justify-content:space-between;align-items:center;">
-            <span class="hub-chip">${esc(g.element_emoji)} ${esc(g.element_name)}</span>
-            <span style="font-size:12px;color:#94a3b8;">#${esc(g.species_id)}</span>
+        <div class="my-d-card" style="--rar-col:#e5b85c;">
+          <div class="dc-stage">
+            ${SVG.runeRing}
+            <div class="dc-top-bar">
+              <span class="hub-chip">${esc(g.element_emoji)} ${esc(g.element_name)}</span>
+              <span class="dc-id-pill">#${esc(g.species_id)}</span>
+            </div>
+            <div class="dc-art-wrap"><img src="${esc(g.sprite)}" alt="${esc(g.name_vi)}"></div>
           </div>
-          <div class="my-d-hero"><img src="${esc(g.sprite)}" alt="${esc(g.name_vi)}"></div>
-          <div style="font-weight:900;font-size:15px;color:#fff;margin-bottom:4px;">${esc(g.name_vi)}</div>
-          <div style="font-size:12px;color:#94a3b8;margin-bottom:8px;">Yêu cầu: Mở Đảo #${g.min_islands}</div>
-          <button class="btn-rpg ${g.unlocked ? 'feed' : ''}" style="width:100%;" ${g.unlocked ? '' : 'disabled'} onclick="buyGoldPortalDragon('${esc(g.species_id)}', this)">
-            ${g.unlocked ? `🥚 Mua Trứng (${fmtNum(g.cost_gold)} 🪙)` : `🔒 Cần Đảo #${g.min_islands}`}
-          </button>
+          <div class="dc-body">
+            <div class="dc-name">${esc(g.name_vi)}</div>
+            <div style="font-size:12px;color:#b6aec4;">Yêu cầu: Mở Đảo #${g.min_islands}</div>
+            <button class="btn-rpg ${g.unlocked ? 'feed' : ''}" style="width:100%;" ${g.unlocked ? '' : 'disabled'} onclick="buyGoldPortalDragon('${esc(g.species_id)}', this)">
+              ${g.unlocked ? `Mua Trứng • ${fmtNum(g.cost_gold)} Vàng` : `Cần mở Đảo #${g.min_islands}`}
+            </button>
+          </div>
         </div>`).join('');
       root.innerHTML = `${headerHtml}<div class="my-dragon-grid">${gCards}</div>`;
       return;
@@ -508,70 +544,82 @@
       </div>`;
 
     const cardsHtml = filtered.map(d => {
-      const starsStr = d.stars > 0 ? '★'.repeat(d.stars) + '☆'.repeat(5 - d.stars) : '☆☆☆☆☆';
+      const starsHtml = Array.from({ length: 5 }, (_, i) =>
+        i < d.stars ? '<span>★</span>' : '<span class="star-off">★</span>'
+      ).join('');
       const habBadge = d.habitat_info
-        ? `🏝️ Đảo #${d.habitat_info.island_slot} • ${esc(d.habitat_info.element_emoji)} Ô #${d.habitat_info.grid_slot}`
-        : `📦 Trong Kho (Chưa xếp chuồng)`;
+        ? `<span class="dc-loc">Đảo #${d.habitat_info.island_slot} · Ô #${d.habitat_info.grid_slot}</span>`
+        : `<span class="dc-loc stored">Trong Kho</span>`;
       const emp = d.empower_info;
-      const empLabel = emp.next_star === null
-        ? '👑 MAX 5★'
-        : `⭐ Lên ${emp.next_star}★ (${emp.own_orbs}${emp.usable_joker ? '+' + emp.usable_joker + '🃏' : ''}/${emp.orb_cost})`;
+      const empHave = emp.own_orbs + (emp.usable_joker || 0);
+      const empMain = emp.next_star === null ? 'MAX 5★' : `Lên ${emp.next_star}★`;
+      const empSub = emp.next_star === null ? 'Tối đa' : `${empHave}/${emp.orb_cost} mảnh`;
 
       const fc = d.feed_costs;
       const isMaxLv = d.level >= DRAGONS_FULL.max_level;
       const rankPill = d.rank && d.rank.code !== 'UNRANKED'
-        ? `<span class="hub-chip" style="padding:2px 7px;font-size:10.5px;">${esc(d.rank.emoji)} ${esc(d.rank.short_label)}</span>`
+        ? `<span class="hub-chip" style="padding:2px 7px;font-size:10px;">${esc(d.rank.short_label)}</span>`
         : '';
-      const perkPills = (d.perks || []).map(pk => {
-        const iconMap = { phoenix: '🔥', damage: '⚔️', health: '❤️', breeding: '🥚' };
-        return `<span class="hub-chip" style="padding:2px 7px;font-size:10.5px;border-color:#fde04766;">${iconMap[pk.perk_type] || '💎'} Lv.${pk.perk_level}</span>`;
-      }).join('');
+      const perkPills = (d.perks || []).map(pk =>
+        `<span class="hub-chip" style="padding:2px 7px;font-size:10px;border-color:rgba(229,184,92,0.45);">Ngọc Lv.${pk.perk_level}</span>`
+      ).join('');
       return `
-        <div class="my-d-card" style="--rar-col:${esc(d.rarity_color)};">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
-            <span class="rar-pill" style="background:${esc(d.rarity_color)};font-size:11px;font-weight:900;">${esc(d.rarity)} • Lv.${d.level}</span>
-            <span class="star-ribbon">${starsStr}</span>
+        <div class="my-d-card rar-${esc(d.rarity)}" style="--rar-col:${esc(d.rarity_color)};">
+          <div class="dc-stage">
+            ${SVG.runeRing}
+            <div class="dc-top-bar">
+              <span class="dc-rar-tag">${esc(d.rarity)} · Lv.${d.level}</span>
+              <span class="dc-stars">${starsHtml}</span>
+            </div>
+            <div class="dc-art-wrap">
+              <img src="${esc(d.sprite)}" alt="${esc(d.name_display)}" class="${d.is_shiny ? 'shiny-img' : ''}">
+            </div>
+            <div class="dc-stage-foot">
+              <span class="dc-id-pill">#${esc(d.species_id)}${d.is_shiny ? ' · SHINY' : ''}</span>
+              <span class="dc-power-pill">${SVG.sword} ${fmtNum(d.power)}</span>
+            </div>
           </div>
-          <div class="my-d-hero">
-            <img src="${esc(d.sprite)}" alt="${esc(d.name_display)}" class="${d.is_shiny ? 'shiny-img' : ''}">
-            <span style="position:absolute;bottom:6px;left:8px;font-size:11px;font-weight:800;color:#cbd5e1;">#${esc(d.species_id)} ${d.is_shiny ? '✨ SHINY' : ''}</span>
-            <span style="position:absolute;bottom:6px;right:8px;font-size:11px;font-weight:800;color:#fde047;">⚔️ ${fmtNum(d.power)}</span>
-          </div>
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
-            <div style="font-weight:900;font-size:15px;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(d.name_display)}</div>
-            <button title="Đổi biệt danh rồng" style="background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.14);color:#cbd5e1;border-radius:7px;padding:2px 6px;font-size:11px;cursor:pointer;flex-shrink:0;" onclick="openRenameDragonModal('${esc(d.dragon_uid)}')">✏️</button>
-          </div>
-          <div style="display:flex;gap:4px;flex-wrap:wrap;margin:5px 0;">
-            ${d.elements_detail.map(e => `<span class="el-mini" style="background:${esc(e.color)}cc;">${esc(e.emoji)} ${esc(e.name_vi)}</span>`).join('')}
-            ${rankPill}${perkPills}
-          </div>
-          <div class="stat-mini-row">
-            <div class="stat-mini-box">❤️ HP<b>${fmtNum(d.stats.hp)}</b></div>
-            <div class="stat-mini-box">⚔️ ATK<b>${fmtNum(d.stats.atk)}</b></div>
-            <div class="stat-mini-box">🪙/phút<b>+${fmtNum(d.gold_per_min)}</b></div>
-          </div>
-          <div style="font-size:11.5px;color:${d.habitat_info ? '#7dd3fc' : '#fbbf24'};margin-bottom:6px;font-weight:700;">${habBadge}</div>
-          <div class="action-btn-row">
-            <button class="btn-rpg feed" ${isMaxLv ? 'disabled' : ''} onclick="feedPortalDragon('${esc(d.dragon_uid)}', 1, this)">
-              ${isMaxLv ? 'MAX Lv' : `🍖 +1 Lv (${fmtNum(fc.plus_1)})`}
-            </button>
-            <button class="btn-rpg feed" ${isMaxLv ? 'disabled' : ''} onclick="feedPortalDragon('${esc(d.dragon_uid)}', ${fc.plus_5_levels || 1}, this)">
-              ${isMaxLv ? 'Lv.40' : `🍖 +${fc.plus_5_levels} Lv (${fmtNum(fc.plus_5)})`}
-            </button>
-            <button class="btn-rpg empower" ${emp.can_empower ? '' : 'disabled'} onclick="empowerPortalDragon('${esc(d.dragon_uid)}', this)">
-              ${empLabel}
-            </button>
-          </div>
-          <div class="action-btn-row" style="margin-top:6px;">
-            <button class="btn-rpg" style="background:linear-gradient(135deg,#4f46e5,#7c3aed);border-color:transparent;" onclick="openDragonArmoryModal('${esc(d.dragon_uid)}')">
-              🔮 Ngọc &amp; Skill
-            </button>
-            <button class="btn-rpg hab" onclick="openDragonHabitatModal('${esc(d.dragon_uid)}')">
-              🏡 Chuồng
-            </button>
-            <button class="btn-rpg recall" onclick="recallPortalDragon('${esc(d.dragon_uid)}', this)">
-              ♻️ Phân Rã
-            </button>
+
+          <div class="dc-body">
+            <div class="dc-title-row">
+              <div class="dc-name" title="${esc(d.name_display)}">${esc(d.name_display)}</div>
+              <button class="dc-icon-btn" title="Đổi biệt danh rồng" onclick="openRenameDragonModal('${esc(d.dragon_uid)}')">${SVG.pencil}</button>
+            </div>
+
+            <div class="dc-meta-row">
+              <div class="dc-els">
+                ${d.elements_detail.map(e => `<span class="el-mini" style="background:${esc(e.color)}cc;">${esc(e.emoji)} ${esc(e.name_vi)}</span>`).join('')}
+                ${rankPill}${perkPills}
+              </div>
+              ${habBadge}
+            </div>
+
+            <div class="dc-stats-bar">
+              <div class="dc-stat"><span class="dc-stat-lbl">${SVG.heart} HP</span><b>${fmtNum(d.stats.hp)}</b></div>
+              <div class="dc-stat"><span class="dc-stat-lbl">${SVG.sword} ATK</span><b>${fmtNum(d.stats.atk)}</b></div>
+              <div class="dc-stat"><span class="dc-stat-lbl">${SVG.coin} /Phút</span><b>+${fmtNum(d.gold_per_min)}</b></div>
+            </div>
+
+            <div class="dc-primary-actions">
+              <button class="dc-btn-up feed" ${isMaxLv ? 'disabled' : ''} title="Tốn ${fmtNum(fc.plus_1)} Trái Cây" onclick="feedPortalDragon('${esc(d.dragon_uid)}', 1, this)">
+                <span class="act-main">${isMaxLv ? 'MAX' : '+1 Cấp'}</span>
+                <span class="act-cost">${isMaxLv ? 'Lv.40' : fmtCompact(fc.plus_1)}</span>
+              </button>
+              <button class="dc-btn-up feed" ${isMaxLv ? 'disabled' : ''} title="Tốn ${fmtNum(fc.plus_5)} Trái Cây" onclick="feedPortalDragon('${esc(d.dragon_uid)}', ${fc.plus_5_levels || 1}, this)">
+                <span class="act-main">${isMaxLv ? 'MAX' : `+${fc.plus_5_levels} Cấp`}</span>
+                <span class="act-cost">${isMaxLv ? 'Lv.40' : fmtCompact(fc.plus_5)}</span>
+              </button>
+              <button class="dc-btn-up ${emp.can_empower ? 'empower-ready' : 'empower-wait'}" ${emp.can_empower ? '' : 'disabled'} onclick="empowerPortalDragon('${esc(d.dragon_uid)}', this)">
+                <span class="act-main">${empMain}</span>
+                <span class="act-cost">${empSub}</span>
+              </button>
+            </div>
+
+            <div class="dc-util-strip">
+              <button class="dc-util-btn" onclick="openDragonArmoryModal('${esc(d.dragon_uid)}')">${SVG.spark}<span>Ngọc &amp; Skill</span></button>
+              <button class="dc-util-btn" onclick="openDragonHabitatModal('${esc(d.dragon_uid)}')">${SVG.home}<span>Chuồng</span></button>
+              <button class="dc-util-btn danger" onclick="recallPortalDragon('${esc(d.dragon_uid)}', this)">${SVG.recall}<span>Phân Rã</span></button>
+            </div>
           </div>
         </div>`;
     }).join('');

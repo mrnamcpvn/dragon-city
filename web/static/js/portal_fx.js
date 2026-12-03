@@ -12,6 +12,13 @@
     return Number(n || 0).toLocaleString('en-US');
   }
 
+  function fmtCompact(n) {
+    const v = Number(n || 0);
+    if (v >= 1_000_000) return (v / 1_000_000).toFixed(v >= 10_000_000 ? 1 : 2).replace(/\.0+$/, '') + 'M';
+    if (v >= 10_000) return (v / 1_000).toFixed(v >= 100_000 ? 0 : 1).replace(/\.0$/, '') + 'K';
+    return v.toLocaleString('en-US');
+  }
+
   function fmtCountdown(sec) {
     const s = Math.max(0, Math.floor(Number(sec || 0)));
     if (s <= 0) return '00:00:00';
@@ -100,5 +107,97 @@
     bg.classList.add('open');
   }
 
-  window.DRFX = { esc, fmtNum, fmtCountdown, toast, burst, apiJson, showCelebModal };
+  function initCardFoilSpells() {
+    const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduceMotion) return;
+    let activeCard = null;
+
+    document.addEventListener('pointermove', (e) => {
+      if (e.pointerType === 'touch') return;
+      const card = e.target && e.target.closest ? e.target.closest('.my-d-card, .d-card') : null;
+      if (activeCard && activeCard !== card) {
+        activeCard.style.transform = '';
+      }
+      activeCard = card;
+      if (!card) return;
+      const r = card.getBoundingClientRect();
+      if (!r.width || !r.height) return;
+      const px = (e.clientX - r.left) / r.width;
+      const py = (e.clientY - r.top) / r.height;
+      card.style.setProperty('--mx', `${(px * 100).toFixed(1)}%`);
+      card.style.setProperty('--my', `${(py * 100).toFixed(1)}%`);
+      const rx = (0.5 - py) * 5.5;
+      const ry = (px - 0.5) * 6.5;
+      card.style.transform = `perspective(950px) rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg) translateY(-4px)`;
+    }, { passive: true });
+
+    document.addEventListener('pointerout', (e) => {
+      if (!activeCard) return;
+      if (!e.relatedTarget || !activeCard.contains(e.relatedTarget)) {
+        activeCard.style.transform = '';
+        activeCard = null;
+      }
+    });
+  }
+
+  function initAmbientEmbers() {
+    const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduceMotion || document.getElementById('dr-ember-canvas')) return;
+    const canvas = document.createElement('canvas');
+    canvas.id = 'dr-ember-canvas';
+    document.body.prepend(canvas);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    let w = 0, h = 0;
+    const resize = () => {
+      w = canvas.width = window.innerWidth;
+      h = canvas.height = window.innerHeight;
+    };
+    resize();
+    window.addEventListener('resize', resize, { passive: true });
+
+    const embers = Array.from({ length: 22 }, () => ({
+      x: Math.random() * w,
+      y: Math.random() * h,
+      r: 0.9 + Math.random() * 1.9,
+      vy: 0.14 + Math.random() * 0.34,
+      vx: (Math.random() - 0.5) * 0.18,
+      alpha: 0.18 + Math.random() * 0.45,
+      hue: Math.random() > 0.25 ? '229, 184, 92' : '167, 139, 250',
+      phase: Math.random() * Math.PI * 2,
+    }));
+
+    let rafId = 0;
+    const tick = (t) => {
+      ctx.clearRect(0, 0, w, h);
+      for (const em of embers) {
+        em.y -= em.vy;
+        em.x += em.vx + Math.sin(t * 0.0008 + em.phase) * 0.14;
+        if (em.y < -10) { em.y = h + 10; em.x = Math.random() * w; }
+        if (em.x < -10) em.x = w + 10;
+        if (em.x > w + 10) em.x = -10;
+        const glow = em.alpha * (0.65 + 0.35 * Math.sin(t * 0.002 + em.phase));
+        ctx.beginPath();
+        ctx.fillStyle = `rgba(${em.hue}, ${glow.toFixed(3)})`;
+        ctx.arc(em.x, em.y, em.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      rafId = requestAnimationFrame(tick);
+    };
+
+    const start = () => { if (!rafId) rafId = requestAnimationFrame(tick); };
+    const stop = () => { if (rafId) { cancelAnimationFrame(rafId); rafId = 0; } };
+    document.addEventListener('visibilitychange', () => (document.hidden ? stop() : start()));
+    start();
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => { initCardFoilSpells(); initAmbientEmbers(); });
+  } else {
+    initCardFoilSpells();
+    initAmbientEmbers();
+  }
+
+  window.DRFX = { esc, fmtNum, fmtCompact, fmtCountdown, toast, burst, apiJson, showCelebModal };
 })();
