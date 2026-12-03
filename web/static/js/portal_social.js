@@ -62,25 +62,19 @@
     const rd = SOCIAL_DATA.raid;
 
     const topHtml = `
-      <div class="hub-hero" style="margin-bottom:14px;">
-        <div>
-          <h2 style="font-size:21px;color:#fde047;margin:0;">🛡️ BANG HỘI, ĐUA RỒNG, NHIỆM VỤ, THÁM HIỂM &amp; TRỘM VƯỜN</h2>
-          <div class="hub-stats-row">
-            <span class="hub-chip">🪙 <b>${fmtNum(p.gold)}</b></span>
-            <span class="hub-chip">🍖 <b>${fmtNum(p.food)}</b></span>
-            <span class="hub-chip">💎 <b>${fmtNum(p.gems)}</b></span>
-            <span class="hub-chip">📅 Chuỗi điểm danh: <b>${q.current_streak}/7</b></span>
-            <span class="hub-chip">🥷 Lượt trộm hôm nay: <b>${rd.attacks_left}/${rd.attacks_max}</b></span>
-          </div>
+      <div class="sanctuary-subtabs" style="align-items:center;justify-content:space-between;">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="island-pill ${SOCIAL_SUBTAB === 'alliance' ? 'active' : ''}" onclick="setSocialSubtab('alliance')">Bang Hội</button>
+          <button class="island-pill ${SOCIAL_SUBTAB === 'race' ? 'active' : ''}" onclick="setSocialSubtab('race')">Đua Rồng</button>
+          <button class="island-pill ${SOCIAL_SUBTAB === 'quests' ? 'active' : ''}" onclick="setSocialSubtab('quests')">Nhiệm Vụ (${q.total_claimable})</button>
+          <button class="island-pill ${SOCIAL_SUBTAB === 'expeditions' ? 'active' : ''}" onclick="setSocialSubtab('expeditions')">Thám Hiểm (${ex.missions.length}/${ex.max_missions})</button>
+          <button class="island-pill ${SOCIAL_SUBTAB === 'raid' ? 'active' : ''}" onclick="setSocialSubtab('raid')">Trộm Vườn (${rd.attacks_left})</button>
         </div>
-        <button class="btn-sm" onclick="loadPortalSocial()">🔄 Làm Mới</button>
-      </div>
-      <div class="sanctuary-subtabs">
-        <button class="island-pill ${SOCIAL_SUBTAB === 'alliance' ? 'active' : ''}" onclick="setSocialSubtab('alliance')">🛡️ Bang Hội</button>
-        <button class="island-pill ${SOCIAL_SUBTAB === 'race' ? 'active' : ''}" onclick="setSocialSubtab('race')">🏁 Đua Rồng</button>
-        <button class="island-pill ${SOCIAL_SUBTAB === 'quests' ? 'active' : ''}" onclick="setSocialSubtab('quests')">📅 Nhiệm Vụ (${q.total_claimable})</button>
-        <button class="island-pill ${SOCIAL_SUBTAB === 'expeditions' ? 'active' : ''}" onclick="setSocialSubtab('expeditions')">🧭 Thám Hiểm (${ex.missions.length}/${ex.max_missions})</button>
-        <button class="island-pill ${SOCIAL_SUBTAB === 'raid' ? 'active' : ''}" onclick="setSocialSubtab('raid')">🥷 Trộm Vườn (${rd.attacks_left})</button>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <span class="hub-chip">Điểm danh: <b>${q.current_streak}/7</b></span>
+          <span class="hub-chip">Trộm vườn: <b>${rd.attacks_left}/${rd.attacks_max}</b></span>
+          <button class="btn-sm sec" onclick="loadPortalSocial()">Làm Mới</button>
+        </div>
       </div>`;
 
     if (SOCIAL_SUBTAB === 'alliance') {
@@ -119,15 +113,26 @@
       root.innerHTML = `
         ${topHtml}
         ${claimCard}
-        <div class="live-card" style="margin-bottom:16px;">
-          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
-            <h3 style="color:#fde047;margin:0;">${esc(al.theme_emoji)} Đại Chiến Chu Kỳ ${esc(al.cycle_id)}: ${esc(al.theme_name)}</h3>
-            <span class="hub-chip">⏳ Còn lại: <b data-social-cd="${al.remaining_sec}">${fmtCountdown(al.remaining_sec)}</b></span>
-          </div>
-          <p style="font-size:12.5px;color:#cbd5e1;margin-top:4px;">${esc(al.theme_desc)} (Đóng góp tối thiểu <b>${al.min_personal_points}</b> điểm để mở Rương cuối chu kỳ)</p>
-          <div class="tug-bar-wrap">
-            <div class="tug-fire" style="width:${firePct}%">${esc(fFire.emoji)} ${fmtNum(fFire.total_points)}</div>
-            <div class="tug-frost" style="width:${100 - firePct}%">${fmtNum(fFrost.total_points)} ${esc(fFrost.emoji)}</div>
+        <div class="alliance-clash-stage">
+          <div class="alliance-split-bg"><div class="side-fire"></div><div class="side-frost"></div></div>
+          <div class="wg-stage-scrim"></div>
+          <div class="wg-stage-inner">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+              <div>
+                <div style="font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:#f6d58e;">Chiến Tuyến Bang Hội • Chu Kỳ ${esc(al.cycle_id)}</div>
+                <h2 style="font-family:var(--font-display);font-size:26px;color:#fef0c7;margin:2px 0 0;">${esc(al.theme_emoji)} ${esc(al.theme_name)}</h2>
+              </div>
+              <span class="hub-chip">Còn lại: <b data-social-cd="${al.remaining_sec}">${fmtCountdown(al.remaining_sec)}</b></span>
+            </div>
+            <p style="font-size:12.5px;color:#d6d0e3;margin-top:6px;">${esc(al.theme_desc)} (Đóng góp tối thiểu <b style="color:#f6d58e;">${al.min_personal_points}</b> điểm để mở Rương cuối chu kỳ)</p>
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px;font-family:var(--font-display);font-size:17px;font-weight:700;">
+              <span style="color:#fdba74;">${esc(fFire.emoji)} ${esc(fFire.name_vi)}</span>
+              <span style="color:#7dd3fc;">${esc(fFrost.name_vi)} ${esc(fFrost.emoji)}</span>
+            </div>
+            <div class="tug-bar-wrap" style="height:36px;margin-top:8px;">
+              <div class="tug-fire" style="width:${firePct}%">${fmtNum(fFire.total_points)} điểm</div>
+              <div class="tug-frost" style="width:${100 - firePct}%">${fmtNum(fFrost.total_points)} điểm</div>
+            </div>
           </div>
         </div>
         <div class="live-grid">${facCards}</div>`;
@@ -154,20 +159,37 @@
            </div>`
         : '';
       const lbRows = rc.leaderboard.map((r, i) => `
-        <tr><td>#${i + 1}</td><td><b>${esc(r.username)}</b></td><td style="color:#fde047;font-weight:800;">Vòng ${r.lap} • Chặng ${r.node}</td><td>${r.finished_at ? '🏁 Đích' : `${r.current_count}`}</td></tr>`).join('');
+        <tr><td>#${i + 1}</td><td><b>${esc(r.username)}</b></td><td style="color:#f6d58e;font-weight:800;">Vòng ${r.lap} • Chặng ${r.node}</td><td>${r.finished_at ? '🏁 Về Đích' : `${Number(r.progress_count ?? r.current_count ?? 0)}/${Number(r.target_count ?? 1)}`}</td></tr>`).join('');
+
+      const trackNodes = mp ? Array.from({ length: Number(rc.nodes_per_lap || 5) }, (_, idx) => {
+        const n = idx + 1;
+        const cls = mp.finished || n < mp.node ? 'done' : (n === mp.node ? 'curr' : '');
+        return `<div class="race-node-pill ${cls}">Chặng ${n}${n === mp.node && !mp.finished ? ' • Đang đua' : (cls === 'done' ? ' ✓' : '')}</div>`;
+      }).join('') : '';
 
       root.innerHTML = `
         ${topHtml}
-        <div class="live-card" style="margin-bottom:16px;display:flex;gap:18px;align-items:center;flex-wrap:wrap;">
-          <img src="${esc(rc.heroic_sprite)}" alt="${esc(rc.heroic_name)}" style="width:120px;height:120px;object-fit:contain;">
-          <div style="flex:1;min-width:240px;">
-            <h3 style="color:#fde047;margin:0;">🏁 Heroic Race Mùa ${rc.season_no} — #${esc(rc.heroic_id)} ${esc(rc.heroic_name)}</h3>
-            <div style="font-size:12.5px;color:#cbd5e1;margin-top:4px;">⏳ Thời gian còn lại: <b data-social-cd="${rc.remaining_sec}">${fmtCountdown(rc.remaining_sec)}</b></div>
-            ${myBox}
+        <div class="wg-stage-scene">
+          <div class="wg-stage-bg" style="background-image:url('/static/img/world/island_meadow.webp');"></div>
+          <div class="wg-stage-scrim"></div>
+          <div class="wg-stage-inner">
+            <div style="display:flex;gap:22px;align-items:center;flex-wrap:wrap;">
+              <div style="position:relative;width:154px;height:154px;display:flex;align-items:center;justify-content:center;flex-shrink:0;">
+                <svg class="dc-rune-ring" style="width:154px;height:154px;color:#f6d58e;opacity:0.35;" viewBox="0 0 160 160" fill="none" stroke="currentColor"><circle cx="80" cy="80" r="72" stroke-width="1.2" stroke-dasharray="5 6"/><circle cx="80" cy="80" r="54" stroke-width="1"/></svg>
+                <img src="${esc(rc.heroic_sprite)}" alt="${esc(rc.heroic_name)}" style="width:136px;height:136px;object-fit:contain;position:relative;z-index:2;animation:wgDragonIdle 3s ease-in-out infinite;filter:drop-shadow(0 12px 20px rgba(0,0,0,0.8));">
+              </div>
+              <div style="flex:1;min-width:260px;">
+                <div style="font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:#f6d58e;">Giải Thưởng Quán Quân Heroic</div>
+                <h2 style="font-family:var(--font-display);font-size:25px;color:#fef0c7;margin:2px 0 4px;">Heroic Race Mùa ${rc.season_no} — #${esc(rc.heroic_id)} ${esc(rc.heroic_name)}</h2>
+                <div style="font-size:12.5px;color:#d6d0e3;">Thời gian còn lại: <b style="color:#f6d58e;" data-social-cd="${rc.remaining_sec}">${fmtCountdown(rc.remaining_sec)}</b></div>
+                ${trackNodes ? `<div class="race-track-nodes">${trackNodes}</div>` : ''}
+                ${myBox}
+              </div>
+            </div>
           </div>
         </div>
         <div class="live-card">
-          <h3 style="color:#fde047;margin-bottom:8px;">🏆 Bảng Xếp Hạng Đường Đua</h3>
+          <h2>Bảng Xếp Hạng Đường Đua</h2>
           <table><thead><tr><th>#</th><th>Người Chơi</th><th>Tiến Độ</th><th>Trạng Thái</th></tr></thead><tbody>${lbRows}</tbody></table>
         </div>`;
       return;

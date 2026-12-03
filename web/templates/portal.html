@@ -395,8 +395,9 @@
   .trade-toast.ok { background: rgba(34,197,94,0.18); border: 1px solid #22c55e; color: #bbf7d0; }
   .trade-toast.err { background: rgba(239,68,68,0.18); border: 1px solid #ef4444; color: #fecaca; }
 </style>
-<link rel="stylesheet" href="/static/css/portal-theme.css?v=4">
-<link rel="stylesheet" href="/static/css/portal-world-game.css?v=4">
+<link rel="stylesheet" href="/static/css/portal-theme.css?v=5">
+<link rel="stylesheet" href="/static/css/portal-world-game.css?v=5">
+<link rel="stylesheet" href="/static/css/portal-stages.css?v=5">
 </head>
 <body>
 <div class="app-shell">
@@ -543,25 +544,45 @@
 
   <!-- TAB 2: GACHA STAGE -->
   <section id="tab-gacha" class="panel">
-    <div class="gacha-stage">
-      <h2 style="font-size:24px; color:#fde047; margin-bottom:6px;">✨ SÂN KHẤU MỞ RƯƠNG THẦN THOẠI ✨</h2>
-      <p id="gacha-sub" style="font-size:13px; color:#cbd5e1;">Trải nghiệm hiệu ứng nổ Rương Mythic 60fps — đăng nhập bằng <code>/web</code> để mở Rương Thật (80 💎) lưu trực tiếp vào tài khoản!</p>
-      <div id="gacha-pity-wrap" class="gacha-pity-wrap" style="display:none;">
-        <div style="display:flex; justify-content:space-between; font-size:12px; font-weight:800;">
-          <span style="color:#fde047;">🔥 Bảo Hiểm Pity Rồng Thần Thoại (Mythic)</span>
-          <span id="gacha-pity-text" style="color:#7dd3fc;">0 / 10</span>
+    <div class="gacha-temple">
+      <div class="gacha-temple-bg"></div>
+      <div class="gacha-temple-scrim"></div>
+      <div class="gacha-temple-inner">
+        <div style="font-size:11px;font-weight:700;letter-spacing:0.14em;text-transform:uppercase;color:#e5b85c;margin-bottom:4px;">Đền Thờ Triệu Hồi Cổ Đại</div>
+        <h2>Sân Khấu Mở Rương Thần Thoại</h2>
+        <p id="gacha-sub" style="font-size:13px; color:#d6d0e3;">Trải nghiệm triệu hồi Rương Mythic 60fps — đăng nhập bằng <code>/web</code> để mở Rương Thật (80 Gems) lưu trực tiếp vào tài khoản!</p>
+        <div id="gacha-pity-wrap" class="gacha-pity-wrap" style="display:none;">
+          <div style="display:flex; justify-content:space-between; font-size:12px; font-weight:700;">
+            <span style="color:#f6d58e;">Bảo Hiểm Pity Rồng Thần Thoại (Mythic)</span>
+            <span id="gacha-pity-text" style="color:#7dd3fc;">0 / 10</span>
+          </div>
+          <div class="gacha-pity-track"><div id="gacha-pity-fill" class="gacha-pity-fill" style="width:0%;"></div></div>
         </div>
-        <div class="gacha-pity-track"><div id="gacha-pity-fill" class="gacha-pity-fill" style="width:0%;"></div></div>
+        <div class="gacha-altar-box" id="chest-box">
+          <div class="gacha-light-beam"></div>
+          <svg class="dc-rune-ring" style="width:230px;height:230px;opacity:0.28;" viewBox="0 0 160 160" fill="none" stroke="currentColor"><circle cx="80" cy="80" r="72" stroke-width="1.2" stroke-dasharray="5 6"/><circle cx="80" cy="80" r="54" stroke-width="1"/><polygon points="80,14 137,113 23,113" stroke-width="0.9"/><polygon points="80,146 23,47 137,47" stroke-width="0.9"/></svg>
+          <svg id="chest-icon" class="gacha-chest-svg" viewBox="0 0 120 120" fill="none">
+            <defs>
+              <linearGradient id="cGold" x1="0" y1="0" x2="120" y2="120"><stop offset="0%" stop-color="#fef08a"/><stop offset="50%" stop-color="#f59e0b"/><stop offset="100%" stop-color="#92400e"/></linearGradient>
+              <linearGradient id="cWood" x1="0" y1="30" x2="0" y2="105"><stop offset="0%" stop-color="#581c87"/><stop offset="100%" stop-color="#1e1b4b"/></linearGradient>
+              <radialGradient id="cGem" cx="50%" cy="40%" r="60%"><stop offset="0%" stop-color="#fbcfe8"/><stop offset="55%" stop-color="#ec4899"/><stop offset="100%" stop-color="#831843"/></radialGradient>
+            </defs>
+            <path d="M18 52 C18 32 34 24 60 24 C86 24 102 32 102 52 L102 58 L18 58 Z" fill="url(#cWood)" stroke="url(#cGold)" stroke-width="4"/>
+            <rect x="20" y="58" width="80" height="40" rx="8" fill="url(#cWood)" stroke="url(#cGold)" stroke-width="4"/>
+            <rect x="16" y="53" width="88" height="10" rx="4" fill="url(#cGold)"/>
+            <rect x="34" y="26" width="9" height="72" rx="3" fill="url(#cGold)" opacity="0.88"/>
+            <rect x="77" y="26" width="9" height="72" rx="3" fill="url(#cGold)" opacity="0.88"/>
+            <circle cx="60" cy="63" r="13" fill="url(#cGold)" stroke="#fef08a" stroke-width="2"/>
+            <polygon points="60,54 67,63 60,72 53,63" fill="url(#cGem)" stroke="#fff" stroke-width="1"/>
+          </svg>
+        </div>
+        <div id="gacha-result" style="min-height:76px; margin-bottom:14px; font-size:14px;"></div>
+        <div style="display:flex; gap:12px; justify-content:center; flex-wrap:wrap;">
+          <button class="wg-cta-glass" style="padding:12px 26px;font-size:14px;" id="btn-open-chest" onclick="openDemoChest()">Mở Thử Miễn Phí</button>
+          <button class="wg-cta-collect" style="padding:12px 28px;font-size:14px; display:none;" id="btn-real-chest" onclick="openRealChest()">Mở Rương Thật (80 Gems)</button>
+        </div>
+        <div id="gacha-history" class="gacha-hist-strip"></div>
       </div>
-      <div class="chest-box gacha-halo" id="chest-box">
-        <div class="chest-emoji" id="chest-icon">🧰</div>
-      </div>
-      <div id="gacha-result" style="min-height:76px; margin-bottom:14px; font-size:14px;"></div>
-      <div style="display:flex; gap:12px; justify-content:center; flex-wrap:wrap;">
-        <button class="gacha-btn" id="btn-open-chest" onclick="openDemoChest()">🎲 MỞ THỬ MIỄN PHÍ</button>
-        <button class="gacha-btn" id="btn-real-chest" style="background:linear-gradient(90deg,#10b981,#06b6d4); display:none;" onclick="openRealChest()">💎 MỞ RƯƠNG THẬT (80 💎)</button>
-      </div>
-      <div id="gacha-history" class="gacha-hist-strip"></div>
     </div>
   </section>
 
@@ -682,11 +703,11 @@
 
 <script src="/static/js/portal_fx.js?v=4"></script>
 <script src="/static/js/portal_world.js?v=4"></script>
-<script src="/static/js/portal_auction.js?v=2"></script>
-<script src="/static/js/portal_progression.js?v=2"></script>
-<script src="/static/js/portal_combat.js?v=2"></script>
-<script src="/static/js/portal_social.js?v=2"></script>
-<script src="/static/js/portal_trade.js?v=2"></script>
+<script src="/static/js/portal_auction.js?v=5"></script>
+<script src="/static/js/portal_progression.js?v=5"></script>
+<script src="/static/js/portal_combat.js?v=5"></script>
+<script src="/static/js/portal_social.js?v=5"></script>
+<script src="/static/js/portal_trade.js?v=5"></script>
 <script>
 let ALL_DRAGONS = [];
 let CURRENT_MODAL_DRAGON = null;
@@ -1068,17 +1089,32 @@ function renderMyRealm() {
       </div>
     </div>
 
-    <div style="background:rgba(10,15,32,0.65);border:1px solid rgba(255,255,255,0.1);border-radius:14px;padding:16px;margin-bottom:18px;">
-      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
-        <h3 style="color:#7dd3fc;font-size:15px;">🛡️ Sắp Xếp Đội Hình 3v3 Trực Tiếp (Đồng Bộ Ngay Về Discord)</h3>
-        <button class="btn-sm" onclick="saveWebTeam()">💾 Lưu Đội Hình 3v3</button>
+    <div class="wg-stage-scene" style="margin-bottom:18px;">
+      <div class="wg-stage-bg" style="background-image:url('/static/img/world/island_crystal_vip.webp');opacity:0.34;"></div>
+      <div class="wg-stage-scrim"></div>
+      <div class="wg-stage-inner">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
+          <div>
+            <h3 style="font-family:var(--font-display);color:#fef0c7;font-size:19px;margin:0;">Đội Hình Chiến Đấu 3v3</h3>
+            <div style="font-size:12px;color:#b6aec4;">Đồng bộ trực tiếp với Đấu Trường Web &amp; Discord <code>/dau</code></div>
+          </div>
+          <button class="wg-cta-collect" style="padding:8px 16px;font-size:12.5px;" onclick="saveWebTeam()">Lưu Đội Hình 3v3</button>
+        </div>
+        <div class="my-team-pedestals">
+          ${[1, 2, 3].map(slotNo => {
+            const labels = { 1: 'Tiên Phong', 2: 'Trung Quân', 3: 'Hậu Vệ' };
+            const uid = ME_DATA.team_slots[String(slotNo)] || '';
+            const dr = (ME_DATA.dragons || []).find(d => d.dragon_uid === uid) || (ME_DATA.dragons || [])[slotNo - 1];
+            return `
+              <div class="my-team-slot-stage">
+                <div style="font-size:10.5px;text-transform:uppercase;letter-spacing:0.08em;color:#e5b85c;font-weight:700;margin-bottom:4px;">Slot ${slotNo} · ${labels[slotNo]}</div>
+                ${dr ? `<img src="${escP(dr.sprite)}" alt="${escP(dr.name_vi)}"><div class="arena-pad-ring" style="width:76px;height:18px;margin:-10px auto 6px;"></div>` : '<div style="height:86px;display:flex;align-items:center;justify-content:center;color:#64748b;font-size:12px;">Tự chọn Top</div>'}
+                <select id="team-s${slotNo}" style="width:100%;padding:7px 8px;border-radius:9px;background:#0d0a15;border:1px solid rgba(229,184,92,0.28);color:#f6f2eb;font-size:12px;">${drOptions(ME_DATA.team_slots[String(slotNo)])}</select>
+              </div>`;
+          }).join('')}
+        </div>
+        <div id="team-save-msg" style="font-size:12.5px;margin-top:6px;color:#4ade80;"></div>
       </div>
-      <div class="team-grid">
-        <div><label style="font-size:11.5px;color:#94a3b8;">Slot 1 (Tiên Phong)</label><select id="team-s1">${drOptions(ME_DATA.team_slots['1'])}</select></div>
-        <div><label style="font-size:11.5px;color:#94a3b8;">Slot 2 (Trung Quân)</label><select id="team-s2">${drOptions(ME_DATA.team_slots['2'])}</select></div>
-        <div><label style="font-size:11.5px;color:#94a3b8;">Slot 3 (Hậu Vệ)</label><select id="team-s3">${drOptions(ME_DATA.team_slots['3'])}</select></div>
-      </div>
-      <div id="team-save-msg" style="font-size:12.5px;margin-top:8px;color:#4ade80;"></div>
     </div>
 
     <div class="sanctuary-wrap">
@@ -1286,7 +1322,10 @@ function renderGachaReveal(resp, isReal) {
   const esc = window.DRFX ? window.DRFX.esc : (s => String(s || ''));
   if (box) {
     box.style.setProperty('--gacha-col', resp.rarity_color || '#ec4899');
-    box.innerHTML = `<img class="reveal-img ${resp.is_shiny ? 'shiny' : ''}" src="${esc(resp.sprite)}" alt="${esc(resp.name_vi)}">`;
+    box.innerHTML = `
+      <div class="gacha-light-beam"></div>
+      <svg class="dc-rune-ring" style="width:230px;height:230px;opacity:0.42;color:${esc(resp.rarity_color || '#e5b85c')};" viewBox="0 0 160 160" fill="none" stroke="currentColor"><circle cx="80" cy="80" r="72" stroke-width="1.2" stroke-dasharray="5 6"/><circle cx="80" cy="80" r="54" stroke-width="1"/><polygon points="80,14 137,113 23,113" stroke-width="0.9"/><polygon points="80,146 23,47 137,47" stroke-width="0.9"/></svg>
+      <img class="reveal-img ${resp.is_shiny ? 'shiny' : ''}" style="position:relative;z-index:2;" src="${esc(resp.sprite)}" alt="${esc(resp.name_vi)}">`;
     if (window.DRFX) window.DRFX.burst(box, resp.rarity === 'H' ? '👑' : (resp.rarity === 'M' ? '🌟' : '✨'), 14);
   }
   const elBadges = (resp.elements || []).map(e => `<span class="el-mini" style="background:${esc(e.color)}">${esc(e.emoji)} ${esc(e.name_vi)}</span>`).join(' ');

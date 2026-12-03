@@ -119,15 +119,19 @@
             <h2 style="color:#fde047;margin:0;font-size:18px;">⚔️ ${esc(headline)}</h2>
             <span class="hub-chip">Hiệp ${Math.min(idx + 1, Math.max(1, frames.length))} / ${Math.max(1, frames.length)}</span>
           </div>
-          <div class="replay-vs-grid">
-            <div>
-              <div style="font-size:12px;font-weight:900;color:#34d399;margin-bottom:6px;">🛡️ ${esc(replay.p1_name)}</div>
-              <div class="replay-side">${p1Html}</div>
-            </div>
-            <div style="display:flex;align-items:center;justify-content:center;font-weight:900;color:#f59e0b;font-size:18px;">VS</div>
-            <div>
-              <div style="font-size:12px;font-weight:900;color:#f87171;margin-bottom:6px;">⚔️ ${esc(replay.p2_name)}</div>
-              <div class="replay-side">${p2Html}</div>
+          <div class="replay-arena-backdrop">
+            <div class="replay-vs-grid" style="margin:0;">
+              <div>
+                <div style="font-size:12px;font-weight:800;color:#6ee7b7;margin-bottom:6px;">${esc(replay.p1_name)}</div>
+                <div class="replay-side">${p1Html}</div>
+              </div>
+              <div style="display:flex;align-items:center;justify-content:center;">
+                <div class="arena-vs-badge" style="width:52px;height:52px;font-size:20px;">VS</div>
+              </div>
+              <div>
+                <div style="font-size:12px;font-weight:800;color:#fca5a5;margin-bottom:6px;">${esc(replay.p2_name)}</div>
+                <div class="replay-side">${p2Html}</div>
+              </div>
             </div>
           </div>
           <div class="replay-log-box" id="replay-log-scroll">${logsText.map(l => `<div>${esc(l)}</div>`).join('')}</div>
@@ -178,104 +182,138 @@
     const rog = COMBAT_DATA.roguelike;
 
     const topHtml = `
-      <div class="hub-hero" style="margin-bottom:14px;">
-        <div>
-          <h2 style="font-size:21px;color:#fde047;margin:0;">⚔️ ĐẤU TRƯỜNG 3v3, BOSS THẾ GIỚI, PHÓ BẢN &amp; THÁP MÊ CUNG</h2>
-          <div class="hub-stats-row">
-            <span class="hub-chip">🏆 ELO: <b>${fmtNum(p.arena_elo)}</b></span>
-            <span class="hub-chip">⚡ Thể Lực Arena: <b>${ar.energy.energy}/${ar.energy.max_energy}</b></span>
-            <span class="hub-chip">🐉 Boss Hôm Nay: <b>${wb.hp_pct}% HP</b> (${wb.attacks_left}/${wb.attacks_max} lượt)</span>
-            <span class="hub-chip">🪙 <b>${fmtNum(p.gold)}</b> • 💎 <b>${fmtNum(p.gems)}</b></span>
-          </div>
+      <div class="sanctuary-subtabs" style="align-items:center;justify-content:space-between;">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="island-pill ${COMBAT_SUBTAB === 'arena' ? 'active' : ''}" onclick="setCombatSubtab('arena')">Đấu Trường 3v3</button>
+          <button class="island-pill ${COMBAT_SUBTAB === 'boss' ? 'active' : ''}" onclick="setCombatSubtab('boss')">Boss Thế Giới (${wb.hp_pct}%)</button>
+          <button class="island-pill ${COMBAT_SUBTAB === 'dungeon' ? 'active' : ''}" onclick="setCombatSubtab('dungeon')">Phó Bản Tuần</button>
+          <button class="island-pill ${COMBAT_SUBTAB === 'roguelike' ? 'active' : ''}" onclick="setCombatSubtab('roguelike')">Tháp Mê Cung</button>
         </div>
-        <button class="btn-sm" onclick="loadPortalCombat()">🔄 Làm Mới</button>
-      </div>
-      <div class="sanctuary-subtabs">
-        <button class="island-pill ${COMBAT_SUBTAB === 'arena' ? 'active' : ''}" onclick="setCombatSubtab('arena')">⚔️ Đấu Trường 3v3</button>
-        <button class="island-pill ${COMBAT_SUBTAB === 'boss' ? 'active' : ''}" onclick="setCombatSubtab('boss')">🐉 Boss Thế Giới</button>
-        <button class="island-pill ${COMBAT_SUBTAB === 'dungeon' ? 'active' : ''}" onclick="setCombatSubtab('dungeon')">🏰 Phó Bản Tuần</button>
-        <button class="island-pill ${COMBAT_SUBTAB === 'roguelike' ? 'active' : ''}" onclick="setCombatSubtab('roguelike')">🌀 Tháp Mê Cung</button>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <span class="hub-chip">ELO: <b>${fmtNum(p.arena_elo)}</b></span>
+          <span class="hub-chip">Thể Lực: <b>${ar.energy.energy}/${ar.energy.max_energy}</b></span>
+          <button class="btn-sm sec" onclick="loadPortalCombat()">Làm Mới</button>
+        </div>
       </div>`;
 
     if (COMBAT_SUBTAB === 'arena') {
       const enRegen = ar.energy.energy < ar.energy.max_energy
         ? `<span data-combat-cd="${ar.energy.next_regen_in_sec}">${fmtCountdown(ar.energy.next_regen_in_sec)}</span>`
         : 'Đầy';
-      const teamStatus = ar.team_ok
-        ? `<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:8px;">
+
+      const teamPedestals = ar.team_ok
+        ? `<div class="arena-formation-pedestals">
              ${ar.team_preview.map(d => `
-               <div class="hab-mini-dragon">
-                 <img src="${esc(d.sprite)}" alt="${esc(d.name_vi)}">
-                 <div><b style="color:#fff;">${esc(d.name_vi)}</b><div style="font-size:10.5px;color:#fde047;">Lv.${d.level} ${d.stars ? d.stars + '★' : ''}</div></div>
+               <div class="arena-unit-pedestal">
+                 <img src="${esc(d.sprite)}" alt="${esc(d.name_vi)}" class="${d.is_shiny ? 'shiny-img' : ''}">
+                 <div class="arena-pad-ring"></div>
+                 <div class="arena-unit-tag" title="${esc(d.name_vi)}">${esc(d.name_vi)}</div>
+                 <div style="font-size:10.5px;color:#f6d58e;font-weight:700;margin-top:2px;">Lv.${d.level}${d.stars ? ' ' + d.stars + '★' : ''}</div>
                </div>`).join('')}
            </div>`
-        : `<div style="color:#fbbf24;margin-top:8px;font-size:13px;">⚠️ ${esc(ar.team_error)} <button class="btn-rpg empower" style="margin-left:8px;" onclick="autoFixArenaTeam(this)">🛡️ Auto Xếp Hợp Luật</button></div>`;
+        : `<div style="text-align:center;padding:18px;background:rgba(11,9,20,0.72);border-radius:14px;border:1px solid rgba(251,191,36,0.35);">
+             <div style="color:#fbbf24;font-size:13px;margin-bottom:10px;">${esc(ar.team_error)}</div>
+             <button class="btn-rpg empower" onclick="autoFixArenaTeam(this)">Auto Xếp Hợp Luật</button>
+           </div>`;
 
       const oppCards = ar.opponents.map(o => `
-        <div class="bag-tile" style="display:flex;justify-content:space-between;align-items:center;gap:10px;">
+        <div class="opp-card">
           <div>
-            <div style="font-weight:900;color:#fff;font-size:13.5px;">${esc(o.username)}</div>
-            <div style="font-size:12px;color:#fde047;">🏆 ${fmtNum(o.arena_elo)} ELO</div>
+            <div style="font-family:var(--font-display);font-weight:700;color:#fff;font-size:16px;">${esc(o.username)}</div>
+            <div style="font-size:12px;color:#f6d58e;font-weight:700;">${fmtNum(o.arena_elo)} ELO</div>
           </div>
-          <button class="btn-rpg empower" onclick="fightArenaPortal(${o.user_id}, this)">⚔️ Thách Đấu</button>
+          <button class="btn-rpg empower" onclick="fightArenaPortal(${o.user_id}, this)">Thách Đấu</button>
         </div>`).join('');
 
       root.innerHTML = `
         ${topHtml}
-        <div class="live-card" style="margin-bottom:16px;">
-          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
-            <div>
-              <h3 style="color:#fde047;margin:0;">📜 Luật Tuần ${esc(ar.week_id)}: ${esc(ar.rule_name)}</h3>
-              <p style="font-size:12.5px;color:#cbd5e1;margin-top:4px;">${esc(ar.rule_desc)} • Hồi lượt: <b>${enRegen}</b></p>
-              ${teamStatus}
+        <div class="wg-stage-scene">
+          <div class="wg-stage-bg" style="background-image:url('/static/img/world/island_volcanic.webp');"></div>
+          <div class="wg-stage-scrim"></div>
+          <div class="wg-stage-inner">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:8px;">
+              <div>
+                <h2 style="font-family:var(--font-display);font-size:23px;color:#fef0c7;margin:0;">Đấu Trường 3v3 — Luật Tuần ${esc(ar.week_id)}: ${esc(ar.rule_name)}</h2>
+                <div style="font-size:12.5px;color:#d6d0e3;margin-top:3px;">${esc(ar.rule_desc)} • Hồi lượt: <b style="color:#f6d58e;">${enRegen}</b></div>
+              </div>
+              ${ar.energy.energy < ar.energy.max_energy ? `<button class="wg-cta-glass" onclick="refillArenaPortal(this)">Nạp Đầy Thể Lực (${ar.refill_gems} Gems)</button>` : ''}
             </div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <button class="btn-hub-master" onclick="fightArenaPortal(null, this)">🤖 Đánh Nhanh Bot Arena</button>
-              ${ar.energy.energy < ar.energy.max_energy ? `<button class="btn-rpg hab" onclick="refillArenaPortal(this)">⚡ Nạp Đầy (${ar.refill_gems} 💎)</button>` : ''}
+
+            <div class="arena-versus-stage">
+              <div>
+                <div style="text-align:center;font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#6ee7b7;margin-bottom:6px;">Đội Hình Của Bạn</div>
+                ${teamPedestals}
+              </div>
+
+              <div class="arena-vs-emblem">
+                <div class="arena-vs-badge">VS</div>
+              </div>
+
+              <div class="arena-bot-silhouette">
+                <div style="font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#fca5a5;">Đấu Tập Tức Thì</div>
+                <div style="font-family:var(--font-display);font-size:18px;color:#fef0c7;">Vệ Binh Đấu Trường</div>
+                <div class="arena-pad-ring enemy" style="margin:2px auto;"></div>
+                <div style="font-size:12px;color:#b6aec4;text-align:center;">Đấu 3v3 ngay với Bot ngang ELO kèm Battle Replay từng hiệp</div>
+                <button class="wg-cta-collect" onclick="fightArenaPortal(null, this)">Đánh Nhanh Bot Arena</button>
+              </div>
             </div>
           </div>
         </div>
-        <h3 style="color:#38bdf8;margin-bottom:10px;">🎯 Khiêu Chiến Đội Hình Người Chơi (30p/lần cùng 1 người)</h3>
+
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+          <h3 style="font-family:var(--font-display);font-size:18px;color:#fef0c7;margin:0;">Khiêu Chiến Đội Hình Người Chơi</h3>
+          <span style="font-size:12px;color:#94a3b8;">Hồi chiêu 30 phút/lần cùng 1 đối thủ</span>
+        </div>
         <div class="bag-grid">${oppCards || '<div class="live-card">Chưa có đối thủ PvP khác.</div>'}</div>`;
       return;
     }
 
     if (COMBAT_SUBTAB === 'boss') {
       const lbRows = wb.leaderboard.map((r, i) => `
-        <tr><td>#${i + 1}</td><td><b>${esc(r.username)}</b></td><td style="color:#fde047;font-weight:800;">${fmtNum(r.total_damage)}</td><td>${r.attacks_used} lượt</td></tr>`).join('');
+        <tr><td>#${i + 1}</td><td><b>${esc(r.username)}</b></td><td style="color:#f6d58e;font-weight:800;">${fmtNum(r.total_damage)}</td><td>${r.attacks_used} lượt</td></tr>`).join('');
       root.innerHTML = `
         ${topHtml}
-        <div class="live-card" style="margin-bottom:16px;display:grid;grid-template-columns:220px 1fr;gap:20px;align-items:center;">
-          <div style="text-align:center;">
-            <img src="${esc(wb.sprite)}" alt="${esc(wb.boss_name)}" style="width:185px;height:185px;object-fit:contain;filter:drop-shadow(0 0 24px ${esc(wb.rarity_color)}88);">
-          </div>
-          <div>
-            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
-              <h3 style="font-size:20px;color:#fff;margin:0;">🐉 ${esc(wb.boss_name)}</h3>
-              <span class="rar-pill" style="background:${wb.status === 'DEFEATED' ? '#34d399' : '#ef4444'};">${esc(wb.status)}</span>
-            </div>
-            <div style="font-size:12.5px;color:#cbd5e1;margin:6px 0;">
-              Điểm yếu khắc chế x2.0: ${wb.weak_elements.map(e => `<span class="el-mini" style="background:${esc(e.color)};">${esc(e.emoji)} ${esc(e.name_vi)}</span>`).join(' ') || 'Không'}
-            </div>
-            <div style="display:flex;justify-content:space-between;font-size:12.5px;margin-top:8px;">
-              <span>HP Boss: <b style="color:#f87171;">${fmtNum(wb.current_hp)} / ${fmtNum(wb.max_hp)}</b></span>
-              <b>${wb.hp_pct}%</b>
-            </div>
-            <div class="hp-track" style="height:12px;margin:6px 0 12px;"><div class="hp-fill ${wb.hp_pct <= 25 ? 'low' : 'mid'}" style="width:${wb.hp_pct}%"></div></div>
-            <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
-              <span class="hub-chip">⚔️ Sát thương của bạn: <b>${fmtNum(wb.my_damage)}</b></span>
-              <span class="hub-chip">🔥 Lượt hôm nay: <b>${wb.attacks_left}/${wb.attacks_max}</b></span>
-              ${wb.cooldown_left > 0 ? `<span class="hub-chip">⏳ Chờ: <b data-combat-cd="${wb.cooldown_left}">${fmtCountdown(wb.cooldown_left)}</b></span>` : ''}
-            </div>
-            <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px;">
-              ${wb.status === 'ACTIVE' ? `<button class="btn-hub-master" ${wb.attacks_left <= 0 ? 'disabled' : ''} onclick="attackBossPortal(this)">⚔️ Tấn Công Boss!</button>` : ''}
-              ${wb.can_claim_clear ? `<button class="btn-rpg feed" onclick="claimBossClearPortal(this)">🎁 Nhận Quà Hạ Boss!</button>` : ''}
-              ${wb.already_claimed ? `<span class="hub-chip" style="color:#34d399;">✅ Đã nhận quà hạ Boss hôm nay</span>` : ''}
+        <div class="wg-stage-scene">
+          <div class="wg-stage-bg" style="background-image:url('/static/img/world/island_eclipse.webp');"></div>
+          <div class="wg-stage-scrim"></div>
+          <div class="wg-stage-inner">
+            <div class="boss-raid-grid">
+              <div class="boss-pedestal-stage">
+                <svg class="dc-rune-ring" style="width:220px;height:220px;color:${esc(wb.rarity_color)};opacity:0.32;" viewBox="0 0 160 160" fill="none" stroke="currentColor"><circle cx="80" cy="80" r="72" stroke-width="1.2" stroke-dasharray="5 6"/><circle cx="80" cy="80" r="54" stroke-width="1"/><polygon points="80,14 137,113 23,113" stroke-width="0.9"/><polygon points="80,146 23,47 137,47" stroke-width="0.9"/></svg>
+                <img src="${esc(wb.sprite)}" alt="${esc(wb.boss_name)}" style="filter:drop-shadow(0 16px 26px rgba(0,0,0,0.85)) drop-shadow(0 0 28px ${esc(wb.rarity_color)}99);">
+              </div>
+              <div>
+                <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+                  <div>
+                    <div style="font-size:11px;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;color:#f87171;">Boss Thế Giới Co-op Hôm Nay</div>
+                    <h2 style="font-family:var(--font-display);font-size:28px;color:#fef0c7;margin:2px 0 0;">${esc(wb.boss_name)}</h2>
+                  </div>
+                  <span class="rar-pill" style="background:${wb.status === 'DEFEATED' ? '#34d399' : '#ef4444'};color:#0b0912;font-weight:800;">${esc(wb.status)}</span>
+                </div>
+                <div style="font-size:12.5px;color:#d6d0e3;margin:8px 0;">
+                  Khắc chế x2.0 sát thương: ${wb.weak_elements.map(e => `<span class="el-mini" style="background:${esc(e.color)};">${esc(e.emoji)} ${esc(e.name_vi)}</span>`).join(' ') || 'Không'}
+                </div>
+                <div style="display:flex;justify-content:space-between;font-size:13px;margin-top:10px;font-variant-numeric:tabular-nums;">
+                  <span>Sinh Lực Boss: <b style="color:#fca5a5;">${fmtNum(wb.current_hp)} / ${fmtNum(wb.max_hp)}</b></span>
+                  <b style="color:#fef08a;">${wb.hp_pct}%</b>
+                </div>
+                <div class="boss-hp-shell"><div class="boss-hp-bar" style="width:${wb.hp_pct}%"></div></div>
+                <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+                  <span class="hub-chip">Sát thương của bạn: <b>${fmtNum(wb.my_damage)}</b></span>
+                  <span class="hub-chip">Lượt hôm nay: <b>${wb.attacks_left}/${wb.attacks_max}</b></span>
+                  ${wb.cooldown_left > 0 ? `<span class="hub-chip">Hồi lượt: <b data-combat-cd="${wb.cooldown_left}">${fmtCountdown(wb.cooldown_left)}</b></span>` : ''}
+                </div>
+                <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px;">
+                  ${wb.status === 'ACTIVE' ? `<button class="wg-cta-collect" ${wb.attacks_left <= 0 ? 'disabled' : ''} onclick="attackBossPortal(this)">Tấn Công Boss!</button>` : ''}
+                  ${wb.can_claim_clear ? `<button class="btn-rpg feed" onclick="claimBossClearPortal(this)">Nhận Quà Hạ Boss</button>` : ''}
+                  ${wb.already_claimed ? `<span class="hub-chip" style="color:#34d399;">Đã nhận quà hạ Boss hôm nay</span>` : ''}
+                </div>
+              </div>
             </div>
           </div>
         </div>
         <div class="live-card">
-          <h3 style="color:#fde047;margin-bottom:8px;">🏆 Top Sát Thương Boss Hôm Nay</h3>
+          <h2>Top Sát Thương Boss Hôm Nay</h2>
           ${lbRows ? `<table><thead><tr><th>#</th><th>Người Chơi</th><th>Tổng Sát Thương</th><th>Số Lượt</th></tr></thead><tbody>${lbRows}</tbody></table>` : '<p style="color:#94a3b8;font-size:13px;">Chưa có ai tấn công Boss hôm nay.</p>'}
         </div>`;
       return;
