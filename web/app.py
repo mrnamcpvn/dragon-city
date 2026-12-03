@@ -40,6 +40,7 @@ from bot.engine.world_boss_engine import _vn_day_key
 from web.counter_guide import build_counter_guide_context
 from web.routes.admin_trades import router as admin_trades_router
 from web.routes.portal import router as portal_router
+from web.routes.portal_progression import router as portal_progression_router
 from web.routes.portal_world import router as portal_world_router
 
 WEB_DIR = Path(__file__).resolve().parent
@@ -54,6 +55,7 @@ static_dir.mkdir(parents=True, exist_ok=True)
 app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
 app.include_router(portal_router)
 app.include_router(portal_world_router)
+app.include_router(portal_progression_router)
 app.include_router(admin_trades_router)
 
 

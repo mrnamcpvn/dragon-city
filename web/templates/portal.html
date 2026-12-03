@@ -407,6 +407,7 @@
     <button class="tab-btn" data-tab="island" onclick="switchTab('island', this)">🏝️ Đảo &amp; Nông Trại</button>
     <button class="tab-btn" data-tab="dragons" onclick="switchTab('dragons', this)">🐉 Chuồng Rồng &amp; Tăng Sao</button>
     <button class="tab-btn" data-tab="auction" onclick="switchTab('auction', this)">🔨 Đấu Giá Live</button>
+    <button class="tab-btn" data-tab="progression" onclick="switchTab('progression', this)">💎 Bộ Sưu Tập, Túi &amp; Shop</button>
     <button class="tab-btn" data-tab="trade" onclick="switchTab('trade', this)">🏪 Chợ Trade</button>
     <button class="tab-btn" data-tab="counter" onclick="switchTab('counter', this)">⚔️ Bảng Khắc Chế &amp; Boss</button>
     <button class="tab-btn" data-tab="gacha" onclick="switchTab('gacha', this)">🎁 Sân Khấu Gacha</button>
@@ -497,6 +498,11 @@
     <div id="auction-hall-root">Đang tải Sàn Đấu Giá Live...</div>
   </section>
 
+  <!-- TAB COLLECTIONS, INVENTORY BAG, GEM SHOP & VIP -->
+  <section id="tab-progression" class="panel">
+    <div id="progression-hub-root">Đang tải Bộ Sưu Tập, Túi Đồ &amp; Shop...</div>
+  </section>
+
   <!-- TAB TRADE MARKET (PUBLIC VIEW + LOGGED-IN ACTIONS) -->
   <section id="tab-trade" class="panel">
     <div class="live-card">
@@ -561,6 +567,7 @@
 <script src="/static/js/portal_fx.js?v=1"></script>
 <script src="/static/js/portal_world.js?v=1"></script>
 <script src="/static/js/portal_auction.js?v=1"></script>
+<script src="/static/js/portal_progression.js?v=1"></script>
 <script>
 let ALL_DRAGONS = [];
 let CURRENT_MODAL_DRAGON = null;
@@ -585,6 +592,7 @@ function switchTab(id, btn) {
   if (id === 'island' && typeof loadPortalWorld === 'function') loadPortalWorld();
   if (id === 'dragons' && typeof loadPortalDragonsFull === 'function') loadPortalDragonsFull();
   if (id === 'auction' && typeof loadPortalAuctions === 'function') loadPortalAuctions();
+  if (id === 'progression' && typeof loadPortalProgression === 'function') loadPortalProgression();
 }
 
 async function initPortal() {
@@ -602,7 +610,7 @@ async function initPortal() {
   renderBook();
   const params = new URLSearchParams(window.location.search);
   const tabParam = params.get('tab');
-  if (['my', 'trade', 'island', 'dragons', 'auction', 'live', 'counter', 'gacha'].includes(tabParam)) {
+  if (['my', 'trade', 'island', 'dragons', 'auction', 'progression', 'live', 'counter', 'gacha'].includes(tabParam)) {
     switchTab(tabParam);
   }
 }
@@ -621,6 +629,7 @@ async function loadMe() {
     if (document.getElementById('tab-island')?.classList.contains('active') && typeof loadPortalWorld === 'function') loadPortalWorld();
     if (document.getElementById('tab-dragons')?.classList.contains('active') && typeof loadPortalDragonsFull === 'function') loadPortalDragonsFull();
     if (document.getElementById('tab-auction')?.classList.contains('active') && typeof loadPortalAuctions === 'function') loadPortalAuctions();
+    if (document.getElementById('tab-progression')?.classList.contains('active') && typeof loadPortalProgression === 'function') loadPortalProgression();
   } catch (e) {}
 }
 
@@ -1206,8 +1215,10 @@ function drawModal() {
           <strong style="color:#fde047;">✦ NỘI TẠI: ${d.passive.name_vi}</strong><br>${d.passive.description_vi}
         </div>
       ` : ''}
+      <div id="d-lookup-extra" style="margin-top:12px;"></div>
     </div>
   `;
+  if (typeof enhanceDragonBookModal === 'function') enhanceDragonBookModal(d.id);
 }
 
 async function openDemoChest() {

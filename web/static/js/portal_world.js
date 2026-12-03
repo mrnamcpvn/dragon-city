@@ -386,6 +386,7 @@
     }
     DRAGONS_FULL = data;
     renderDragonsStudio();
+    ensureWorldTimer();
   };
 
   window.setDragonStudioSubtab = function (sub) {
@@ -403,6 +404,19 @@
     const elFilter = document.getElementById('ds-el')?.value || 'ALL';
     const locFilter = document.getElementById('ds-loc')?.value || 'ALL';
 
+    const tr = DRAGONS_FULL.active_training;
+    const trainingBannerHtml = tr
+      ? `<div style="background:rgba(14,116,144,0.28);border:1px solid #38bdf8;border-radius:14px;padding:12px 16px;margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+           <div>
+             <div style="font-weight:900;color:#7dd3fc;font-size:13.5px;">🏋️ Trung Tâm Rèn Luyện: ${esc(tr.dragon_name)} — ${esc(tr.element_emoji)} ${esc(tr.skill_name)} (Lv.${tr.from_level} → Lv.${tr.target_level})</div>
+             <div style="font-size:12px;color:#fde047;margin-top:2px;" data-world-cd="${tr.remaining_sec}">${tr.ready ? '✅ Hoàn tất!' : '⏳ ' + fmtCountdown(tr.remaining_sec)}</div>
+           </div>
+           ${tr.ready
+             ? `<button class="btn-rpg feed" onclick="claimPortalSkillTraining(this)">🎓 Nhận Kết Quả Rèn!</button>`
+             : `<button class="btn-rpg empower" onclick="speedupPortalSkillTraining(${tr.speedup_gems}, this)">⚡ Tăng Tốc (${tr.speedup_gems} 💎)</button>`}
+         </div>`
+      : '';
+
     const headerHtml = `
       <div class="hub-hero" style="margin-bottom:14px;">
         <div>
@@ -416,6 +430,7 @@
         </div>
         <button class="btn-rpg hab" onclick="autoPlacePortalDragons(this)">✨ Tự Động Xếp Kho Lên Chuồng</button>
       </div>
+      ${trainingBannerHtml}
       <div class="sanctuary-subtabs">
         <button class="island-pill ${DRAGON_SUBTAB === 'roster' ? 'active' : ''}" onclick="setDragonStudioSubtab('roster')">🐉 Đàn Rồng (${DRAGONS_FULL.dragons.length})</button>
         <button class="island-pill ${DRAGON_SUBTAB === 'summon' ? 'active' : ''}" onclick="setDragonStudioSubtab('summon')">🔮 Triệu Hồi Mảnh (${DRAGONS_FULL.summon_list.length})</button>
@@ -508,6 +523,13 @@
 
       const fc = d.feed_costs;
       const isMaxLv = d.level >= DRAGONS_FULL.max_level;
+      const rankPill = d.rank && d.rank.code !== 'UNRANKED'
+        ? `<span class="hub-chip" style="padding:2px 7px;font-size:10.5px;">${esc(d.rank.emoji)} ${esc(d.rank.short_label)}</span>`
+        : '';
+      const perkPills = (d.perks || []).map(pk => {
+        const iconMap = { phoenix: '🔥', damage: '⚔️', health: '❤️', breeding: '🥚' };
+        return `<span class="hub-chip" style="padding:2px 7px;font-size:10.5px;border-color:#fde04766;">${iconMap[pk.perk_type] || '💎'} Lv.${pk.perk_level}</span>`;
+      }).join('');
       return `
         <div class="my-d-card" style="--rar-col:${esc(d.rarity_color)};">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
@@ -522,6 +544,7 @@
           <div style="font-weight:900;font-size:15px;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(d.name_display)}</div>
           <div style="display:flex;gap:4px;flex-wrap:wrap;margin:5px 0;">
             ${d.elements_detail.map(e => `<span class="el-mini" style="background:${esc(e.color)}cc;">${esc(e.emoji)} ${esc(e.name_vi)}</span>`).join('')}
+            ${rankPill}${perkPills}
           </div>
           <div class="stat-mini-row">
             <div class="stat-mini-box">❤️ HP<b>${fmtNum(d.stats.hp)}</b></div>
@@ -540,12 +563,15 @@
               ${empLabel}
             </button>
           </div>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px;">
+          <div class="action-btn-row" style="margin-top:6px;">
+            <button class="btn-rpg" style="background:linear-gradient(135deg,#4f46e5,#7c3aed);border-color:transparent;" onclick="openDragonArmoryModal('${esc(d.dragon_uid)}')">
+              🔮 Ngọc &amp; Skill
+            </button>
             <button class="btn-rpg hab" onclick="openDragonHabitatModal('${esc(d.dragon_uid)}')">
-              🏡 Đổi Chuồng / Kho
+              🏡 Chuồng
             </button>
             <button class="btn-rpg recall" onclick="recallPortalDragon('${esc(d.dragon_uid)}', this)">
-              ♻️ Phân Rã (+${d.recall_orbs} Mảnh)
+              ♻️ Phân Rã
             </button>
           </div>
         </div>`;

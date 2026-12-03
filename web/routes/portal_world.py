@@ -67,6 +67,7 @@ from bot.engine.island_engine import (
 from bot.engine.joker_engine import calc_max_joker_usable, get_player_joker_orbs, is_happy_hour
 from bot.engine.quest_engine import record_quest_action
 from bot.engine.race_engine import record_race_action
+from bot.engine.skill_engine import get_active_training
 from web.routes.portal import _db_path, _get_player_user_id
 
 router = APIRouter()
@@ -618,6 +619,7 @@ async def api_portal_dragons_full(request: Request) -> JSONResponse:
                     "sprite": _sprite_url(sp.id, sp.slug, "baby"),
                 }
             )
+        active_training = await get_active_training(db, catalog, uid, now=ts)
     finally:
         await db.close()
 
@@ -627,6 +629,7 @@ async def api_portal_dragons_full(request: Request) -> JSONResponse:
             "max_level": MAX_LEVEL,
             "max_stars": MAX_STARS,
             "happy_hour": happy,
+            "active_training": active_training,
             "player": {
                 "gold": int(p["gold"]),
                 "food": int(p["food"]),
