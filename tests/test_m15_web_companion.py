@@ -204,16 +204,43 @@ async def test_web_smart_breeding_includes_under_lv4_and_direct_web_breed_syncs_
         # Verify Discord breeding state & Web /api/portal/me both show the running breeding slot & disabled recommendations
         me_after = client.get("/api/portal/me").json()
         assert len(me_after["breeding_state"]["breeding_slots"]) == 1
+        assert me_after["breeding_state"]["breeding_slots"][0]["egg_sprite"].startswith("/assets/eggs/")
+        assert me_after["breeding_state"]["breeding_slots"][0]["parent1_sprite"].startswith("/assets/dragons/")
         assert me_after["breeding_plan"]["free_breed_slots"] == 0
         assert all(r["can_breed"] is False for r in me_after["breeding_plan"]["recommendations"])
+
+        # Complete full Web Sanctuary lifecycle: Speedup Breed -> Claim to Hatchery -> Speedup Hatch -> Hatch Dragon!
+        bslot_id = me_after["breeding_state"]["breeding_slots"][0]["slot_id"]
+        r_spb = client.post(f"/api/portal/me/breeding/{bslot_id}/speedup")
+        assert r_spb.status_code == 200 and r_spb.json()["ok"] is True
+
+        r_clm = client.post(f"/api/portal/me/breeding/{bslot_id}/claim")
+        assert r_clm.status_code == 200 and r_clm.json()["ok"] is True
+        hslot_id = r_clm.json()["hatch_slot_id"]
+
+        me_mid = client.get("/api/portal/me").json()
+        assert len(me_mid["breeding_state"]["breeding_slots"]) == 0
+        assert len(me_mid["breeding_state"]["hatchery_slots"]) == 1
+        assert me_mid["breeding_state"]["hatchery_slots"][0]["egg_sprite"].startswith("/assets/eggs/")
+
+        r_sph = client.post(f"/api/portal/me/hatchery/{hslot_id}/speedup")
+        assert r_sph.status_code == 200 and r_sph.json()["ok"] is True
+
+        r_ht = client.post(f"/api/portal/me/hatchery/{hslot_id}/hatch")
+        assert r_ht.status_code == 200
+        hdata = r_ht.json()
+        assert hdata["ok"] is True
+        assert hdata["species_id"] in catalog.dragons
+        assert hdata["sprite_lord"].endswith("/lord.webp")
 
         db2 = await open_db(db_path)
         try:
             d_state = await get_breeding_and_hatchery_state(db2, catalog, uid)
-            assert len(d_state["breeding_slots"]) == 1
+            assert len(d_state["breeding_slots"]) == 0
+            assert len(d_state["hatchery_slots"]) == 0
             p_dragons = await list_player_dragons(db2, catalog, uid)
-            breeding_cnt = sum(1 for d in p_dragons if d["status"] == "BREEDING")
-            assert breeding_cnt == 2
+            assert len(p_dragons) == 4  # 2 starters + 1 seeded #002 + 1 freshly hatched!
+            assert all(d["status"] == "IDLE" for d in p_dragons)
         finally:
             await db2.close()
     finally:

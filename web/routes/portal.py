@@ -14,7 +14,14 @@ from bot.config import settings
 from bot.db.schema import open_db
 from bot.engine.alliance_engine import record_alliance_action
 from bot.engine.arena_rules import get_current_week_info
-from bot.engine.breeding_engine import get_breeding_and_hatchery_state, start_breeding
+from bot.engine.breeding_engine import (
+    claim_breeding_to_hatchery,
+    get_breeding_and_hatchery_state,
+    hatch_egg,
+    speedup_breeding,
+    speedup_hatch,
+    start_breeding,
+)
 from bot.engine.catalog import RARITY_META, calc_stats, load_catalog
 from bot.engine.dragon_engine import get_dragon_leaderboards, list_player_dragons
 from bot.engine.economy import InsufficientFundsError
@@ -359,9 +366,22 @@ async def api_portal_me(request: Request) -> dict[str, Any]:
             sp2 = plan_catalog.dragons.get(bs["parent2_species_id"])
             el = plan_catalog.elements.get(bs["egg_element"])
             bs["parent1_name"] = sp1.name_vi if sp1 else f"#{bs['parent1_species_id']}"
+            bs["parent1_sprite"] = f"/assets/dragons/{sp1.id}_{sp1.slug}/lord.webp" if sp1 else ""
             bs["parent2_name"] = sp2.name_vi if sp2 else f"#{bs['parent2_species_id']}"
+            bs["parent2_sprite"] = f"/assets/dragons/{sp2.id}_{sp2.slug}/lord.webp" if sp2 else ""
+            bs["egg_sprite"] = f"/assets/eggs/{bs['egg_element'].lower()}.webp"
             bs["egg_element_emoji"] = el.emoji if el else "🥚"
             bs["egg_element_name"] = el.name_vi if el else bs["egg_element"]
+            bs["egg_element_color"] = el.color if el else "#f59e0b"
+            bs["egg_element_accent"] = el.accent if el else "#fde047"
+            bs["is_legendary_hype"] = int(bs["total_sec"]) >= 50_400
+        for hs in bstate["hatchery_slots"]:
+            el = plan_catalog.elements.get(hs["egg_element"])
+            hs["egg_sprite"] = f"/assets/eggs/{hs['egg_element'].lower()}.webp"
+            hs["egg_element_emoji"] = el.emoji if el else "🥚"
+            hs["egg_element_name"] = el.name_vi if el else hs["egg_element"]
+            hs["egg_element_color"] = el.color if el else "#38bdf8"
+            hs["egg_element_accent"] = el.accent if el else "#7dd3fc"
         qst = await get_quest_hub_state(db, uid)
         vip_lv = await get_player_vip_level(db, uid)
     finally:
@@ -476,6 +496,119 @@ async def api_portal_start_breed(request: Request) -> JSONResponse:
             "is_legendary_hype": bool(res["is_legendary_hype"]),
             "pity_after": int(res["pity_after"]),
             "message": msg,
+        }
+    )
+
+
+@router.post("/api/portal/me/breeding/{slot_id}/speedup")
+async def api_portal_speedup_breeding(request: Request, slot_id: int) -> JSONResponse:
+    uid = _get_player_user_id(request)
+    if uid is None:
+        return JSONResponse({"ok": False, "error": "Bạn chưa đăng nhập bằng mã `/web`!"}, status_code=401)
+    db = await open_db(_db_path(request))
+    try:
+        res = await speedup_breeding(db, uid, slot_id)
+    except (ValueError, InsufficientFundsError) as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+    finally:
+        await db.close()
+    spent = int(res.get("gems_spent", 0))
+    return JSONResponse(
+        {
+            "ok": True,
+            "gems_spent": spent,
+            "message": f"⚡ Đã tăng tốc Hang Lai (-{spent} 💎)! Bấm Thu Trứng Vào Nhà Ấp ngay nhé." if spent else "✨ Trứng đã hoàn tất sẵn rồi!",
+        }
+    )
+
+
+@router.post("/api/portal/me/breeding/{slot_id}/claim")
+async def api_portal_claim_breeding(request: Request, slot_id: int) -> JSONResponse:
+    uid = _get_player_user_id(request)
+    if uid is None:
+        return JSONResponse({"ok": False, "error": "Bạn chưa đăng nhập bằng mã `/web`!"}, status_code=401)
+    catalog = load_catalog(settings.data_dir, active_phase=settings.active_phase)
+    db = await open_db(_db_path(request))
+    try:
+        res = await claim_breeding_to_hatchery(db, catalog, uid, slot_id)
+    except ValueError as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+    finally:
+        await db.close()
+    mins = max(1, int(res["hatch_seconds"]) // 60)
+    return JSONResponse(
+        {
+            "ok": True,
+            "hatch_slot_id": res["hatch_slot_id"],
+            "hatch_slot_index": res["hatch_slot_index"],
+            "hatch_seconds": res["hatch_seconds"],
+            "message": f"🥚 Đã chuyển trứng vào Ô Ấp #{res['hatch_slot_index']} (~{mins} phút) & giải phóng 2 rồng bố mẹ!",
+        }
+    )
+
+
+@router.post("/api/portal/me/hatchery/{slot_id}/speedup")
+async def api_portal_speedup_hatch(request: Request, slot_id: int) -> JSONResponse:
+    uid = _get_player_user_id(request)
+    if uid is None:
+        return JSONResponse({"ok": False, "error": "Bạn chưa đăng nhập bằng mã `/web`!"}, status_code=401)
+    db = await open_db(_db_path(request))
+    try:
+        res = await speedup_hatch(db, uid, slot_id)
+    except (ValueError, InsufficientFundsError) as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+    finally:
+        await db.close()
+    spent = int(res.get("gems_spent", 0))
+    return JSONResponse(
+        {
+            "ok": True,
+            "gems_spent": spent,
+            "message": f"⚡ Đã tăng tốc Nhà Ấp (-{spent} 💎)! Bấm Nở Trứng Lấy Rồng ngay!" if spent else "✨ Trứng đã sẵn sàng nở!",
+        }
+    )
+
+
+@router.post("/api/portal/me/hatchery/{slot_id}/hatch")
+async def api_portal_hatch_egg(request: Request, slot_id: int) -> JSONResponse:
+    uid = _get_player_user_id(request)
+    if uid is None:
+        return JSONResponse({"ok": False, "error": "Bạn chưa đăng nhập bằng mã `/web`!"}, status_code=401)
+    catalog = load_catalog(settings.data_dir, active_phase=settings.active_phase)
+    db = await open_db(_db_path(request))
+    try:
+        res = await hatch_egg(db, catalog, uid, slot_id)
+        await record_race_action(db, uid, "breed_or_hatch", amount=1)
+        await record_alliance_action(db, uid, "hatch", amount=1, rarity=res["rarity"])
+        await record_quest_action(db, uid, "breed_or_hatch", amount=1)
+    except ValueError as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+    finally:
+        await db.close()
+
+    sp = catalog.dragons[res["species_id"]]
+    rmeta = RARITY_META[sp.rarity]
+    loc_txt = "📦 Đã chuyển vào Kho Rồng (chưa có chuồng trống hợp hệ)" if res["placed_in_storage"] else "🏝️ Đã tự động xếp lên Chuồng trên Đảo!"
+    return JSONResponse(
+        {
+            "ok": True,
+            "dragon_uid": res["dragon_uid"],
+            "species_id": sp.id,
+            "name_vi": sp.name_vi,
+            "name_en": sp.name_en,
+            "rarity": sp.rarity,
+            "rarity_name": rmeta["name_vi"],
+            "rarity_color": rmeta["color"],
+            "is_shiny": bool(res["is_shiny"]),
+            "placed_in_storage": bool(res["placed_in_storage"]),
+            "location_text": loc_txt,
+            "elements": [
+                {"emoji": catalog.elements[e].emoji, "name_vi": catalog.elements[e].name_vi, "color": catalog.elements[e].color}
+                for e in sp.elements
+            ],
+            "sprite_baby": f"/assets/dragons/{sp.id}_{sp.slug}/baby.webp",
+            "sprite_lord": f"/assets/dragons/{sp.id}_{sp.slug}/lord.webp",
+            "message": f"🐣 Chúc mừng nở ra #{sp.id} {sp.name_vi} ({sp.rarity}){' ✨ SHINY!' if res['is_shiny'] else ''} — {loc_txt}",
         }
     )
 
