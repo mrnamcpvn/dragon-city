@@ -397,7 +397,7 @@
 </style>
 <link rel="stylesheet" href="/static/css/portal-theme.css?v=5">
 <link rel="stylesheet" href="/static/css/portal-world-game.css?v=5">
-<link rel="stylesheet" href="/static/css/portal-stages.css?v=5">
+<link rel="stylesheet" href="/static/css/portal-stages.css?v=6">
 </head>
 <body>
 <div class="app-shell">
@@ -489,6 +489,9 @@
     <div class="sidebar-season-box">
       <strong>Tuần {{ week_id }}</strong>
       <span>{{ rule_name }}</span>
+      <button id="live-anim-toggle" class="live-anim-pill" onclick="toggleLiveDragonAnim()">
+        <span style="color:#34d399;">●</span> Rồng Động 60fps: <b>BẬT</b>
+      </button>
     </div>
   </aside>
 
@@ -708,6 +711,7 @@
 <script src="/static/js/portal_combat.js?v=5"></script>
 <script src="/static/js/portal_social.js?v=5"></script>
 <script src="/static/js/portal_trade.js?v=5"></script>
+<script src="/static/js/portal_live_dragon.js?v=6"></script>
 <script>
 let ALL_DRAGONS = [];
 let CURRENT_MODAL_DRAGON = null;
@@ -768,6 +772,7 @@ function switchTab(id, btn) {
   if (id === 'progression' && typeof loadPortalProgression === 'function') loadPortalProgression();
   if (id === 'combat' && typeof loadPortalCombat === 'function') loadPortalCombat();
   if (id === 'social' && typeof loadPortalSocial === 'function') loadPortalSocial();
+  if (typeof refreshLiveDragons === 'function') refreshLiveDragons();
 }
 
 async function initPortal() {

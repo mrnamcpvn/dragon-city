@@ -431,3 +431,56 @@
   .arena-versus-stage, .boss-raid-grid { grid-template-columns: 1fr; }
   .my-team-pedestals { grid-template-columns: 1fr; }
 }
+
+/* ==================== LIVE2D DRAGON ANIMATOR OVERLAY ==================== */
+.dr-live-host {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  vertical-align: middle;
+  z-index: 2;
+}
+
+.dr-live-img-hidden {
+  opacity: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  margin: 0 !important;
+  animation: none !important;
+  pointer-events: none;
+}
+
+.dr-live-canvas {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 124%;
+  height: 124%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.live-anim-pill {
+  width: 100%;
+  margin-top: 8px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(229, 184, 92, 0.24);
+  background: rgba(13, 10, 21, 0.72);
+  color: #cbd5e1;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: border-color 0.16s, background 0.16s;
+}
+
+.live-anim-pill:hover {
+  border-color: rgba(246, 213, 142, 0.52);
+  background: rgba(229, 184, 92, 0.12);
+}
