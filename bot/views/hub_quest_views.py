@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 from typing import TYPE_CHECKING, Any
 
 import discord
@@ -14,6 +15,7 @@ from bot.engine.quest_engine import (
     format_reward_summary,
     get_quest_hub_state,
 )
+from bot.views.harvest_guard_views import guard_harvest_interaction
 from bot.views.m1_views import BreedingView, FarmView, IslandView, build_farm_embed
 
 if TYPE_CHECKING:
@@ -326,6 +328,7 @@ class PlayerHubView(discord.ui.View):
         self.bot = bot
         self.owner_id = owner_id
         self.username = username
+        self.view_created_ms = int(time.time() * 1000)
         self._sync_buttons(snap)
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
@@ -387,9 +390,9 @@ class PlayerHubView(discord.ui.View):
         snap = await get_player_hub_snapshot(self.bot.db, self.bot.catalog, self.owner_id)
         self._sync_buttons(snap)
         await interaction.edit_original_response(content=note, embed=build_hub_embed(snap), view=self)
+        self.view_created_ms = int(time.time() * 1000)
 
-    async def _on_collect_all(self, interaction: discord.Interaction) -> None:
-        await interaction.response.defer()
+    async def _collect_hub_and_note(self) -> str:
         res = await collect_all_hub_resources(self.bot.db, self.bot.catalog, self.owner_id)
         parts: list[str] = []
         if res["collected_gold"] > 0:
@@ -400,8 +403,22 @@ class PlayerHubView(discord.ui.View):
             note = f"⚡ **Thu Hoạch 1-Click thành công:** {' • '.join(parts)}"
             if res["bonus_note"]:
                 note += f"\n{res['bonus_note']}"
-        else:
-            note = "ℹ️ Hiện chưa có Vàng hoặc Nông Trại chín để thu hoạch!"
+            return note
+        return "ℹ️ Hiện chưa có Vàng hoặc Nông Trại chín để thu hoạch!"
+
+    async def _on_collect_all(self, interaction: discord.Interaction) -> None:
+        allowed = await guard_harvest_interaction(
+            self.bot,
+            interaction,
+            owner_id=self.owner_id,
+            action="collect_hub",
+            view_created_ms=self.view_created_ms,
+            on_verified=self._collect_hub_and_note,
+        )
+        if not allowed:
+            return
+        await interaction.response.defer()
+        note = await self._collect_hub_and_note()
         await self._refresh_view(interaction, note=note)
 
     async def _on_checkin(self, interaction: discord.Interaction) -> None:

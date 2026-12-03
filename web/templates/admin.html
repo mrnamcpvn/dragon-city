@@ -369,6 +369,83 @@
     </div>
   </div>
 
+  <div class="card" style="margin-bottom:20px;">
+    <h2>🛡️ Chống Tool Thu Hoạch — Tài Khoản Nghi Vấn / Đang Bị Khóa</h2>
+    <div class="table-wrap" style="margin-bottom:16px;">
+      <table>
+        <thead><tr><th>Người Chơi</th><th>Điểm Nghi Vấn</th><th>Số Lần Thu</th><th>Sai Liên Tiếp</th><th>Trạng Thái</th><th>Thao Tác Admin</th></tr></thead>
+        <tbody>
+          {% for s in harvest_suspects %}
+          <tr>
+            <td>{{ s.username or s.user_id }} <span style="color:#94a3b8; font-size:11px;">({{ s.user_id }})</span></td>
+            <td style="font-weight:800; color:{{ '#f87171' if s.suspicion_score >= 40 else '#fde047' }};">{{ s.suspicion_score }}/100</td>
+            <td>{{ s.actions_since_captcha }}</td>
+            <td>{{ s.failed_streak }}/3</td>
+            <td>
+              {% if s.is_locked %}
+                <span style="color:#f87171; font-weight:900;">🔒 KHÓA {{ s.lock_remaining_min }}p</span>
+              {% elif s.challenge_required %}
+                <span style="color:#fbbf24; font-weight:800;">🔐 CHỜ CAPTCHA</span>
+              {% else %}
+                <span style="color:#cbd5e1;">👁️ Theo dõi</span>
+              {% endif %}
+            </td>
+            <td style="display:flex; gap:6px; flex-wrap:wrap;">
+              <form method="post" action="/admin/harvest-guard/action" style="margin:0;">
+                <input type="hidden" name="user_id" value="{{ s.user_id }}" />
+                <input type="hidden" name="mode" value="reset" />
+                <button type="submit" style="padding:4px 8px; font-size:12px;">✅ Reset / Mở Khóa</button>
+              </form>
+              <form method="post" action="/admin/harvest-guard/action" style="margin:0;">
+                <input type="hidden" name="user_id" value="{{ s.user_id }}" />
+                <input type="hidden" name="mode" value="force_captcha" />
+                <button type="submit" style="padding:4px 8px; font-size:12px;">🔐 Ép CAPTCHA</button>
+              </form>
+              <form method="post" action="/admin/harvest-guard/action" style="margin:0;">
+                <input type="hidden" name="user_id" value="{{ s.user_id }}" />
+                <input type="hidden" name="mode" value="lock_1h" />
+                <button type="submit" style="padding:4px 8px; font-size:12px; background:#7f1d1d;">🔒 Khóa 1h</button>
+              </form>
+            </td>
+          </tr>
+          {% else %}
+          <tr><td colspan="6" style="color:#94a3b8;">Chưa có tài khoản nào vượt ngưỡng nghi vấn thu hoạch.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <h3 style="margin-top:8px;">🌾 Nhật Ký Thu Hoạch & Trồng Trọt (Harvest Anti-Bot Audit)</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>#</th><th>Người Chơi</th><th>Hành Động</th><th>Kết Quả</th><th>Phản Xạ (ms)</th><th>Chu Kỳ (s)</th><th>Nghi Vấn</th><th>Lý Do</th><th>Trạng Thái</th></tr></thead>
+        <tbody>
+          {% for h in harvest_audit %}
+          <tr>
+            <td>#{{ h.audit_id }}</td>
+            <td>{{ h.username or h.user_id }}</td>
+            <td><code>{{ h.action }}</code></td>
+            <td><code>{{ h.outcome }}</code></td>
+            <td style="font-weight:800; color:{{ '#f87171' if (h.reaction_ms and h.reaction_ms < 500) else '#cbd5e1' }};">{{ "{:,} ms".format(h.reaction_ms) if h.reaction_ms else "—" }}</td>
+            <td>{{ "{:,} s".format(h.interval_sec) if h.interval_sec else "—" }}</td>
+            <td style="font-weight:800; color:{{ '#f87171' if h.suspicion_score >= 40 else '#cbd5e1' }};">{{ h.suspicion_score }}</td>
+            <td><code>{{ h.reason or "—" }}</code></td>
+            <td>
+              {% if h.flagged_bot %}
+                <span style="color:#f87171; font-weight:900;">🚨 NGHI TOOL</span>
+              {% else %}
+                <span style="color:#86efac; font-weight:700;">✅ Bình thường</span>
+              {% endif %}
+            </td>
+          </tr>
+          {% else %}
+          <tr><td colspan="9" style="color:#94a3b8;">Chưa có nhật ký thu hoạch nào được ghi nhận.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
   <div class="card">
     <h2>📒 Sổ Cái Giao Dịch Gần Nhất (Currency Ledger — Single Source of Truth)</h2>
     <div class="table-wrap">
