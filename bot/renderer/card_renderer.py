@@ -73,9 +73,9 @@ def _load_captcha_font(size: int = 34) -> ImageFont.FreeTypeFont | ImageFont.Ima
         return ImageFont.load_default()
 
 
-def _make_wild_captcha_data_uri(code: str, challenge: dict[str, Any] | None = None) -> str:
+def _build_wild_captcha_image(code: str, challenge: dict[str, Any] | None = None) -> Image.Image:
     """
-    Generate a human-clear, anti-OCR distorted challenge image with IN-IMAGE Vietnamese instructions:
+    Generate a human-clear, anti-OCR distorted challenge PIL Image with IN-IMAGE Vietnamese instructions:
       - COLOR_FILTER: 3 YELLOW target chars + 2 RED decoy chars
       - MATH: mental arithmetic expression (e.g. '17 + 8 = ?')
       - REVERSE: 4 chars to type right-to-left
@@ -164,6 +164,11 @@ def _make_wild_captcha_data_uri(code: str, challenge: dict[str, Any] | None = No
         y2 = rng.randint(32, h - 10)
         draw.line((8, y1, w - 8, y2), fill=(rng.randint(160, 220), rng.randint(170, 230), rng.randint(190, 240), 105), width=2)
 
+    return img
+
+
+def _make_wild_captcha_data_uri(code: str, challenge: dict[str, Any] | None = None) -> str:
+    img = _build_wild_captcha_image(code, challenge=challenge)
     buf = io.BytesIO()
     img.save(buf, format="PNG")
     return f"data:image/png;base64,{base64.b64encode(buf.getvalue()).decode('ascii')}"
@@ -214,6 +219,14 @@ class CardRenderer:
 
     def discord_file(self, data: bytes, stem: str) -> discord.File:
         return discord.File(io.BytesIO(data), filename=self.filename(stem))
+
+    def render_antibot_challenge_png(self, challenge: dict[str, Any]) -> bytes:
+        """Render standalone 268x92 PNG challenge image (pure Pillow, <5ms, zero Chromium overhead)."""
+        code = str(challenge.get("answer", ""))
+        img = _build_wild_captcha_image(code, challenge=challenge)
+        buf = io.BytesIO()
+        img.save(buf, format="PNG")
+        return buf.getvalue()
 
     def _to_data_uri(self, path: Path, max_dim: int | None = None) -> str:
         if not path.exists():

@@ -35,6 +35,11 @@ from bot.engine.race_engine import (
     start_heroic_race,
 )
 from bot.engine.vip_engine import backfill_vip_from_ledger, record_vip_donation
+from bot.engine.harvest_guard import (
+    admin_update_harvest_guard,
+    get_harvest_audit_logs,
+    get_harvest_suspects,
+)
 from bot.engine.wild_spawn import get_wild_audit_logs
 from bot.engine.world_boss_engine import _vn_day_key
 from web.counter_guide import build_counter_guide_context
@@ -166,6 +171,8 @@ async def admin_dashboard(request: Request, msg: str = "", err: str = "", select
         wb_row = await wb_cur.fetchone()
         today_boss = dict(wb_row) if wb_row is not None else None
         wild_audit = await get_wild_audit_logs(db, limit=30)
+        harvest_audit = await get_harvest_audit_logs(db, limit=40)
+        harvest_suspects = await get_harvest_suspects(db, limit=25)
     finally:
         await db.close()
 
@@ -179,6 +186,8 @@ async def admin_dashboard(request: Request, msg: str = "", err: str = "", select
             "players": players,
             "ledger": ledger,
             "wild_audit": wild_audit,
+            "harvest_audit": harvest_audit,
+            "harvest_suspects": harvest_suspects,
             "dragons": dragons_sorted,
             "heroics": heroics,
             "elements": catalog.elements,
@@ -405,6 +414,36 @@ async def admin_alliance_assign(
         )
     except Exception as exc:
         from urllib.parse import quote_plus
+        return RedirectResponse(url=f"/admin?err={quote_plus(str(exc))}", status_code=303)
+    finally:
+        await db.close()
+
+
+@app.post("/admin/harvest-guard/action")
+async def admin_harvest_guard_action(
+    request: Request,
+    user_id: str = Form(...),
+    mode: str = Form(...),
+):
+    if not _is_authed(request):
+        return JSONResponse({"ok": False, "error": "Unauthorized"}, status_code=401)
+    from urllib.parse import quote_plus
+
+    if not user_id.strip().isdigit():
+        return RedirectResponse(url="/admin?err=User+ID+không+hợp+lệ", status_code=303)
+    target_uid = int(user_id.strip())
+    db = await open_db(_get_db_path(request))
+    try:
+        await ensure_player(db, target_uid)
+        await admin_update_harvest_guard(db, target_uid, mode)
+        labels = {
+            "reset": "Đã reset điểm nghi vấn & mở khóa thu hoạch",
+            "force_captcha": "Đã bật bắt buộc CAPTCHA cho lượt thu hoạch kế tiếp",
+            "lock_1h": "Đã khóa thu hoạch 1 giờ",
+        }
+        note = f"{labels.get(mode, mode)} cho tài khoản {target_uid}"
+        return RedirectResponse(url=f"/admin?msg={quote_plus(note)}", status_code=303)
+    except Exception as exc:
         return RedirectResponse(url=f"/admin?err={quote_plus(str(exc))}", status_code=303)
     finally:
         await db.close()

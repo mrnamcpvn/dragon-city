@@ -548,6 +548,41 @@ CREATE TABLE IF NOT EXISTS wild_catch_audit (
     flagged_bot     INTEGER NOT NULL DEFAULT 0,
     created_at      INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS harvest_guard_state (
+    user_id               INTEGER PRIMARY KEY REFERENCES players(user_id) ON DELETE CASCADE,
+    suspicion_score       INTEGER NOT NULL DEFAULT 0,
+    clean_streak          INTEGER NOT NULL DEFAULT 0,
+    actions_since_captcha INTEGER NOT NULL DEFAULT 0,
+    challenge_required    INTEGER NOT NULL DEFAULT 0,
+    pending_code          TEXT    NOT NULL DEFAULT '',
+    pending_action        TEXT    NOT NULL DEFAULT '',
+    pending_sent_ms       INTEGER NOT NULL DEFAULT 0,
+    pending_expires_at    INTEGER NOT NULL DEFAULT 0,
+    failed_streak         INTEGER NOT NULL DEFAULT 0,
+    locked_until          INTEGER NOT NULL DEFAULT 0,
+    last_verified_at      INTEGER NOT NULL DEFAULT 0,
+    last_action_at        INTEGER NOT NULL DEFAULT 0,
+    last_action_type      TEXT    NOT NULL DEFAULT '',
+    updated_at            INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS harvest_audit (
+    audit_id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id         INTEGER NOT NULL,
+    username        TEXT    NOT NULL DEFAULT '',
+    action          TEXT    NOT NULL,
+    source          TEXT    NOT NULL DEFAULT 'discord',
+    outcome         TEXT    NOT NULL,
+    reaction_ms     INTEGER NOT NULL DEFAULT 0,
+    interval_sec    INTEGER NOT NULL DEFAULT 0,
+    suspicion_score INTEGER NOT NULL DEFAULT 0,
+    flagged_bot     INTEGER NOT NULL DEFAULT 0,
+    reason          TEXT    NOT NULL DEFAULT '',
+    created_at      INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_harvest_audit_user ON harvest_audit(user_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_harvest_audit_flagged ON harvest_audit(flagged_bot, created_at);
 """
 
 

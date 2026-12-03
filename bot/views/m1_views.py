@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import io
+import time
 from typing import TYPE_CHECKING
 
 import discord
@@ -41,6 +42,7 @@ from bot.engine.island_engine import (
 from bot.engine.alliance_engine import format_alliance_credit_note, record_alliance_action
 from bot.engine.race_engine import format_race_credit_note, record_race_action
 from bot.engine.vip_engine import get_player_vip_level, vip_badge
+from bot.views.harvest_guard_views import guard_harvest_interaction
 
 if TYPE_CHECKING:
     from bot.main import DragonRealmBot
@@ -233,6 +235,7 @@ class IslandView(OwnerGuardView):
         super().__init__(bot, owner_id)
         self.island_slot = island_slot
         self.max_islands = max(1, max_islands)
+        self.view_created_ms = int(time.time() * 1000)
         self._sync_nav_buttons()
 
     def _sync_nav_buttons(self) -> None:
@@ -265,10 +268,9 @@ class IslandView(OwnerGuardView):
         vip_tag = f"{vip_badge(vip_lv)} • " if vip_lv > 0 else ""
         content = note or f"{vip_tag}🏝️ Đảo #{snap['island_slot']}/{snap['max_islands']} • Chờ thu: **{snap['total_collectable']:,} 🪙**"
         await interaction.edit_original_response(content=content, attachments=[self.bot.renderer.discord_file(png, "island")], view=self)
+        self.view_created_ms = int(time.time() * 1000)
 
-    @discord.ui.button(label="Thu Vàng", emoji="💰", style=discord.ButtonStyle.success)
-    async def btn_collect(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
-        await interaction.response.defer()
+    async def _collect_gold_and_note(self) -> str:
         res = await collect_all_gold(self.bot.db, self.bot.catalog, self.owner_id)
         race_note = ""
         if res["collected_gold"] > 0:
@@ -279,11 +281,26 @@ class IslandView(OwnerGuardView):
                 self.bot.db, self.owner_id, "collect_gold", amount=max(1, int(res["habitats_collected"]))
             )
             race_note = format_race_credit_note(r_res) + format_quest_credit_note(q_res)
-        msg = (
+        return (
             f"💰 Đã thu hoạch **{res['collected_gold']:,} 🪙** từ {res['habitats_collected']} chuồng!{race_note}"
             if res["collected_gold"] > 0
             else "⏳ Chưa có vàng mới để thu hoạch, hãy chờ vài phút nhé!"
         )
+
+    @discord.ui.button(label="Thu Vàng", emoji="💰", style=discord.ButtonStyle.success)
+    async def btn_collect(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        allowed = await guard_harvest_interaction(
+            self.bot,
+            interaction,
+            owner_id=self.owner_id,
+            action="collect_gold",
+            view_created_ms=self.view_created_ms,
+            on_verified=self._collect_gold_and_note,
+        )
+        if not allowed:
+            return
+        await interaction.response.defer()
+        msg = await self._collect_gold_and_note()
         await self._refresh_island(interaction, note=msg)
 
     @discord.ui.button(label="Xây Chuồng", emoji="🏗️", style=discord.ButtonStyle.primary)
@@ -410,6 +427,7 @@ class FarmView(OwnerGuardView):
     def __init__(self, bot: "DragonRealmBot", owner_id: int, username: str) -> None:
         super().__init__(bot, owner_id)
         self.username = username
+        self.view_created_ms = int(time.time() * 1000)
 
     async def _refresh(self, interaction: discord.Interaction, note: str = "") -> None:
         farms = await get_farms_status(self.bot.db, self.owner_id)
@@ -417,21 +435,37 @@ class FarmView(OwnerGuardView):
         row = await cur.fetchone()
         emb = build_farm_embed(self.username, farms, int(row["gold"]), int(row["food"]), int(row["gems"]))
         await interaction.edit_original_response(content=note or None, embed=emb, view=self)
+        self.view_created_ms = int(time.time() * 1000)
+
+    async def _plant_crop_and_note(self, crop_key: str) -> str:
+        res = await plant_crop(self.bot.db, self.owner_id, crop_key)
+        return f"🌱 Đã gieo **{res['crop_name']}** trên {len(res['planted_slots'])} ô (-{res['total_cost_gold']:,} 🪙)!"
 
     async def _do_plant(self, interaction: discord.Interaction, crop_key: str) -> None:
+        async def _verified_plant() -> str:
+            try:
+                return await self._plant_crop_and_note(crop_key)
+            except (ValueError, InsufficientFundsError) as exc:
+                return f"⚠️ {exc}"
+
+        allowed = await guard_harvest_interaction(
+            self.bot,
+            interaction,
+            owner_id=self.owner_id,
+            action="plant_crop",
+            view_created_ms=self.view_created_ms,
+            on_verified=_verified_plant,
+        )
+        if not allowed:
+            return
         await interaction.response.defer()
         try:
-            res = await plant_crop(self.bot.db, self.owner_id, crop_key)
-            await self._refresh(
-                interaction,
-                note=f"🌱 Đã gieo **{res['crop_name']}** trên {len(res['planted_slots'])} ô (-{res['total_cost_gold']:,} 🪙)!",
-            )
+            note = await self._plant_crop_and_note(crop_key)
+            await self._refresh(interaction, note=note)
         except (ValueError, InsufficientFundsError) as exc:
             await interaction.followup.send(f"⚠️ {exc}", ephemeral=True)
 
-    @discord.ui.button(label="Thu Hoạch", emoji="🌾", style=discord.ButtonStyle.success, row=0)
-    async def btn_harvest(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
-        await interaction.response.defer()
+    async def _harvest_food_and_note(self) -> str:
         res = await harvest_ready_farms(self.bot.db, self.owner_id)
         race_note = ""
         if res["harvested_slots"] > 0:
@@ -450,11 +484,26 @@ class FarmView(OwnerGuardView):
             if int(res.get("stolen_deducted", 0)) > 0
             else ""
         )
-        msg = (
+        return (
             f"🍖 Đã thu hoạch **{res['food_gained']:,} Trái Cây** từ {res['harvested_slots']} ô!{race_note}{stolen_note}"
             if res["harvested_slots"] > 0
             else "⏳ Chưa có ô nào chín để thu hoạch!"
         )
+
+    @discord.ui.button(label="Thu Hoạch", emoji="🌾", style=discord.ButtonStyle.success, row=0)
+    async def btn_harvest(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        allowed = await guard_harvest_interaction(
+            self.bot,
+            interaction,
+            owner_id=self.owner_id,
+            action="harvest_food",
+            view_created_ms=self.view_created_ms,
+            on_verified=self._harvest_food_and_note,
+        )
+        if not allowed:
+            return
+        await interaction.response.defer()
+        msg = await self._harvest_food_and_note()
         await self._refresh(interaction, note=msg)
 
     @discord.ui.button(label="Mở Ô (Vàng)", emoji="🪙", style=discord.ButtonStyle.secondary, row=0)
