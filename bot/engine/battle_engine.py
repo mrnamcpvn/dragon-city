@@ -14,6 +14,7 @@ from bot.engine.catalog import ElementCode, GameCatalog, calc_stats
 from bot.engine.economy import mutate_currency_in_tx
 from bot.engine.perk_rank_engine import (
     apply_rank_and_perk_stats,
+    extract_crit_chance_pct,
     extract_phoenix_revive_pct,
     get_rank_spec,
 )
@@ -50,6 +51,8 @@ class CombatUnit:
     phoenix_revive_pct: float = 0.0
     phoenix_used: bool = False
     rank_label: str = ""
+    crit_chance: float = 0.0
+    war_blessing_mult: float = 1.0
 
     @property
     def alive(self) -> bool:
@@ -104,11 +107,24 @@ def build_combat_unit(
     lv = int(dragon_record.get("level", 1))
     stars = int(dragon_record.get("stars", 0))
     kills = int(dragon_record.get("kills", 0))
+    unlocked_tier = dragon_record.get("unlocked_tier")
     perks = dragon_record.get("perks") or []
-    base = apply_rank_and_perk_stats(calc_stats(sp, lv, stars), kills=kills, perks=perks)
-    rank_spec = get_rank_spec(kills)
+    tempering = dragon_record.get("tempering") or None
+    shrine_bonus = float(dragon_record.get("shrine_bonus_pct", 0.0) or 0.0)
+    war_mult = float(dragon_record.get("war_blessing_mult", 1.0) or 1.0)
+
+    base = apply_rank_and_perk_stats(
+        calc_stats(sp, lv, stars),
+        kills=kills,
+        perks=perks,
+        unlocked_tier=unlocked_tier,
+        tempering=tempering,
+        shrine_bonus_pct=shrine_bonus,
+    )
+    rank_spec = get_rank_spec(kills, unlocked_tier=unlocked_tier)
     rank_label = f"{rank_spec.emoji}{rank_spec.short_label}" if rank_spec.short_label else ""
     phoenix_pct = extract_phoenix_revive_pct(perks)
+    crit_chance = extract_crit_chance_pct(tempering)
 
     hp, atk, spd = base["hp"], base["atk"], base["spd"]
     if any(el in rule.hp_bonus_elements for el in sp.elements):
@@ -154,6 +170,8 @@ def build_combat_unit(
         titan_shield_active=titan_on,
         phoenix_revive_pct=phoenix_pct,
         rank_label=rank_label,
+        crit_chance=crit_chance,
+        war_blessing_mult=war_mult,
     )
 
 
@@ -448,7 +466,13 @@ def _execute_single_attack(
             hits = rng.randint(int(eff["min_hits"]), int(eff["max_hits"]))
             power_eff = 42.0 * hits * (1.0 + SKILL_LEVEL_POWER_BONUS * (sk_lv - 1))
 
-    dmg = eff_atk * (power_eff / 100.0) * elem_mult * rule.global_damage_mult * rng.uniform(0.95, 1.05)
+    dmg = eff_atk * (power_eff / 100.0) * elem_mult * rule.global_damage_mult * attacker.war_blessing_mult * rng.uniform(0.95, 1.05)
+
+    # Bloodline Tempering Critical Hit (+1%/lv up to 20%, deals 1.5x damage!)
+    bloodline_crit = False
+    if attacker.crit_chance > 0.0 and rng.random() < attacker.crit_chance:
+        bloodline_crit = True
+        dmg *= 1.50
 
     # Consume Karma Charged x2.0 counter!
     karma_fired = False
@@ -541,6 +565,8 @@ def _execute_single_attack(
                 defender.hp = 1
 
         tag = " ☯️NGHIỆP x2!" if karma_fired else (" 🔥CRIT x2.0!" if elem_mult >= 2.0 else (" 🛡️KHÁNG x0.5" if elem_mult <= 0.5 else ""))
+        if bloodline_crit:
+            tag += " ⚡CHÍ MẠNG x1.5!"
         state.logs.append(f"⚔️ **{attacker.name_vi}** dùng **{sk.name_vi}** → **{defender.name_vi}** -{final_dmg:,} HP{tag}")
 
         # Defender on-hit slow passive
@@ -555,6 +581,7 @@ def _execute_single_attack(
         "damage": final_dmg,
         "elem_mult": elem_mult,
         "blocked": blocked_by_titan,
+        "bloodline_crit": bloodline_crit,
     }
 
     if elem_mult >= 2.0 and attacker.passive_id:

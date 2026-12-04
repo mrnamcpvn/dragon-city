@@ -40,12 +40,18 @@ from bot.engine.empower_engine import (
     recall_dragon,
     summon_dragon_from_orbs,
 )
+from bot.engine.endgame_engine import get_level_break_status
+from bot.engine.perk_rank_engine import get_rank_progress
 from bot.engine.hub_engine import collect_all_hub_resources
 from bot.engine.island_engine import (
     FARM_CROPS,
     FARM_SLOT_COSTS_GEMS,
     FARM_SLOT_COSTS_GOLD,
     ISLAND_UNLOCK_COSTS,
+    VIP_FARM_SLOT_COSTS_GEMS,
+    VIP_FARM_SLOT_COSTS_GOLD,
+    VIP_FARM_SPEED_BONUS,
+    VIP_FARM_UNLOCK_GEMS,
     assign_dragon_to_habitat,
     auto_place_storage_dragons,
     build_habitat,
@@ -62,6 +68,7 @@ from bot.engine.island_engine import (
     unassign_dragon_to_storage,
     unlock_farm_slot,
     unlock_next_island,
+    unlock_vip_farm,
     upgrade_habitat,
 )
 from bot.engine.harvest_guard import check_and_record_harvest_action, verify_harvest_captcha
@@ -210,14 +217,32 @@ async def api_portal_world(request: Request) -> JSONResponse:
         storage_count = int((await st_cur.fetchone())[0])
 
         farms = await get_farms_status(db, uid, now=ts)
-        next_farm_slot = len(farms) + 1
+        vip_farm_unlocked = int(p.get("vip_farm_unlocked") or 0) >= 1
+        normal_farms = [f for f in farms if f["slot_index"] <= 6]
+        vip_farms = [f for f in farms if f["slot_index"] >= 7]
+
+        next_farm_slot = len(normal_farms) + 1
         next_farm = None
         if next_farm_slot in FARM_SLOT_COSTS_GOLD:
             next_farm = {
                 "slot_index": next_farm_slot,
+                "local_index": next_farm_slot,
+                "garden": "normal",
                 "cost_gold": FARM_SLOT_COSTS_GOLD[next_farm_slot],
                 "cost_gems": FARM_SLOT_COSTS_GEMS[next_farm_slot],
             }
+
+        next_vip_farm = None
+        if vip_farm_unlocked:
+            nxt_v = (max((f["slot_index"] for f in vip_farms), default=6)) + 1
+            if nxt_v in VIP_FARM_SLOT_COSTS_GOLD:
+                next_vip_farm = {
+                    "slot_index": nxt_v,
+                    "local_index": nxt_v - 6,
+                    "garden": "vip",
+                    "cost_gold": VIP_FARM_SLOT_COSTS_GOLD[nxt_v],
+                    "cost_gems": VIP_FARM_SLOT_COSTS_GEMS[nxt_v],
+                }
 
         # Habitat builder catalog (filter to active elements)
         habitat_choices = [
@@ -265,6 +290,13 @@ async def api_portal_world(request: Request) -> JSONResponse:
                 "total_speedup_gems": total_speedup_gems,
             },
             "next_farm": next_farm,
+            "next_vip_farm": next_vip_farm,
+            "vip_farm": {
+                "unlocked": vip_farm_unlocked,
+                "cost_gems": VIP_FARM_UNLOCK_GEMS,
+                "speed_bonus_pct": int(round(VIP_FARM_SPEED_BONUS * 100)),
+                "slots_count": len(vip_farms),
+            },
             "crops": [
                 {"key": k, **v}
                 for k, v in FARM_CROPS.items()
@@ -454,12 +486,14 @@ async def api_portal_farm_plant(request: Request) -> JSONResponse:
     crop_type = str(body.get("crop_type", "")).strip()
     slot_raw = body.get("slot_index")
     slot_index = int(slot_raw) if slot_raw not in (None, "", 0) else None
+    garden_raw = str(body.get("garden", "")).strip().lower()
+    garden = garden_raw if garden_raw in ("normal", "vip") else None
     db = await open_db(_db_path(request))
     try:
         guard_resp = await _run_web_harvest_guard(db, request, uid, "plant_crop")
         if guard_resp is not None:
             return guard_resp
-        res = await plant_crop(db, uid, crop_type, slot_index=slot_index)
+        res = await plant_crop(db, uid, crop_type, slot_index=slot_index, garden=garden)
     except (ValueError, InsufficientFundsError) as exc:
         return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
     finally:
@@ -530,9 +564,32 @@ async def api_portal_farm_unlock(request: Request) -> JSONResponse:
         return _unauth_json()
     body = await request.json()
     currency = str(body.get("currency", "gold")).strip().lower()
+    garden = str(body.get("garden", "normal")).strip().lower()
     db = await open_db(_db_path(request))
     try:
-        res = await unlock_farm_slot(db, uid, currency=currency)
+        res = await unlock_farm_slot(db, uid, currency=currency, garden=garden)
+    except (ValueError, InsufficientFundsError) as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+    finally:
+        await db.close()
+    label = f"Luống Pha Lê #{res['local_index']}" if res.get("garden") == "vip" else f"Ô Trang Trại #{res['slot_index']}"
+    return JSONResponse(
+        {
+            "ok": True,
+            **res,
+            "message": f"🌾 Đã mở khóa {label}!",
+        }
+    )
+
+
+@router.post("/api/portal/me/farm/unlock_vip")
+async def api_portal_farm_unlock_vip(request: Request) -> JSONResponse:
+    uid = _get_player_user_id(request)
+    if uid is None:
+        return _unauth_json()
+    db = await open_db(_db_path(request))
+    try:
+        res = await unlock_vip_farm(db, uid)
     except (ValueError, InsufficientFundsError) as exc:
         return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
     finally:
@@ -541,7 +598,7 @@ async def api_portal_farm_unlock(request: Request) -> JSONResponse:
         {
             "ok": True,
             **res,
-            "message": f"🌾 Đã mở khóa Ô Trang Trại #{res['slot_index']}!",
+            "message": f"💎 Đã mở khóa Nông Trại Pha Lê VIP (+{res['speed_bonus_pct']}% tốc độ tăng trưởng • tặng sẵn Luống #1 • -{res['cost_gems']} 💎)!",
         }
     )
 
@@ -598,9 +655,10 @@ async def api_portal_dragons_full(request: Request) -> JSONResponse:
             sp = catalog.dragons[d["species_id"]]
             rmeta = RARITY_META[sp.rarity]
             lv = int(d["level"])
+            lcap = int(d.get("level_cap", 40))
             stars = int(d["stars"])
             stage = d["stage"]
-            power = calc_dragon_power(d["stats"])
+            power = calc_dragon_power(d["stats"], crit_pct=d.get("crit_pct", 0.0))
             gpm = calc_gold_per_min(sp, lv, stars)
 
             # Empower readiness calculation (identical to joker_engine logic!)
@@ -619,13 +677,26 @@ async def api_portal_dragons_full(request: Request) -> JSONResponse:
                 usable_joker = 0
                 can_empower = False
 
-            feed_5 = total_food_cost(lv, 5) if lv < MAX_LEVEL else 0
-            # Next milestone (Lv.4 / Lv.10 / Lv.25 / Lv.40)
-            next_milestone = next((m for m in (4, 10, 25, MAX_LEVEL) if lv < m), MAX_LEVEL)
+            feed_5 = total_food_cost(lv, 5, level_cap=lcap) if lv < lcap else 0
+            milestones = tuple(m for m in (4, 10, 25, 40, 45, 50) if m <= lcap)
+            next_milestone = next((m for m in milestones if lv < m), lcap)
             to_milestone = max(0, next_milestone - lv)
 
             rank_obj = d.get("rank")
             rank_out = asdict(rank_obj) if is_dataclass(rank_obj) else rank_obj
+            rp_prog_raw = get_rank_progress(int(d.get("kills", 0)), int(d.get("unlocked_tier", 1)))
+            rank_progress_out = {
+                "kills": rp_prog_raw["kills"],
+                "unlocked_tier": rp_prog_raw["unlocked_tier"],
+                "kills_to_next": rp_prog_raw["kills_to_next"],
+                "progress_pct": rp_prog_raw["progress_pct"],
+                "ascension_ready": rp_prog_raw["ascension_ready"],
+                "ascension_gold_cost": rp_prog_raw["ascension_gold_cost"],
+                "ascension_target_name": rp_prog_raw["ascension_target"].name_vi if rp_prog_raw["ascension_target"] else None,
+                "next_rank_name": rp_prog_raw["next_rank"].name_vi if rp_prog_raw["next_rank"] else None,
+                "is_max_rank": rp_prog_raw["is_max_rank"],
+            }
+            lb_info = get_level_break_status(lv, lcap, stars)
             perks_out = [
                 asdict(pk) if is_dataclass(pk) else pk
                 for pk in (d.get("perks") or [])
@@ -635,6 +706,8 @@ async def api_portal_dragons_full(request: Request) -> JSONResponse:
                 {
                     **d,
                     "rank": rank_out,
+                    "rank_progress": rank_progress_out,
+                    "level_break": lb_info,
                     "perks": perks_out,
                     "name_display": d["nickname"] or sp.name_vi,
                     "rarity_name": rmeta["name_vi"],
@@ -659,12 +732,12 @@ async def api_portal_dragons_full(request: Request) -> JSONResponse:
                     "habitat_info": hab_map.get(int(d["habitat_id"])) if d["habitat_id"] else None,
                     "recall_orbs": calc_recall_orbs(lv),
                     "feed_costs": {
-                        "plus_1": total_food_cost(lv, 1),
+                        "plus_1": total_food_cost(lv, 1, level_cap=lcap),
                         "plus_5": feed_5,
-                        "plus_5_levels": min(5, MAX_LEVEL - lv),
+                        "plus_5_levels": min(5, max(0, lcap - lv)),
                         "milestone_lv": next_milestone,
                         "milestone_levels": to_milestone,
-                        "milestone_cost": total_food_cost(lv, to_milestone) if to_milestone > 0 else 0,
+                        "milestone_cost": total_food_cost(lv, to_milestone, level_cap=lcap) if to_milestone > 0 else 0,
                     },
                     "empower_info": {
                         "next_star": next_star,

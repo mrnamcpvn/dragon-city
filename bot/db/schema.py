@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS players (
     vip_level          INTEGER NOT NULL DEFAULT 0,
     monthly_pass_until INTEGER NOT NULL DEFAULT 0,
     max_islands        INTEGER NOT NULL DEFAULT 1,
+    vip_farm_unlocked  INTEGER NOT NULL DEFAULT 0,
     max_breed_slots    INTEGER NOT NULL DEFAULT 1,
     max_hatch_slots    INTEGER NOT NULL DEFAULT 2,
     pity_breed         INTEGER NOT NULL DEFAULT 0,
@@ -55,7 +56,7 @@ CREATE TABLE IF NOT EXISTS habitats (
 CREATE TABLE IF NOT EXISTS farms (
     farm_id    INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id    INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
-    slot_index INTEGER NOT NULL CHECK (slot_index BETWEEN 1 AND 6),
+    slot_index INTEGER NOT NULL CHECK (slot_index BETWEEN 1 AND 12),
     crop_type  TEXT,
     started_at INTEGER NOT NULL DEFAULT 0,
     finish_at  INTEGER NOT NULL DEFAULT 0,
@@ -68,7 +69,8 @@ CREATE TABLE IF NOT EXISTS player_dragons (
     user_id     INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
     species_id  TEXT    NOT NULL,
     nickname    TEXT,
-    level       INTEGER NOT NULL DEFAULT 1 CHECK (level BETWEEN 1 AND 40),
+    level       INTEGER NOT NULL DEFAULT 1 CHECK (level BETWEEN 1 AND 50),
+    level_cap   INTEGER NOT NULL DEFAULT 40 CHECK (level_cap BETWEEN 40 AND 50),
     stars       INTEGER NOT NULL DEFAULT 0 CHECK (stars BETWEEN 0 AND 5),
     is_shiny    INTEGER NOT NULL DEFAULT 0,
     habitat_id  INTEGER REFERENCES habitats(habitat_id) ON DELETE SET NULL,
@@ -333,9 +335,44 @@ CREATE TABLE IF NOT EXISTS player_vip_stats (
 );
 
 CREATE TABLE IF NOT EXISTS dragon_ranks (
+    dragon_uid    TEXT    PRIMARY KEY REFERENCES player_dragons(dragon_uid) ON DELETE CASCADE,
+    kills         INTEGER NOT NULL DEFAULT 0 CHECK (kills >= 0),
+    unlocked_tier INTEGER NOT NULL DEFAULT 1 CHECK (unlocked_tier BETWEEN 1 AND 11),
+    updated_at    INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS dragon_tempering (
     dragon_uid TEXT    PRIMARY KEY REFERENCES player_dragons(dragon_uid) ON DELETE CASCADE,
-    kills      INTEGER NOT NULL DEFAULT 0 CHECK (kills >= 0),
+    hp_lv      INTEGER NOT NULL DEFAULT 0 CHECK (hp_lv BETWEEN 0 AND 30),
+    atk_lv     INTEGER NOT NULL DEFAULT 0 CHECK (atk_lv BETWEEN 0 AND 30),
+    spd_lv     INTEGER NOT NULL DEFAULT 0 CHECK (spd_lv BETWEEN 0 AND 20),
+    crit_lv    INTEGER NOT NULL DEFAULT 0 CHECK (crit_lv BETWEEN 0 AND 20),
     updated_at INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS player_element_shrines (
+    user_id    INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
+    element    TEXT    NOT NULL,
+    level      INTEGER NOT NULL DEFAULT 0 CHECK (level BETWEEN 0 AND 25),
+    updated_at INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (user_id, element)
+);
+
+CREATE TABLE IF NOT EXISTS player_gold_vault_daily (
+    user_id      INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
+    day_key      TEXT    NOT NULL,
+    item_id      TEXT    NOT NULL,
+    bought_count INTEGER NOT NULL DEFAULT 0 CHECK (bought_count >= 0),
+    updated_at   INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (user_id, day_key, item_id)
+);
+
+CREATE TABLE IF NOT EXISTS player_gold_buffs (
+    user_id    INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
+    buff_id    TEXT    NOT NULL,
+    expires_at INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (user_id, buff_id)
 );
 
 CREATE TABLE IF NOT EXISTS player_perks (
@@ -717,6 +754,118 @@ async def open_db(db_path: Path | str) -> SerializedTxConnection:
                 SELECT DISTINCT dragon_uid FROM market_listings
                 WHERE item_type = 'DRAGON' AND status = 'COMPLETED' AND dragon_uid IS NOT NULL
             )
+            """
+        )
+
+    # Migrate legacy player_dragons CHECK (level BETWEEN 1 AND 40) -> (level BETWEEN 1 AND 50) + level_cap
+    pd_sql_cur = await conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name='player_dragons'"
+    )
+    pd_sql_row = await pd_sql_cur.fetchone()
+    if pd_sql_row is not None and "BETWEEN 1 AND 40" in str(pd_sql_row["sql"]):
+        has_cap_col = "level_cap" in pd_cols
+        await conn.execute("PRAGMA foreign_keys = OFF")
+        try:
+            await conn.execute("BEGIN IMMEDIATE")
+            await conn.execute(
+                """
+                CREATE TABLE player_dragons_v50 (
+                    dragon_uid  TEXT    PRIMARY KEY,
+                    user_id     INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
+                    species_id  TEXT    NOT NULL,
+                    nickname    TEXT,
+                    level       INTEGER NOT NULL DEFAULT 1 CHECK (level BETWEEN 1 AND 50),
+                    level_cap   INTEGER NOT NULL DEFAULT 40 CHECK (level_cap BETWEEN 40 AND 50),
+                    stars       INTEGER NOT NULL DEFAULT 0 CHECK (stars BETWEEN 0 AND 5),
+                    is_shiny    INTEGER NOT NULL DEFAULT 0,
+                    habitat_id  INTEGER REFERENCES habitats(habitat_id) ON DELETE SET NULL,
+                    status      TEXT    NOT NULL DEFAULT 'IDLE' CHECK (status IN ('IDLE', 'BREEDING', 'EMPOWERING', 'ARENA')),
+                    trade_count INTEGER NOT NULL DEFAULT 0,
+                    created_at  INTEGER NOT NULL
+                )
+                """
+            )
+            cap_expr = "level_cap" if has_cap_col else "40"
+            await conn.execute(
+                f"""
+                INSERT INTO player_dragons_v50
+                    (dragon_uid, user_id, species_id, nickname, level, level_cap, stars, is_shiny, habitat_id, status, trade_count, created_at)
+                SELECT dragon_uid, user_id, species_id, nickname, level, {cap_expr}, stars, is_shiny, habitat_id, status, trade_count, created_at
+                FROM player_dragons
+                """
+            )
+            await conn.execute("DROP TABLE player_dragons")
+            await conn.execute("ALTER TABLE player_dragons_v50 RENAME TO player_dragons")
+            await conn.execute("CREATE INDEX IF NOT EXISTS idx_player_dragons_user ON player_dragons(user_id)")
+            await conn.execute("CREATE INDEX IF NOT EXISTS idx_player_dragons_habitat ON player_dragons(habitat_id)")
+            await conn.execute("COMMIT")
+        except Exception:
+            if conn.in_transaction:
+                await conn.execute("ROLLBACK")
+            raise
+        finally:
+            await conn.execute("PRAGMA foreign_keys = ON")
+    elif "level_cap" not in pd_cols:
+        await conn.execute("ALTER TABLE player_dragons ADD COLUMN level_cap INTEGER NOT NULL DEFAULT 40")
+
+    # Additive migration for players.vip_farm_unlocked & farms CHECK (slot_index BETWEEN 1 AND 12)
+    pl_cur = await conn.execute("PRAGMA table_info(players)")
+    pl_cols = {str(r["name"]) for r in await pl_cur.fetchall()}
+    if "vip_farm_unlocked" not in pl_cols:
+        await conn.execute("ALTER TABLE players ADD COLUMN vip_farm_unlocked INTEGER NOT NULL DEFAULT 0")
+
+    fm_sql_cur = await conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='farms'")
+    fm_sql_row = await fm_sql_cur.fetchone()
+    if fm_sql_row is not None and "BETWEEN 1 AND 6" in str(fm_sql_row["sql"]):
+        await conn.execute("PRAGMA foreign_keys = OFF")
+        try:
+            await conn.execute("BEGIN IMMEDIATE")
+            await conn.execute(
+                """
+                CREATE TABLE farms_v12 (
+                    farm_id    INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id    INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
+                    slot_index INTEGER NOT NULL CHECK (slot_index BETWEEN 1 AND 12),
+                    crop_type  TEXT,
+                    started_at INTEGER NOT NULL DEFAULT 0,
+                    finish_at  INTEGER NOT NULL DEFAULT 0,
+                    claimed    INTEGER NOT NULL DEFAULT 1,
+                    UNIQUE(user_id, slot_index)
+                )
+                """
+            )
+            await conn.execute(
+                """
+                INSERT INTO farms_v12 (farm_id, user_id, slot_index, crop_type, started_at, finish_at, claimed)
+                SELECT farm_id, user_id, slot_index, crop_type, started_at, finish_at, claimed
+                FROM farms
+                """
+            )
+            await conn.execute("DROP TABLE farms")
+            await conn.execute("ALTER TABLE farms_v12 RENAME TO farms")
+            await conn.execute("COMMIT")
+        except Exception:
+            if conn.in_transaction:
+                await conn.execute("ROLLBACK")
+            raise
+        finally:
+            await conn.execute("PRAGMA foreign_keys = ON")
+
+    # Additive migration for dragon_ranks.unlocked_tier (grandfather existing ranks cleanly!)
+    dr_cur = await conn.execute("PRAGMA table_info(dragon_ranks)")
+    dr_cols = {str(r["name"]) for r in await dr_cur.fetchall()}
+    if "unlocked_tier" not in dr_cols:
+        await conn.execute("ALTER TABLE dragon_ranks ADD COLUMN unlocked_tier INTEGER NOT NULL DEFAULT 1")
+        await conn.execute(
+            """
+            UPDATE dragon_ranks
+            SET unlocked_tier = CASE
+                WHEN kills >= 230 THEN 4
+                WHEN kills >= 105 THEN 3
+                WHEN kills >= 35  THEN 2
+                ELSE 1
+            END
+            WHERE kills >= 35
             """
         )
 

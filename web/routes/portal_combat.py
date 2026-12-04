@@ -656,7 +656,7 @@ async def api_portal_boss_attack(request: Request) -> JSONResponse:
             return JSONResponse({"ok": False, "error": "Bạn chưa có rồng nào trong đội hình để đánh Boss!"}, status_code=400)
 
         res = await attack_world_boss(db, catalog, uid, uname, team_res["team"])
-        await record_dragon_kills(db, [u.uid for u in res["battle_state"].p1_team], kills_delta=1)
+        await record_dragon_kills(db, [u.uid for u in res["battle_state"].p1_team], kills_delta=2)
         await record_quest_action(db, uid, "attack_boss", amount=1)
     except ValueError as exc:
         return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)

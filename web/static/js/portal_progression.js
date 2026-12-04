@@ -5,133 +5,316 @@
   let PROG_DATA = null;
   let PROG_SUBTAB = 'collections';
   let INSPECT_CACHE = null;
+  let ARMORY_TAB = 'overview';
 
-  // ==================== 1. DRAGON ARMORY INSPECTOR (PERKS + SKILLS + TRAINING) ====================
+  // ==================== 1. 3-TAB DRAGON POWER STUDIO (RANK 55, TEMPERING, LIMIT BREAK, PERKS & SKILLS) ====================
 
-  window.openDragonArmoryModal = async function openDragonArmoryModal(dragonUid) {
+  window.setArmoryModalTab = function setArmoryModalTab(tab) {
+    ARMORY_TAB = tab;
+    renderDragonArmoryModal();
+  };
+
+  window.openDragonArmoryModal = async function openDragonArmoryModal(dragonUid, initialTab, prevCp = 0) {
     const bg = document.getElementById('d-modal');
     const body = document.getElementById('d-modal-body');
     if (!bg || !body) return;
+    if (initialTab) ARMORY_TAB = initialTab;
+    body.classList.add('power-studio-modal');
     body.style.gridTemplateColumns = '1fr';
-    body.innerHTML = `<button class="close-btn" onclick="closeModal()">✕</button><div style="padding:28px;text-align:center;color:#94a3b8;">⏳ Đang tải Ngọc Rồng &amp; Kỹ Năng...</div>`;
+    if (!INSPECT_CACHE || INSPECT_CACHE.dragon?.dragon_uid !== dragonUid) {
+      body.innerHTML = `<button class="close-btn" onclick="closeModal()">✕</button><div class="dr-skeleton-grid" style="margin-top:24px;"><div class="dr-skeleton-card"></div><div class="dr-skeleton-card"></div></div>`;
+    }
     bg.classList.add('open');
 
     const data = await apiJson(`/api/portal/me/dragons/${dragonUid}/inspect`);
     if (!data.ok) {
-      toast(data.error || 'Không thể mở Kho Trang Bị rồng!', false);
+      toast(data.error || 'Không thể mở Trung Tâm Sức Mạnh rồng!', false);
       closeModal();
       return;
     }
     INSPECT_CACHE = data;
-    renderDragonArmoryModal();
+    renderDragonArmoryModal(prevCp);
   };
 
-  function renderDragonArmoryModal() {
+  function renderDragonArmoryModal(prevCp = 0) {
     const body = document.getElementById('d-modal-body');
     if (!body || !INSPECT_CACHE) return;
     const d = INSPECT_CACHE.dragon;
+    const pl = INSPECT_CACHE.player || { gold: 0, food: 0, gems: 0 };
     const tr = INSPECT_CACHE.active_training;
-    const rankLabel = d.rank && d.rank.code !== 'UNRANKED'
-      ? `${d.rank.emoji} ${d.rank.name_vi} (+${Math.round(d.rank.stat_bonus_pct * 100)}% HP/ATK • ${d.kills} hạ gục)`
-      : `▫️ Tân Binh (${d.kills} hạ gục • Hạ 3 địch lên Đồng +5%)`;
+    const rp = d.rank_progress || {};
+    const lb = INSPECT_CACHE.level_break || {};
+    const rankBadgeHtml = window.DRCrest
+      ? window.DRCrest.renderBadge(d.rank, { showBonus: true, size: 19 })
+      : `<span class="hub-chip">${esc(d.rank?.name_vi || 'Tân Binh')}</span>`;
 
-    const eqSlotsHtml = [1, 2].map(slotIdx => {
-      const pk = INSPECT_CACHE.perks_equipped.find(x => x.slot_index === slotIdx);
-      if (!pk) {
-        return `<div class="perk-socket-row"><span style="color:#64748b;font-size:12.5px;">💎 Ô Ngọc #${slotIdx}: Trống</span><span style="font-size:11px;color:#94a3b8;">Chọn Ngọc bên dưới để khảm</span></div>`;
-      }
-      return `
-        <div class="perk-socket-row">
-          <div>
-            <div style="font-weight:900;color:#fde047;font-size:13px;">${esc(pk.emoji)} ${esc(pk.name_vi)} • Lv.${pk.perk_level}/3</div>
-            <div style="font-size:11.5px;color:#34d399;">${esc(pk.value_label)} ${pk.current_pct}%</div>
-          </div>
-          <button class="btn-rpg recall" onclick="unequipPortalPerk('${esc(d.dragon_uid)}', ${slotIdx}, this)">Tháo (+1 viên)</button>
-        </div>`;
-    }).join('');
+    const elsHtml = (d.elements || []).map(e =>
+      `<span class="el-mini" style="background:${esc(e.color)}cc;">${esc(e.emoji)} ${esc(e.name_vi)}</span>`
+    ).join('');
 
-    const perkBagHtml = INSPECT_CACHE.perk_catalog.map(pk => `
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 9px;border-radius:10px;background:rgba(15,23,42,0.75);margin-bottom:6px;">
-        <div>
-          <div style="font-weight:800;font-size:12.5px;color:#f8fafc;">${esc(pk.emoji)} ${esc(pk.name_vi)} <span style="color:#7dd3fc;">(Túi: ${pk.bag_amount})</span></div>
-          <div style="font-size:11px;color:#94a3b8;">${pk.equipped_level ? `Đang gắn Lv.${pk.equipped_level}` : 'Chưa khảm'} • Cần ${pk.next_cost || '-'} viên</div>
+    const heroHtml = `
+      <div class="armory-hero-banner" style="--rar-col:${esc(d.rarity_color)};">
+        <div class="armory-sprite-pedestal">
+          <img src="${esc(d.sprite)}" alt="${esc(d.name_vi)}" class="${d.is_shiny ? 'shiny-img' : ''}">
         </div>
-        <button class="btn-rpg empower" ${pk.can_act ? '' : 'disabled'} onclick="equipPortalPerk('${esc(d.dragon_uid)}', '${esc(pk.perk_type)}', this)">${esc(pk.action_label)}</button>
-      </div>`).join('');
-
-    const trainingBanner = tr
-      ? `<div style="background:rgba(14,116,144,0.28);border:1px solid #38bdf8;border-radius:12px;padding:10px 12px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
-           <div>
-             <div style="font-weight:900;color:#7dd3fc;font-size:12.5px;">🏋️ Đang rèn: ${esc(tr.dragon_name)} — ${esc(tr.skill_name)} (Lv.${tr.from_level} → Lv.${tr.target_level})</div>
-             <div style="font-size:11.5px;color:#fde047;" data-world-cd="${tr.remaining_sec}">${tr.ready ? '✅ Hoàn tất!' : '⏳ ' + fmtCountdown(tr.remaining_sec)}</div>
-           </div>
-           ${tr.ready
-             ? `<button class="btn-rpg feed" onclick="claimPortalSkillTraining(this)">🎓 Nhận Kết Quả!</button>`
-             : `<button class="btn-rpg empower" onclick="speedupPortalSkillTraining(${tr.speedup_gems}, this)">⚡ Tăng Tốc (${tr.speedup_gems} 💎)</button>`}
-         </div>`
-      : '';
-
-    const skillsHtml = INSPECT_CACHE.skills.map(sk => {
-      const pips = Array.from({ length: sk.max_skill_level }, (_, i) => `<span class="sk-pip ${i < sk.skill_level ? 'on' : ''}"></span>`).join('');
-      const swapOpts = (sk.swap_options || []).map(o => `<option value="${esc(o.skill_id)}">${esc(o.element_emoji)} ${esc(o.name_vi)} (Uy lực ${o.power} • CD ${o.cooldown})${o.is_default ? ' [Gốc]' : ''}</option>`).join('');
-      const trainBtn = !sk.unlocked
-        ? `<span style="font-size:11px;color:#fbbf24;">🔒 Mở ở Lv.${sk.unlock_lv}</span>`
-        : sk.skill_level >= sk.max_skill_level
-          ? `<span style="font-size:11px;color:#34d399;font-weight:800;">👑 MAX Lv.5</span>`
-          : `<button class="btn-rpg empower" ${tr ? 'disabled' : ''} onclick="trainPortalDragonSkill('${esc(d.dragon_uid)}', ${sk.slot_index}, this)">
-               🏋️ Rèn Lv.${sk.skill_level + 1} (${fmtNum(sk.next_cost_gold)} 🪙)
-             </button>`;
-      return `
-        <div class="skill-armory-card" style="--sk-col:${esc(sk.element_color)};">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-            <div>
-              <span style="font-weight:900;color:#fff;font-size:13.5px;">${esc(sk.element_emoji)} ${esc(sk.name_vi)}</span>
-              ${sk.is_signature ? '<span class="rar-pill" style="background:#f59e0b;font-size:10px;margin-left:4px;">TRẤN PHÁI</span>' : ''}
-            </div>
-            <div style="display:flex;align-items:center;gap:8px;">
-              <div class="sk-pips">${pips}</div>
-              <span style="font-size:11.5px;color:#fde047;font-weight:800;">Lv.${sk.skill_level}/${sk.max_skill_level}</span>
-            </div>
+        <div style="flex:1;min-width:220px;">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span style="font-family:var(--font-display);font-size:21px;font-weight:700;color:#fef0c7;">#${esc(d.species_id)} ${esc(d.name_vi)}</span>
+            <span class="rar-pill" style="background:${esc(d.rarity_color)};font-size:11px;">${esc(d.rarity)} • Lv.${d.level}/${d.level_cap || 40} • ${d.stars}★</span>
           </div>
-          <div style="font-size:11.5px;color:#cbd5e1;margin:4px 0;">
-            ⚡ Uy lực: <b>${sk.effective_power}</b> (gốc ${sk.base_power}) • ⏱️ Hồi chiêu: <b>${sk.cooldown} lượt</b> — ${esc(sk.description_vi)}
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px;">
+            ${rankBadgeHtml}
+            ${elsHtml}
+            ${d.shrine_bonus_pct > 0 ? `<span class="hub-chip" style="padding:2px 8px;font-size:11px;border-color:rgba(56,189,248,0.45);color:#7dd3fc;">🏛️ Điện Thờ +${d.shrine_bonus_pct}%</span>` : ''}
           </div>
-          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px;">
-            ${trainBtn}
-            ${sk.unlocked && swapOpts ? `
-              <select id="sk-swap-${sk.slot_index}" style="flex:1;min-width:160px;padding:6px 8px;border-radius:8px;background:#090d1c;border:1px solid #334155;color:#e2e8f0;font-size:11.5px;">
-                ${swapOpts}
-              </select>
-              <button class="btn-rpg hab" onclick="swapPortalDragonSkill('${esc(d.dragon_uid)}', ${sk.slot_index}, this)">🔄 Đổi (${fmtNum(INSPECT_CACHE.skill_swap_cost_gold)} 🪙)</button>
-            ` : ''}
+          <div class="armory-stat-chips">
+            <span class="armory-stat-chip">❤️ HP <b>${fmtNum(d.effective_stats.hp)}</b></span>
+            <span class="armory-stat-chip">⚔️ ATK <b>${fmtNum(d.effective_stats.atk)}</b></span>
+            <span class="armory-stat-chip">⚡ SPD <b>${fmtNum(d.effective_stats.spd)}</b></span>
+            <span class="armory-stat-chip" style="color:#fde047;">🎯 CRIT <b>${d.crit_pct || 0}%</b></span>
           </div>
-        </div>`;
-    }).join('');
-
-    body.innerHTML = `
-      <button class="close-btn" onclick="closeModal()">✕</button>
-      <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;border-bottom:1px solid rgba(255,255,255,0.1);padding-bottom:12px;">
-        <img src="${esc(d.sprite)}" alt="${esc(d.name_vi)}" style="width:92px;height:92px;object-fit:contain;" class="${d.is_shiny ? 'shiny-img' : ''}">
-        <div style="flex:1;">
-          <div style="font-size:20px;font-weight:900;color:#fff;">#${esc(d.species_id)} ${esc(d.name_vi)} <span class="rar-pill" style="background:${esc(d.rarity_color)};font-size:11px;">${esc(d.rarity)} • Lv.${d.level} • ${d.stars}★</span></div>
-          <div style="font-size:12.5px;color:#fde047;font-weight:700;margin:4px 0;">${esc(rankLabel)}</div>
-          <div style="font-size:12px;color:#cbd5e1;">Chỉ số thực chiến: ❤️ <b>${fmtNum(d.effective_stats.hp)}</b> HP • ⚔️ <b>${fmtNum(d.effective_stats.atk)}</b> ATK • ⚡ <b>${fmtNum(d.effective_stats.spd)}</b> SPD</div>
-          ${d.passive ? `<div style="font-size:11.5px;color:#7dd3fc;margin-top:3px;">✨ Nội tại <b>${esc(d.passive.name_vi)}</b>: ${esc(d.passive.description_vi)}</div>` : ''}
+          ${d.passive ? `<div style="font-size:11.5px;color:#7dd3fc;margin-top:6px;">✨ Nội tại <b>${esc(d.passive.name_vi)}</b>: ${esc(d.passive.description_vi)}</div>` : ''}
         </div>
-      </div>
-      <div class="armory-grid">
-        <div class="armory-box">
-          <h3 style="color:#fde047;font-size:15px;margin-bottom:8px;">💎 Khảm Ngọc Rồng (${INSPECT_CACHE.perks_equipped.length}/${INSPECT_CACHE.max_perk_slots})</h3>
-          ${eqSlotsHtml}
-          <h4 style="color:#cbd5e1;font-size:12.5px;margin:10px 0 6px;">Ngọc trong túi của bạn:</h4>
-          ${perkBagHtml}
-        </div>
-        <div class="armory-box">
-          <h3 style="color:#38bdf8;font-size:15px;margin-bottom:8px;">⚔️ Bộ Kỹ Năng &amp; Trung Tâm Rèn Luyện</h3>
-          ${trainingBanner}
-          ${skillsHtml}
+        <div class="armory-cp-box">
+          <div class="armory-cp-lbl">Tổng Lực Chiến</div>
+          <div id="armory-cp-num" class="armory-cp-val" data-cp="${d.power || 0}">${fmtNum(d.power || 0)}</div>
+          <div style="font-size:11px;color:#b6aec4;margin-top:2px;">🪙 Vàng: <b style="color:#fde047;">${fmtNum(pl.gold)}</b></div>
         </div>
       </div>`;
+
+    const tabsHtml = `
+      <div class="armory-tabs" role="tablist">
+        <button class="armory-tab-btn ${ARMORY_TAB === 'overview' ? 'active' : ''}" onclick="setArmoryModalTab('overview')">
+          👑 Bậc Chiến Đấu &amp; Đột Phá ${rp.ascension_ready ? '<span class="rank-ascend-ping" style="padding:1px 6px;font-size:9.5px;">ĐỘT PHÁ!</span>' : ''}
+        </button>
+        <button class="armory-tab-btn ${ARMORY_TAB === 'tempering' ? 'active' : ''}" onclick="setArmoryModalTab('tempering')">
+          🔥 Lò Rèn Huyết Mạch (Vàng)
+        </button>
+        <button class="armory-tab-btn ${ARMORY_TAB === 'armory' ? 'active' : ''}" onclick="setArmoryModalTab('armory')">
+          💎 Ngọc Rồng &amp; Kỹ Năng
+        </button>
+      </div>`;
+
+    let tabBodyHtml = '';
+
+    if (ARMORY_TAB === 'overview') {
+      const c1 = d.rank?.color_primary || '#fbbf24';
+      const c2 = d.rank?.color_secondary || '#b45309';
+      let rankActionHtml = '';
+      if (rp.is_max_rank) {
+        rankActionHtml = `<span class="hub-chip" style="border-color:#22d3ee;color:#67e8f9;font-weight:900;">⚡ ĐỈNH CAO TỐI THƯỢNG — SỬ THI V (+135% HP/ATK)</span>`;
+      } else if (rp.ascension_ready && rp.ascension_target) {
+        const canAffordAsc = pl.gold >= (rp.ascension_gold_cost || 0);
+        rankActionHtml = `
+          <button class="btn-forge batch" style="min-width:250px;padding:10px 18px;" ${canAffordAsc ? '' : 'disabled'} onclick="ascendPortalDragonRank('${esc(d.dragon_uid)}', this)">
+            <span>⚡ ĐỘT PHÁ LÊN ${esc(rp.ascension_target.name_vi.toUpperCase())} (+${Math.round(rp.ascension_target.stat_bonus_pct * 100)}%)</span>
+            <small>Tốn ${fmtNum(rp.ascension_gold_cost)} Vàng${canAffordAsc ? ' • Bấm để thăng bậc ngay!' : ' (Chưa đủ Vàng)'}</small>
+          </button>`;
+      } else if (rp.next_rank) {
+        rankActionHtml = `<div style="font-size:12px;color:#cbd5e1;">Hạ gục thêm <b style="color:#fde047;">${fmtNum(rp.kills_to_next)}</b> địch để đạt <b>${esc(rp.next_rank.name_vi)}</b> (+${Math.round(rp.next_rank.stat_bonus_pct * 100)}% HP/ATK)</div>`;
+      }
+
+      const roadmapHtml = (INSPECT_CACHE.rank_roadmap || []).map(m => {
+        const cls = m.is_current ? 'current' : (m.unlocked ? 'unlocked' : 'locked');
+        const svg = window.DRCrest ? window.DRCrest.renderSvg(m.major_key, 'V', 26) : m.emoji;
+        return `
+          <div class="rank-node ${cls}" style="--rk-c1:${esc(m.color_primary)};">
+            <div>${svg}</div>
+            <div class="rank-node-name">${esc(m.name_vi)}</div>
+            <div class="rank-node-meta">+${m.min_bonus_pct}% → +${m.max_bonus_pct}%</div>
+            <div class="rank-node-meta">${fmtNum(m.min_kills)} hạ gục</div>
+            ${m.ascension_gold_cost > 0 ? `<div class="rank-node-meta" style="color:${m.unlocked ? '#34d399' : '#f6d58e'};">${m.unlocked ? '✓ Đã mở' : fmtNum(m.ascension_gold_cost) + ' 🪙'}</div>` : `<div class="rank-node-meta" style="color:#34d399;">Mặc định</div>`}
+          </div>`;
+      }).join('');
+
+      let lbCardHtml = '';
+      if (lb.is_max_cap) {
+        lbCardHtml = `
+          <div class="limit-break-card">
+            <div>
+              <div style="font-weight:900;font-size:15px;color:#e9d5ff;">⚡ Đột Phá Cực Hạn Cấp Độ — ĐÃ ĐẠT TỐI ĐA LV.50</div>
+              <div style="font-size:12px;color:#cbd5e1;margin-top:3px;">Rồng đã mở khóa toàn bộ giới hạn cấp tối thượng Lv.50!</div>
+            </div>
+            <span class="hub-chip" style="border-color:#c084fc;color:#e9d5ff;">👑 MAX CAP LV.50</span>
+          </div>`;
+      } else if (lb.next_stage) {
+        const stg = lb.next_stage;
+        const affordLb = lb.can_break && pl.gold >= stg.cost_gold && (pl.food || 0) >= stg.cost_food;
+        lbCardHtml = `
+          <div class="limit-break-card">
+            <div style="flex:1;min-width:240px;">
+              <div style="font-weight:900;font-size:15px;color:#e9d5ff;">⚡ ${esc(stg.title_vi)} (Trần hiện tại: Lv.${lb.level_cap})</div>
+              <div style="font-size:12px;color:#cbd5e1;margin-top:3px;">
+                Yêu cầu: Rồng đạt <b>Lv.${stg.min_level}</b> &amp; <b>≥ ${stg.min_stars}★</b> • Chi phí: <b style="color:#fde047;">${fmtNum(stg.cost_gold)} Vàng</b> + <b style="color:#34d399;">${fmtNum(stg.cost_food)} Trái Cây</b>
+              </div>
+              ${!lb.can_break ? `<div style="font-size:11.5px;color:#fbbf24;margin-top:4px;">🔒 ${esc(lb.block_reason)}</div>` : ''}
+            </div>
+            <button class="btn-forge batch" style="min-width:210px;" ${affordLb ? '' : 'disabled'} onclick="limitBreakPortalDragon('${esc(d.dragon_uid)}', this)">
+              <span>⚡ Mở Trần Lv.${stg.to_cap}</span>
+              <small>${fmtNum(stg.cost_gold)} 🪙 + ${fmtNum(stg.cost_food)} 🍖</small>
+            </button>
+          </div>`;
+      }
+
+      tabBodyHtml = `
+        <div class="rank-ascend-panel" style="--rk-c1:${esc(c1)};--rk-c2:${esc(c2)};">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+            <div>
+              <div style="font-size:15px;font-weight:900;color:#fef0c7;">Bậc Chiến Đấu Hiện Tại (55 Bậc • 11 Đại Cảnh Giới)</div>
+              <div style="font-size:12.5px;color:#cbd5e1;margin-top:2px;">Tổng chiến tích: <b style="color:#fde047;">${fmtNum(d.kills)}</b> hạ gục • Điểm dư luôn được giữ nguyên khi chờ Đột Phá!</div>
+            </div>
+            ${rankActionHtml}
+          </div>
+          <div class="rank-progress-track"><div class="rank-progress-fill" style="width:${rp.progress_pct || 0}%;"></div></div>
+          <div style="display:flex;justify-content:space-between;font-size:11px;color:#94a3b8;">
+            <span>${esc(d.rank?.name_vi || 'Tân Binh')} (+${Math.round((d.rank?.stat_bonus_pct || 0) * 100)}%)</span>
+            <span>${rp.progress_pct || 0}%</span>
+            <span>${rp.next_rank ? esc(rp.next_rank.name_vi) + ' (+' + Math.round(rp.next_rank.stat_bonus_pct * 100) + '%)' : 'MAX SỬ THI V'}</span>
+          </div>
+          <div class="rank-roadmap-strip">${roadmapHtml}</div>
+        </div>
+        ${lbCardHtml}`;
+    } else if (ARMORY_TAB === 'tempering') {
+      const tCards = (INSPECT_CACHE.tempering || []).map(t => {
+        const pct = Math.min(100, Math.round((t.level / Math.max(1, t.max_level)) * 100));
+        const can1 = !t.is_max && pl.gold >= t.cost_1_gold;
+        const can5 = !t.is_max && t.steps_5 > 1 && pl.gold >= t.cost_5_gold;
+        let statDeltaTxt = '';
+        if (t.delta_hp > 0) statDeltaTxt = `+${fmtNum(t.delta_hp)} HP`;
+        else if (t.delta_atk > 0) statDeltaTxt = `+${fmtNum(t.delta_atk)} ATK`;
+        else if (t.delta_spd > 0) statDeltaTxt = `+${t.delta_spd} SPD`;
+        else if (t.delta_crit_pct > 0) statDeltaTxt = `+${t.delta_crit_pct}% CRIT`;
+        return `
+          <div class="temper-card" style="--tm-col:${esc(t.color)};">
+            <div class="temper-top">
+              <div>
+                <div class="temper-title">${esc(t.name_vi)}</div>
+                <div style="font-size:11.5px;color:#94a3b8;">${esc(t.desc_vi)}</div>
+              </div>
+              <span class="temper-lv-pill">Lv.${t.level}/${t.max_level}</span>
+            </div>
+            <div class="temper-meter"><div class="temper-meter-fill" style="width:${pct}%;"></div></div>
+            <div class="temper-preview">
+              <span>Hiệu ứng: <b style="color:#fff;">+${t.current_bonus}${esc(t.unit)}</b>${t.is_max ? '' : ` → <b style="color:${esc(t.color)};">+${t.next_bonus}${esc(t.unit)}</b>`}</span>
+              ${t.is_max ? '<span class="temper-delta-tag">👑 MAX</span>' : `<span class="temper-delta-tag">${statDeltaTxt} • +${fmtNum(t.delta_cp)} LC</span>`}
+            </div>
+            <div class="temper-actions">
+              <button class="btn-forge" ${can1 ? '' : 'disabled'} onclick="temperPortalDragon('${esc(d.dragon_uid)}', '${esc(t.key)}', 1, this)">
+                <span>${t.is_max ? 'MAX' : '🔥 Rèn +1 Bậc'}</span>
+                <small>${t.is_max ? 'Tối đa' : fmtNum(t.cost_1_gold) + ' Vàng'}</small>
+              </button>
+              <button class="btn-forge batch" ${can5 ? '' : 'disabled'} onclick="temperPortalDragon('${esc(d.dragon_uid)}', '${esc(t.key)}', ${t.steps_5 || 1}, this)">
+                <span>${t.is_max ? 'MAX' : `⚡ Rèn +${t.steps_5} Bậc`}</span>
+                <small>${t.is_max ? 'Tối đa' : fmtNum(t.cost_5_gold) + ' Vàng'}</small>
+              </button>
+            </div>
+          </div>`;
+      }).join('');
+      tabBodyHtml = `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;padding:10px 14px;border-radius:12px;background:rgba(229,184,92,0.08);border:1px solid rgba(229,184,92,0.22);">
+          <div style="font-size:12.5px;color:#e2e8f0;">🔥 Rèn Huyết Mạch bằng <b>Vàng</b> để cộng thẳng chỉ số thật (HP, ATK, SPD, Tỉ Lệ Chí Mạng x1.5) vào mọi trận chiến!</div>
+          <span class="hub-chip" style="border-color:rgba(246,213,142,0.5);">🪙 Vàng: <b style="color:#fde047;">${fmtNum(pl.gold)}</b></span>
+        </div>
+        <div class="temper-grid">${tCards}</div>`;
+    } else {
+      const eqSlotsHtml = [1, 2].map(slotIdx => {
+        const pk = INSPECT_CACHE.perks_equipped.find(x => x.slot_index === slotIdx);
+        if (!pk) {
+          return `<div class="perk-socket-row"><span style="color:#64748b;font-size:12.5px;">💎 Ô Ngọc #${slotIdx}: Trống</span><span style="font-size:11px;color:#94a3b8;">Chọn Ngọc bên dưới để khảm</span></div>`;
+        }
+        return `
+          <div class="perk-socket-row">
+            <div>
+              <div style="font-weight:900;color:#fde047;font-size:13px;">${esc(pk.emoji)} ${esc(pk.name_vi)} • Lv.${pk.perk_level}/3</div>
+              <div style="font-size:11.5px;color:#34d399;">${esc(pk.value_label)} ${pk.current_pct}%</div>
+            </div>
+            <button class="btn-rpg recall" onclick="unequipPortalPerk('${esc(d.dragon_uid)}', ${slotIdx}, this)">Tháo (+1 viên)</button>
+          </div>`;
+      }).join('');
+
+      const perkBagHtml = INSPECT_CACHE.perk_catalog.map(pk => `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 9px;border-radius:10px;background:rgba(15,23,42,0.75);margin-bottom:6px;">
+          <div>
+            <div style="font-weight:800;font-size:12.5px;color:#f8fafc;">${esc(pk.emoji)} ${esc(pk.name_vi)} <span style="color:#7dd3fc;">(Túi: ${pk.bag_amount})</span></div>
+            <div style="font-size:11px;color:#94a3b8;">${pk.equipped_level ? `Đang gắn Lv.${pk.equipped_level}` : 'Chưa khảm'} • Cần ${pk.next_cost || '-'} viên</div>
+          </div>
+          <button class="btn-rpg empower" ${pk.can_act ? '' : 'disabled'} onclick="equipPortalPerk('${esc(d.dragon_uid)}', '${esc(pk.perk_type)}', this)">${esc(pk.action_label)}</button>
+        </div>`).join('');
+
+      const trainingBanner = tr
+        ? `<div style="background:rgba(14,116,144,0.28);border:1px solid #38bdf8;border-radius:12px;padding:10px 12px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+             <div>
+               <div style="font-weight:900;color:#7dd3fc;font-size:12.5px;">🏋️ Đang rèn: ${esc(tr.dragon_name)} — ${esc(tr.skill_name)} (Lv.${tr.from_level} → Lv.${tr.target_level})</div>
+               <div style="font-size:11.5px;color:#fde047;" data-world-cd="${tr.remaining_sec}">${tr.ready ? '✅ Hoàn tất!' : '⏳ ' + fmtCountdown(tr.remaining_sec)}</div>
+             </div>
+             ${tr.ready
+               ? `<button class="btn-rpg feed" onclick="claimPortalSkillTraining(this)">🎓 Nhận Kết Quả!</button>`
+               : `<button class="btn-rpg empower" onclick="speedupPortalSkillTraining(${tr.speedup_gems}, this)">⚡ Tăng Tốc (${tr.speedup_gems} 💎)</button>`}
+           </div>`
+        : '';
+
+      const skillsHtml = INSPECT_CACHE.skills.map(sk => {
+        const pips = Array.from({ length: sk.max_skill_level }, (_, i) => `<span class="sk-pip ${i < sk.skill_level ? 'on' : ''}"></span>`).join('');
+        const swapOpts = (sk.swap_options || []).map(o => `<option value="${esc(o.skill_id)}">${esc(o.element_emoji)} ${esc(o.name_vi)} (Uy lực ${o.power} • CD ${o.cooldown})${o.is_default ? ' [Gốc]' : ''}</option>`).join('');
+        const trainBtn = !sk.unlocked
+          ? `<span style="font-size:11px;color:#fbbf24;">🔒 Mở ở Lv.${sk.unlock_lv}</span>`
+          : sk.skill_level >= sk.max_skill_level
+            ? `<span style="font-size:11px;color:#34d399;font-weight:800;">👑 MAX Lv.5</span>`
+            : `<button class="btn-rpg empower" ${tr ? 'disabled' : ''} onclick="trainPortalDragonSkill('${esc(d.dragon_uid)}', ${sk.slot_index}, this)">
+                 🏋️ Rèn Lv.${sk.skill_level + 1} (${fmtNum(sk.next_cost_gold)} 🪙)
+               </button>`;
+        return `
+          <div class="skill-armory-card" style="--sk-col:${esc(sk.element_color)};">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+              <div>
+                <span style="font-weight:900;color:#fff;font-size:13.5px;">${esc(sk.element_emoji)} ${esc(sk.name_vi)}</span>
+                ${sk.is_signature ? '<span class="rar-pill" style="background:#f59e0b;font-size:10px;margin-left:4px;">TRẤN PHÁI</span>' : ''}
+              </div>
+              <div style="display:flex;align-items:center;gap:8px;">
+                <div class="sk-pips">${pips}</div>
+                <span style="font-size:11.5px;color:#fde047;font-weight:800;">Lv.${sk.skill_level}/${sk.max_skill_level}</span>
+              </div>
+            </div>
+            <div style="font-size:11.5px;color:#cbd5e1;margin:4px 0;">
+              ⚡ Uy lực: <b>${sk.effective_power}</b> (gốc ${sk.base_power}) • ⏱️ Hồi chiêu: <b>${sk.cooldown} lượt</b> — ${esc(sk.description_vi)}
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px;">
+              ${trainBtn}
+              ${sk.unlocked && swapOpts ? `
+                <select id="sk-swap-${sk.slot_index}" style="flex:1;min-width:160px;padding:6px 8px;border-radius:8px;background:#090d1c;border:1px solid #334155;color:#e2e8f0;font-size:11.5px;">
+                  ${swapOpts}
+                </select>
+                <button class="btn-rpg hab" onclick="swapPortalDragonSkill('${esc(d.dragon_uid)}', ${sk.slot_index}, this)">🔄 Đổi (${fmtNum(INSPECT_CACHE.skill_swap_cost_gold)} 🪙)</button>
+              ` : ''}
+            </div>
+          </div>`;
+      }).join('');
+
+      tabBodyHtml = `
+        <div class="armory-grid">
+          <div class="armory-box">
+            <h3 style="color:#fde047;font-size:15px;margin-bottom:8px;">💎 Khảm Ngọc Rồng (${INSPECT_CACHE.perks_equipped.length}/${INSPECT_CACHE.max_perk_slots})</h3>
+            ${eqSlotsHtml}
+            <h4 style="color:#cbd5e1;font-size:12.5px;margin:10px 0 6px;">Ngọc trong túi của bạn:</h4>
+            ${perkBagHtml}
+          </div>
+          <div class="armory-box">
+            <h3 style="color:#38bdf8;font-size:15px;margin-bottom:8px;">⚔️ Bộ Kỹ Năng &amp; Trung Tâm Rèn Luyện</h3>
+            ${trainingBanner}
+            ${skillsHtml}
+          </div>
+        </div>`;
+    }
+
+    body.innerHTML = `<button class="close-btn" onclick="closeModal()">✕</button>${heroHtml}${tabsHtml}${tabBodyHtml}`;
+
+    if (prevCp > 0 && d.power > prevCp && window.DRFX.animateNumber) {
+      const cpEl = document.getElementById('armory-cp-num');
+      window.DRFX.animateNumber(cpEl, prevCp, d.power, 480);
+      if (window.DRFX.floatDelta) {
+        window.DRFX.floatDelta(cpEl, `+${fmtNum(d.power - prevCp)} Lực Chiến!`, '#34d399');
+      }
+    }
   }
 
   window.equipPortalPerk = async function (duid, perkType, btn) {

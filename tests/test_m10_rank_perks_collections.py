@@ -40,11 +40,12 @@ async def test_combat_rank_and_perks_progression(tmp_path: Path):
         assert d0["stats"] == base_stats
         assert d0["kills"] == 0
 
-        # Accumulate 3 kills -> Bronze (+5% HP & ATK)
+        # Accumulate 3 kills -> Bronze I (+3% HP & ATK)
         ups = await record_dragon_kills(db, [uid], kills_delta=3, now=1700000100)
         assert len(ups) == 1
-        assert ups[0]["new_rank"].code == "BRONZE"
-        assert get_rank_spec(80).stat_bonus_pct == 0.35
+        assert ups[0]["new_rank"].code == "BRONZE_1"
+        assert get_rank_spec(16000).code == "ETERNAL_5"
+        assert get_rank_spec(16000).stat_bonus_pct == 1.35
 
         # Grant perks and equip Damage Lv.1 (+8% ATK) + Health Lv.1 (+8% HP), then upgrade Damage -> Lv.2 (+14% ATK)
         await db.execute("BEGIN IMMEDIATE")
@@ -67,10 +68,10 @@ async def test_combat_rank_and_perks_progression(tmp_path: Path):
         r3 = await equip_or_upgrade_perk(db, catalog, 1001, uid, "damage")
         assert r3["action"] == "UPGRADE" and r3["new_level"] == 2
 
-        # Verify boosted stats reflected in list_player_dragons: Bronze (+5%) + Health Lv.1 (+8%) = +13% HP; Bronze (+5%) + Damage Lv.2 (+14%) = +19% ATK
+        # Verify boosted stats reflected in list_player_dragons: Bronze I (+3%) + Health Lv.1 (+8%) = +11% HP; Bronze I (+3%) + Damage Lv.2 (+14%) = +17% ATK
         refreshed = next(x for x in await list_player_dragons(db, catalog, 1001) if x["dragon_uid"] == uid)
-        assert refreshed["stats"]["hp"] == int(round(base_stats["hp"] * 1.13))
-        assert refreshed["stats"]["atk"] == int(round(base_stats["atk"] * 1.19))
+        assert refreshed["stats"]["hp"] == int(round(base_stats["hp"] * 1.11))
+        assert refreshed["stats"]["atk"] == int(round(base_stats["atk"] * 1.17))
 
         # Unequip slot 2 refunds 1 stone back to bag
         un = await unequip_dragon_perk(db, catalog, 1001, uid, 2)

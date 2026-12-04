@@ -370,60 +370,137 @@
   </div>
 
   <div class="card" style="margin-bottom:20px;">
-    <h2>🛡️ Chống Tool Thu Hoạch — Tài Khoản Nghi Vấn / Đang Bị Khóa</h2>
+    <h2>🛡️ Chống Tool Thu Hoạch — Top Hành Vi Đáng Ngờ &amp; Ban Theo Giờ</h2>
+    <p style="color:#94a3b8; font-size:12.5px; margin-top:-4px; margin-bottom:12px;">
+      Xếp hạng tổng hợp theo <b>Risk Score</b> từ cả <b>Thu Hoạch/Trồng Trọt</b> lẫn <b>Săn Rồng Lạc</b>. Tài khoản bị Ban sẽ tạm khóa thu hoạch, trồng trọt &amp; săn Rồng Lạc trong đúng thời hạn đã chọn.
+    </p>
+
+    <!-- Quick Ban / Unlock Form for any player -->
+    <form method="post" action="/admin/harvest-guard/action" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; background:rgba(15,23,42,0.72); border:1px solid rgba(248,113,113,0.32); border-radius:12px; padding:10px 12px; margin-bottom:14px;">
+      <strong style="font-size:12.5px; color:#fca5a5; white-space:nowrap;">🔨 Xử Lý Nhanh:</strong>
+      <select name="user_id" required style="width:auto; min-width:220px; padding:6px 10px; border-radius:8px; background:#0f172a; color:#f8fafc; border:1px solid rgba(255,255,255,0.18);">
+        <option value="">— Chọn Người Chơi —</option>
+        {% for pl in players %}
+        <option value="{{ pl.user_id }}">{{ pl.username or pl.user_id }} ({{ pl.user_id }})</option>
+        {% endfor %}
+      </select>
+      <select name="duration_minutes" style="width:auto; min-width:130px; padding:6px 10px; border-radius:8px; background:#0f172a; color:#fde047; font-weight:700; border:1px solid rgba(250,204,21,0.35);">
+        <option value="30">⏱️ 30 phút</option>
+        <option value="60" selected>⏱️ 1 tiếng</option>
+        <option value="120">⏱️ 2 tiếng</option>
+        <option value="360">⏱️ 6 tiếng</option>
+        <option value="720">⏱️ 12 tiếng</option>
+        <option value="1440">⏱️ 24 tiếng</option>
+        <option value="4320">⏱️ 3 ngày (72h)</option>
+      </select>
+      <button type="submit" name="mode" value="lock_custom" style="width:auto; padding:6px 12px; font-size:12.5px; background:#991b1b; color:#fff; font-weight:800;">🔒 Ban Tạm Theo Giờ</button>
+      <button type="submit" name="mode" value="force_captcha" style="width:auto; padding:6px 10px; font-size:12.5px; background:#92400e; color:#fef3c7;">🔐 Ép CAPTCHA</button>
+      <button type="submit" name="mode" value="reset" style="width:auto; padding:6px 10px; font-size:12.5px; background:#065f46; color:#d1fae5;">✅ Mở Khóa / Reset</button>
+    </form>
+
     <div class="table-wrap" style="margin-bottom:16px;">
       <table>
-        <thead><tr><th>Người Chơi</th><th>Điểm Nghi Vấn</th><th>Số Lần Thu</th><th>Sai Liên Tiếp</th><th>Trạng Thái</th><th>Thao Tác Admin</th></tr></thead>
+        <thead>
+          <tr>
+            <th>Top</th>
+            <th>Người Chơi</th>
+            <th>Risk Score</th>
+            <th>Điểm Thu / Sai</th>
+            <th>Cờ Tool (Thu / Rồng Lạc)</th>
+            <th>Nguồn &amp; Dấu Hiệu</th>
+            <th>Trạng Thái</th>
+            <th>Ban Theo Giờ &amp; Thao Tác</th>
+          </tr>
+        </thead>
         <tbody>
           {% for s in harvest_suspects %}
           <tr>
-            <td>{{ s.username or s.user_id }} <span style="color:#94a3b8; font-size:11px;">({{ s.user_id }})</span></td>
-            <td style="font-weight:800; color:{{ '#f87171' if s.suspicion_score >= 40 else '#fde047' }};">{{ s.suspicion_score }}/100</td>
-            <td>{{ s.actions_since_captcha }}</td>
-            <td>{{ s.failed_streak }}/3</td>
+            <td style="font-weight:900; color:{{ '#f87171' if loop.index <= 3 else '#94a3b8' }};">#{{ loop.index }}</td>
+            <td><b>{{ s.username or s.user_id }}</b><br><span style="color:#94a3b8; font-size:11px;">{{ s.user_id }}</span></td>
+            <td style="font-weight:900; font-size:14px; color:{{ '#f87171' if s.risk_score >= 50 else ('#fbbf24' if s.risk_score >= 25 else '#cbd5e1') }};">{{ s.risk_score }}</td>
+            <td>
+              <span style="font-weight:800; color:{{ '#f87171' if s.suspicion_score >= 40 else '#fde047' }};">{{ s.suspicion_score }}/100</span>
+              <span style="color:#94a3b8; font-size:11px;">• sai {{ s.failed_streak }}/3</span>
+            </td>
+            <td>
+              <span style="color:{{ '#f87171' if s.harvest_flags > 0 else '#94a3b8' }}; font-weight:800;">🌾 {{ s.harvest_flags }}</span>
+              <span style="color:#64748b;"> / </span>
+              <span style="color:{{ '#f87171' if s.wild_flags > 0 else '#94a3b8' }}; font-weight:800;">🐉 {{ s.wild_flags }}</span>
+            </td>
+            <td>
+              {% if s.last_source == 'web_electron' %}
+                <span style="color:#f87171; font-weight:900;">🚨 Electron</span>
+              {% elif s.last_source == 'web_headless' %}
+                <span style="color:#f87171; font-weight:900;">🚨 Headless</span>
+              {% elif s.last_source %}
+                <code>{{ s.last_source }}</code>
+              {% else %}
+                <span style="color:#64748b;">—</span>
+              {% endif %}
+              {% if s.last_reason %}
+                <br><code style="font-size:11px; color:#fca5a5;">{{ s.last_reason }}</code>
+              {% endif %}
+            </td>
             <td>
               {% if s.is_locked %}
-                <span style="color:#f87171; font-weight:900;">🔒 KHÓA {{ s.lock_remaining_min }}p</span>
+                <span style="color:#f87171; font-weight:900;">🔒 BAN {{ s.lock_remaining_text }}</span>
               {% elif s.challenge_required %}
                 <span style="color:#fbbf24; font-weight:800;">🔐 CHỜ CAPTCHA</span>
               {% else %}
                 <span style="color:#cbd5e1;">👁️ Theo dõi</span>
               {% endif %}
             </td>
-            <td style="display:flex; gap:6px; flex-wrap:wrap;">
-              <form method="post" action="/admin/harvest-guard/action" style="margin:0;">
-                <input type="hidden" name="user_id" value="{{ s.user_id }}" />
-                <input type="hidden" name="mode" value="reset" />
-                <button type="submit" style="padding:4px 8px; font-size:12px;">✅ Reset / Mở Khóa</button>
-              </form>
-              <form method="post" action="/admin/harvest-guard/action" style="margin:0;">
-                <input type="hidden" name="user_id" value="{{ s.user_id }}" />
-                <input type="hidden" name="mode" value="force_captcha" />
-                <button type="submit" style="padding:4px 8px; font-size:12px;">🔐 Ép CAPTCHA</button>
-              </form>
-              <form method="post" action="/admin/harvest-guard/action" style="margin:0;">
-                <input type="hidden" name="user_id" value="{{ s.user_id }}" />
-                <input type="hidden" name="mode" value="lock_1h" />
-                <button type="submit" style="padding:4px 8px; font-size:12px; background:#7f1d1d;">🔒 Khóa 1h</button>
-              </form>
+            <td>
+              <div style="display:flex; gap:5px; flex-wrap:wrap; align-items:center;">
+                <form method="post" action="/admin/harvest-guard/action" style="margin:0; display:flex; gap:4px; align-items:center;">
+                  <input type="hidden" name="user_id" value="{{ s.user_id }}" />
+                  <input type="hidden" name="mode" value="lock_custom" />
+                  <select name="duration_minutes" style="width:auto; min-width:94px; padding:4px 6px; font-size:11.5px; border-radius:6px; background:#0f172a; color:#fde047; border:1px solid rgba(248,113,113,0.45);">
+                    <option value="30">30 phút</option>
+                    <option value="60" selected>1 tiếng</option>
+                    <option value="120">2 tiếng</option>
+                    <option value="360">6 tiếng</option>
+                    <option value="720">12 tiếng</option>
+                    <option value="1440">24 tiếng</option>
+                  </select>
+                  <button type="submit" style="width:auto; padding:4px 9px; font-size:11.5px; background:#991b1b; color:#fff; font-weight:800;">🔒 Ban</button>
+                </form>
+                <form method="post" action="/admin/harvest-guard/action" style="margin:0;">
+                  <input type="hidden" name="user_id" value="{{ s.user_id }}" />
+                  <input type="hidden" name="mode" value="force_captcha" />
+                  <button type="submit" style="width:auto; padding:4px 8px; font-size:11.5px;">🔐 CAPTCHA</button>
+                </form>
+                <form method="post" action="/admin/harvest-guard/action" style="margin:0;">
+                  <input type="hidden" name="user_id" value="{{ s.user_id }}" />
+                  <input type="hidden" name="mode" value="reset" />
+                  <button type="submit" style="width:auto; padding:4px 8px; font-size:11.5px; background:#065f46;">✅ Mở Khóa</button>
+                </form>
+              </div>
             </td>
           </tr>
           {% else %}
-          <tr><td colspan="6" style="color:#94a3b8;">Chưa có tài khoản nào vượt ngưỡng nghi vấn thu hoạch.</td></tr>
+          <tr><td colspan="8" style="color:#94a3b8;">Chưa có tài khoản nào vượt ngưỡng nghi vấn.</td></tr>
           {% endfor %}
         </tbody>
       </table>
     </div>
 
-    <h3 style="margin-top:8px;">🌾 Nhật Ký Thu Hoạch & Trồng Trọt (Harvest Anti-Bot Audit)</h3>
+    <h3 style="margin-top:8px;">🌾 Nhật Ký Thu Hoạch &amp; Trồng Trọt (Harvest Anti-Bot Audit)</h3>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>#</th><th>Người Chơi</th><th>Hành Động</th><th>Kết Quả</th><th>Phản Xạ (ms)</th><th>Chu Kỳ (s)</th><th>Nghi Vấn</th><th>Lý Do</th><th>Trạng Thái</th></tr></thead>
+        <thead><tr><th>#</th><th>Người Chơi</th><th>Nguồn</th><th>Hành Động</th><th>Kết Quả</th><th>Phản Xạ (ms)</th><th>Chu Kỳ (s)</th><th>Nghi Vấn</th><th>Lý Do</th><th>Trạng Thái</th></tr></thead>
         <tbody>
           {% for h in harvest_audit %}
           <tr>
             <td>#{{ h.audit_id }}</td>
             <td>{{ h.username or h.user_id }}</td>
+            <td>
+              {% if h.source in ('web_electron', 'web_headless') %}
+                <span style="color:#f87171; font-weight:900;">🚨 {{ h.source }}</span>
+              {% else %}
+                <code>{{ h.source or 'discord' }}</code>
+              {% endif %}
+            </td>
             <td><code>{{ h.action }}</code></td>
             <td><code>{{ h.outcome }}</code></td>
             <td style="font-weight:800; color:{{ '#f87171' if (h.reaction_ms and h.reaction_ms < 500) else '#cbd5e1' }};">{{ "{:,} ms".format(h.reaction_ms) if h.reaction_ms else "—" }}</td>
@@ -439,7 +516,7 @@
             </td>
           </tr>
           {% else %}
-          <tr><td colspan="9" style="color:#94a3b8;">Chưa có nhật ký thu hoạch nào được ghi nhận.</td></tr>
+          <tr><td colspan="10" style="color:#94a3b8;">Chưa có nhật ký thu hoạch nào được ghi nhận.</td></tr>
           {% endfor %}
         </tbody>
       </table>

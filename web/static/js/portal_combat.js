@@ -56,7 +56,7 @@
     renderCombatHub();
   };
 
-  // ==================== VISUAL BATTLE REPLAY MODAL ====================
+  // ==================== CINEMATIC ANIMATED 3v3 BATTLE REPLAY MODAL ====================
 
   window.openBattleReplayModal = function openBattleReplayModal(replay, headline, summaryMsg) {
     if (REPLAY_TIMER) { clearInterval(REPLAY_TIMER); REPLAY_TIMER = null; }
@@ -67,6 +67,38 @@
 
     const frames = replay.frames || [];
     let frameIdx = 0;
+    let speedMult = 1; // 1x or 2x
+
+    function scheduleNext() {
+      if (REPLAY_TIMER) { clearInterval(REPLAY_TIMER); REPLAY_TIMER = null; }
+      if (frames.length <= 1 || frameIdx >= frames.length - 1) return;
+      REPLAY_TIMER = setInterval(() => {
+        frameIdx += 1;
+        if (frameIdx >= frames.length - 1) {
+          clearInterval(REPLAY_TIMER);
+          REPLAY_TIMER = null;
+          frameIdx = frames.length - 1;
+        }
+        renderFrame(frameIdx);
+      }, speedMult === 2 ? 360 : 680);
+    }
+
+    body.innerHTML = `
+      <button class="close-btn" onclick="closeReplayModal()">✕</button>
+      <div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding-right:40px;">
+          <h2 style="font-family:var(--font-display);color:#fef0c7;margin:0;font-size:20px;">⚔️ ${esc(headline)}</h2>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <button type="button" id="replay-speed-btn" class="hud-mini-btn" onclick="toggleReplaySpeed()">⚡ Tốc độ 1x</button>
+            <span id="replay-turn-chip" class="hub-chip">Hiệp 1 / ${Math.max(1, frames.length)}</span>
+          </div>
+        </div>
+        <div id="replay-stage-dynamic"></div>
+        <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:10px;">
+          <button id="replay-skip-btn" class="btn-rpg empower" onclick="jumpFinalReplay()">⏩ Bỏ Qua Đến Kết Quả</button>
+          <button class="btn-sm" onclick="closeReplayModal()">Đóng</button>
+        </div>
+      </div>`;
 
     function renderFrame(idx) {
       const f = frames[idx] || null;
@@ -87,18 +119,34 @@
       const p2TookDmg = p2Deltas.some(d => d > 0);
       const stageShakeCls = (p1TookDmg || p2TookDmg) ? 'is-shaking' : '';
 
-      const renderSide = (units, snapArr, activeIdx, deltas, didAttack, sideDir) => units.map((u, i) => {
+      // Detect active elemental beam direction & color + crit sound!
+      const turnLogs = (f && f.logs) ? f.logs.join(' ') : '';
+      const isCritTurn = /CHÍ MẠNG|CRIT|x1\.5|x2\.0/i.test(turnLogs);
+      let beamHtml = '';
+      if (idx > 0 && (p2TookDmg || p1TookDmg)) {
+        const dirCls = p2TookDmg ? 'beam-l2r' : 'beam-r2l';
+        const beamCol = isCritTurn ? '#fde047' : (p2TookDmg ? '#38bdf8' : '#f97316');
+        beamHtml = `<div class="combat-energy-beam ${dirCls} ${isCritTurn ? 'is-crit' : ''}" style="--beam-col:${beamCol};"></div>`;
+        if (window.DragonAudio) DragonAudio.play(isCritTurn ? 'crit' : 'hit');
+      }
+
+      const renderSide = (units, snapArr, prevArr, activeIdx, deltas, didAttack, sideDir) => units.map((u, i) => {
         const snap = snapArr ? snapArr[i] : { hp: u.hp, max_hp: u.max_hp, alive: u.hp > 0, titan_shield: u.titan_shield };
+        const prevSnap = prevArr ? prevArr[i] : snap;
         const hp = Math.max(0, Number(snap.hp));
+        const prevHp = Math.max(hp, Number(prevSnap.hp));
         const maxHp = Math.max(1, Number(snap.max_hp || u.max_hp));
         const pct = Math.min(100, Math.round((hp / maxHp) * 100));
+        const trailPct = Math.min(100, Math.round((prevHp / maxHp) * 100));
         const barCls = pct <= 25 ? 'low' : (pct <= 55 ? 'mid' : '');
         const actCls = (snap.alive && i === activeIdx) ? 'active-fighter' : (!snap.alive ? 'ko' : '');
         const dmg = deltas[i] || 0;
         const hitCls = dmg > 0 ? 'is-hit' : '';
         const atkCls = (didAttack && snap.alive && i === activeIdx) ? (sideDir === 'right' ? 'is-attacking-right' : 'is-attacking-left') : '';
-        const isBig = dmg >= maxHp * 0.24;
-        const dmgBadge = dmg > 0 ? `<span class="combat-dmg-pop ${isBig ? 'crit' : ''}">-${fmtNum(dmg)}</span>` : '';
+        const isBig = dmg >= maxHp * 0.22 || (dmg > 0 && isCritTurn);
+        const dmgBadge = dmg > 0
+          ? `<span class="combat-dmg-pop ${isBig ? 'crit' : ''}">${isBig ? '⚡ CRIT! ' : ''}-${fmtNum(dmg)}</span>`
+          : '';
         return `
           <div class="fighter-card ${actCls} ${hitCls} ${atkCls}">
             ${dmgBadge}
@@ -108,14 +156,17 @@
                 <span style="font-weight:900;font-size:12.5px;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(u.name_vi)}</span>
                 <span style="font-size:11px;color:#fde047;">${snap.titan_shield ? '🛡️ ' : ''}Lv.${u.level}</span>
               </div>
-              <div class="hp-track"><div class="hp-fill ${barCls}" style="width:${pct}%"></div></div>
+              <div class="hp-track">
+                <div class="hp-trail" style="width:${trailPct}%"></div>
+                <div class="hp-fill ${barCls}" style="width:${pct}%"></div>
+              </div>
               <div style="font-size:10.5px;color:#94a3b8;margin-top:2px;">❤️ ${fmtNum(hp)} / ${fmtNum(maxHp)} (${pct}%)</div>
             </div>
           </div>`;
       }).join('');
 
-      const p1Html = renderSide(replay.p1_team, f ? f.p1 : null, p1Active, p1Deltas, p2TookDmg, 'right');
-      const p2Html = renderSide(replay.p2_team, f ? f.p2 : null, p2Active, p2Deltas, p1TookDmg, 'left');
+      const p1Html = renderSide(replay.p1_team, f ? f.p1 : null, prevF ? prevF.p1 : null, p1Active, p1Deltas, p2TookDmg, 'right');
+      const p2Html = renderSide(replay.p2_team, f ? f.p2 : null, prevF ? prevF.p2 : null, p2Active, p2Deltas, p1TookDmg, 'left');
 
       const shownLogs = [];
       for (let k = 0; k <= idx && k < frames.length; k++) {
@@ -123,46 +174,62 @@
       }
       const logsText = shownLogs.length ? shownLogs : (replay.logs || []);
       const wonBanner = isFinal
-        ? `<div style="margin-top:10px;padding:12px 14px;border-radius:14px;text-align:center;background:${replay.winner_side === 1 ? 'rgba(16,185,129,0.2)' : 'rgba(239,68,68,0.2)'};border:1px solid ${replay.winner_side === 1 ? '#34d399' : '#f87171'};">
-             <div style="font-size:17px;font-weight:900;color:${replay.winner_side === 1 ? '#34d399' : '#f87171'};">
-               ${replay.winner_side === 1 ? '🏆 CHIẾN THẮNG!' : '💀 THẤT BẠI!'} (${replay.turns} lượt)
+        ? `<div class="combat-victory-banner ${replay.winner_side === 1 ? 'won' : 'lost'}">
+             <div class="cvb-title">
+               ${replay.winner_side === 1 ? '🏆 CHIẾN THẮNG HUY HOÀNG!' : '💀 THẤT BẠI TRONG DANH DỰ'}
              </div>
-             <div style="font-size:13px;color:#f8fafc;margin-top:3px;">${esc(summaryMsg)}</div>
+             <div class="cvb-sub">${esc(summaryMsg)} • Tổng ${replay.turns} hiệp giao tranh</div>
            </div>`
         : '';
 
-      body.innerHTML = `
-        <button class="close-btn" onclick="closeReplayModal()">✕</button>
-        <div>
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding-right:40px;">
-            <h2 style="color:#fde047;margin:0;font-size:18px;">⚔️ ${esc(headline)}</h2>
-            <span class="hub-chip">Hiệp ${Math.min(idx + 1, Math.max(1, frames.length))} / ${Math.max(1, frames.length)}</span>
-          </div>
+      const turnChip = document.getElementById('replay-turn-chip');
+      if (turnChip) turnChip.textContent = `Hiệp ${Math.min(idx + 1, Math.max(1, frames.length))} / ${Math.max(1, frames.length)}`;
+      const skipBtn = document.getElementById('replay-skip-btn');
+      if (skipBtn) skipBtn.style.display = isFinal ? 'none' : '';
+      const spdBtn = document.getElementById('replay-speed-btn');
+      if (spdBtn) {
+        spdBtn.textContent = `⚡ Tốc độ ${speedMult}x`;
+        spdBtn.classList.toggle('active', speedMult === 2);
+      }
+
+      const dyn = document.getElementById('replay-stage-dynamic');
+      if (dyn) {
+        dyn.innerHTML = `
           <div class="replay-arena-backdrop ${stageShakeCls}">
-            <div class="replay-vs-grid" style="margin:0;">
+            ${beamHtml}
+            <div class="replay-vs-grid" style="margin:0;position:relative;z-index:2;">
               <div>
-                <div style="font-size:12px;font-weight:800;color:#6ee7b7;margin-bottom:6px;">${esc(replay.p1_name)}</div>
+                <div style="font-size:12px;font-weight:800;color:#6ee7b7;margin-bottom:6px;">🛡️ ${esc(replay.p1_name)}</div>
                 <div class="replay-side">${p1Html}</div>
               </div>
               <div style="display:flex;align-items:center;justify-content:center;">
-                <div class="arena-vs-badge" style="width:52px;height:52px;font-size:20px;">VS</div>
+                <div class="arena-vs-badge" style="width:54px;height:54px;font-size:20px;">VS</div>
               </div>
               <div>
-                <div style="font-size:12px;font-weight:800;color:#fca5a5;margin-bottom:6px;">${esc(replay.p2_name)}</div>
+                <div style="font-size:12px;font-weight:800;color:#fca5a5;margin-bottom:6px;">⚔️ ${esc(replay.p2_name)}</div>
                 <div class="replay-side">${p2Html}</div>
               </div>
             </div>
           </div>
           <div class="replay-log-box" id="replay-log-scroll">${logsText.map(l => `<div>${esc(l)}</div>`).join('')}</div>
-          ${wonBanner}
-          <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:10px;">
-            ${!isFinal ? `<button class="btn-rpg empower" onclick="jumpFinalReplay()">⏩ Xem Nhanh Kết Quả</button>` : ''}
-            <button class="btn-sm" onclick="closeReplayModal()">Đóng</button>
-          </div>
-        </div>`;
+          ${wonBanner}`;
+      }
+
       const logBox = document.getElementById('replay-log-scroll');
       if (logBox) logBox.scrollTop = logBox.scrollHeight;
+
+      if (isFinal && idx > 0 && replay.winner_side === 1) {
+        if (window.DragonAudio) DragonAudio.play('ascend');
+        if (window.DragonFX) DragonFX.burst(body.querySelector('.combat-victory-banner') || body, '#fde047', 30);
+      }
     }
+
+    window.toggleReplaySpeed = function () {
+      speedMult = speedMult === 1 ? 2 : 1;
+      if (window.DragonAudio) DragonAudio.play('click');
+      renderFrame(frameIdx);
+      scheduleNext();
+    };
 
     window.jumpFinalReplay = function () {
       if (REPLAY_TIMER) { clearInterval(REPLAY_TIMER); REPLAY_TIMER = null; }
@@ -177,18 +244,7 @@
 
     renderFrame(0);
     bg.classList.add('open');
-
-    if (frames.length > 1) {
-      REPLAY_TIMER = setInterval(() => {
-        frameIdx += 1;
-        if (frameIdx >= frames.length - 1) {
-          clearInterval(REPLAY_TIMER);
-          REPLAY_TIMER = null;
-          frameIdx = frames.length - 1;
-        }
-        renderFrame(frameIdx);
-      }, 520);
-    }
+    scheduleNext();
   };
 
   function renderCombatHub() {

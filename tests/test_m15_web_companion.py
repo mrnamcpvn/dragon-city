@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 from pathlib import Path
 
 import pytest
@@ -138,7 +139,7 @@ async def test_web_smart_breeding_includes_under_lv4_and_direct_web_breed_syncs_
     db_path = tmp_path / "m19_web_breed.db"
     db = await open_db(db_path)
     uid = 709
-    t0 = 1_796_300_000
+    t0 = int(time.time())
     try:
         await ensure_player(db, uid, "WebBreeder", now=t0)
         # Seed a Lv.1 Sea Dragon (#002) and Lv.10 Ice Dragon (#006):

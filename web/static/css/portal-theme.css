@@ -261,18 +261,19 @@ button, input, select, textarea { font-family: inherit !important; }
   position: sticky;
   top: 0;
   z-index: 30;
-  min-height: 66px;
-  padding: 10px 30px;
+  min-height: 64px;
+  padding: 10px 22px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 12px;
+  flex-wrap: wrap;
   background: var(--bg-topbar);
   backdrop-filter: blur(18px);
   border-bottom: 1px solid rgba(229, 184, 92, 0.14);
 }
 
-.topbar-left { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.topbar-left { display: flex; align-items: center; gap: 12px; flex: 1 1 220px; min-width: 0; }
 
 .mobile-menu-btn {
   display: none;
@@ -304,7 +305,7 @@ button, input, select, textarea { font-family: inherit !important; }
   text-overflow: ellipsis;
 }
 
-.auth-bar { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; justify-content: flex-end; }
+.auth-bar { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; justify-content: flex-end; max-width: 100%; }
 
 .res-group {
   display: inline-flex;

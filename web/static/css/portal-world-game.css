@@ -31,13 +31,13 @@
   50% { box-shadow: 0 0 0 8px rgba(251, 191, 36, 0), 0 10px 28px rgba(251, 191, 36, 0.45); }
 }
 
-/* Main 16:9 Full-Bleed Webgame Viewport */
+/* Main 1376:768 Exact-Lock Full-Bleed Webgame Viewport (Zero Aspect-Ratio Drift Across Any Monitor!) */
 .wg-viewport {
   position: relative;
   width: 100%;
-  aspect-ratio: 16 / 9;
-  min-height: 560px;
-  max-height: 760px;
+  max-width: 1120px;
+  margin: 0 auto;
+  aspect-ratio: 1376 / 768;
   border-radius: 22px;
   overflow: hidden;
   border: 2px solid rgba(229, 184, 92, 0.42);
@@ -52,8 +52,9 @@
 .wg-backdrop {
   position: absolute;
   inset: 0;
-  background-size: cover;
+  background-size: 100% 100%;
   background-position: center;
+  background-repeat: no-repeat;
   transition: background-image 0.35s ease, transform 0.6s ease;
   filter: saturate(1.06) contrast(1.03);
 }
@@ -90,7 +91,7 @@
   justify-content: space-between;
   align-items: flex-start;
   gap: 12px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   pointer-events: none;
 }
 
@@ -99,7 +100,10 @@
 .wg-hud-left {
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: 8px;
+  min-width: 0;
+  flex: 1 1 auto;
 }
 
 .wg-camera-switch {
@@ -184,8 +188,10 @@
 .wg-hud-actions {
   display: flex;
   gap: 8px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
+  flex-shrink: 0;
+  justify-content: flex-end;
 }
 
 .wg-cta-collect {
@@ -274,18 +280,62 @@
 
 .wg-plot-anchor:hover { z-index: 18; }
 
-/* Organic 2.5D coordinates mapped onto the sunlit central island plateau */
-.wg-plot-anchor.slot-1 { left: 31%; top: 48%; }
-.wg-plot-anchor.slot-2 { left: 52%; top: 44%; }
-.wg-plot-anchor.slot-3 { left: 72%; top: 48%; }
-.wg-plot-anchor.slot-4 { left: 34%; top: 68%; }
-.wg-plot-anchor.slot-5 { left: 53%; top: 67%; }
-.wg-plot-anchor.slot-6 { left: 71%; top: 68%; }
+/* Per-island calibrated 2.5D coordinates — strictly inside each island's central plateau & alcoves */
+.wg-plot-anchor.slot-1 { left: 33%; top: 43%; }
+.wg-plot-anchor.slot-2 { left: 50%; top: 39%; }
+.wg-plot-anchor.slot-3 { left: 67%; top: 44%; }
+.wg-plot-anchor.slot-4 { left: 36%; top: 60%; }
+.wg-plot-anchor.slot-5 { left: 51%; top: 59%; }
+.wg-plot-anchor.slot-6 { left: 65%; top: 59%; }
+
+.wg-viewport.theme-volcanic .wg-plot-anchor.slot-1 { left: 33%; top: 41%; }
+.wg-viewport.theme-volcanic .wg-plot-anchor.slot-2 { left: 50%; top: 38%; }
+.wg-viewport.theme-volcanic .wg-plot-anchor.slot-3 { left: 67%; top: 41%; }
+.wg-viewport.theme-volcanic .wg-plot-anchor.slot-4 { left: 34%; top: 56%; }
+.wg-viewport.theme-volcanic .wg-plot-anchor.slot-5 { left: 50%; top: 57%; }
+.wg-viewport.theme-volcanic .wg-plot-anchor.slot-6 { left: 66%; top: 56%; }
+
+.wg-viewport.theme-frost .wg-plot-anchor.slot-1 { left: 31%; top: 46%; }
+.wg-viewport.theme-frost .wg-plot-anchor.slot-2 { left: 50%; top: 36%; }
+.wg-viewport.theme-frost .wg-plot-anchor.slot-3 { left: 69%; top: 46%; }
+.wg-viewport.theme-frost .wg-plot-anchor.slot-4 { left: 36%; top: 58%; }
+.wg-viewport.theme-frost .wg-plot-anchor.slot-5 { left: 51%; top: 62%; }
+.wg-viewport.theme-frost .wg-plot-anchor.slot-6 { left: 65%; top: 58%; }
+
+.wg-viewport.theme-eclipse .wg-plot-anchor.slot-1,
+.wg-viewport.theme-crystal_vip .wg-plot-anchor.slot-1 { left: 30%; top: 42%; }
+.wg-viewport.theme-eclipse .wg-plot-anchor.slot-2,
+.wg-viewport.theme-crystal_vip .wg-plot-anchor.slot-2 { left: 49%; top: 32%; }
+.wg-viewport.theme-eclipse .wg-plot-anchor.slot-3,
+.wg-viewport.theme-crystal_vip .wg-plot-anchor.slot-3 { left: 70%; top: 42%; }
+.wg-viewport.theme-eclipse .wg-plot-anchor.slot-4,
+.wg-viewport.theme-crystal_vip .wg-plot-anchor.slot-4 { left: 37%; top: 57%; }
+.wg-viewport.theme-eclipse .wg-plot-anchor.slot-5,
+.wg-viewport.theme-crystal_vip .wg-plot-anchor.slot-5 { left: 50%; top: 47%; }
+.wg-viewport.theme-eclipse .wg-plot-anchor.slot-6,
+.wg-viewport.theme-crystal_vip .wg-plot-anchor.slot-6 { left: 58%; top: 61%; }
+
+/* Luxury VIP Crystal Island prismatic aurora & border glow */
+.wg-viewport.theme-crystal_vip {
+  border-color: rgba(125, 211, 252, 0.72);
+  box-shadow:
+    0 24px 64px rgba(0, 0, 0, 0.68),
+    0 0 48px rgba(168, 85, 247, 0.28),
+    0 0 22px rgba(56, 189, 248, 0.26),
+    inset 0 0 0 1px rgba(254, 240, 199, 0.28);
+}
+
+.wg-viewport.theme-crystal_vip .wg-mist {
+  background:
+    radial-gradient(ellipse 40% 20% at 24% 24%, rgba(168, 85, 247, 0.24), transparent 70%),
+    radial-gradient(ellipse 42% 20% at 76% 78%, rgba(56, 189, 248, 0.24), transparent 70%),
+    radial-gradient(ellipse 30% 16% at 50% 48%, rgba(254, 240, 138, 0.14), transparent 70%);
+}
 
 /* Built Habitat 2.5D Elemental Sanctuary Pad */
 .wg-habitat {
   position: relative;
-  width: 196px;
+  width: 164px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -294,8 +344,8 @@
 
 .wg-hab-pad {
   position: relative;
-  width: 172px;
-  height: 58px;
+  width: 146px;
+  height: 50px;
   border-radius: 50%;
   background:
     radial-gradient(ellipse at 50% 40%, color-mix(in srgb, var(--hab-col, #f59e0b) 48%, rgba(255,255,255,0.22)), color-mix(in srgb, var(--hab-col, #f59e0b) 24%, #1a1426) 72%, rgba(12, 9, 20, 0.88) 100%);
@@ -414,6 +464,26 @@
   color: #f8fafc;
 }
 
+.wg-hab-iso-wrap {
+  width: 152px;
+  margin-top: -12px;
+  pointer-events: none;
+  filter: drop-shadow(0 8px 14px rgba(0, 0, 0, 0.55));
+  transition: filter 0.22s ease, transform 0.22s ease;
+}
+
+.wg-habitat:hover .wg-hab-iso-wrap {
+  filter: drop-shadow(0 12px 22px color-mix(in srgb, var(--hab-col, #fbbf24) 65%, rgba(0, 0, 0, 0.6)));
+  transform: scale(1.04);
+}
+
+.wg-hab-iso-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+  overflow: visible;
+}
+
 .wg-hab-plate-lv {
   font-size: 10px;
   font-weight: 800;
@@ -457,108 +527,152 @@
   color: #161005;
 }
 
-/* Empty Island Construction Foundation (Sits organically on grass!) */
+/* Empty Island Construction Foundation — 2.5D Isometric Runic Stone Pedestal */
 .wg-empty-plot {
-  width: 146px;
-  height: 66px;
-  border-radius: 50%;
-  border: 2px dashed rgba(254, 240, 199, 0.55);
-  background: radial-gradient(ellipse at center, rgba(16, 14, 26, 0.48), rgba(16, 14, 26, 0.16) 75%);
-  backdrop-filter: blur(2px);
+  position: relative;
+  width: 138px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: all 0.2s ease;
-  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.30);
+  transition: transform 0.22s ease, filter 0.22s ease;
+  filter: drop-shadow(0 8px 14px rgba(0, 0, 0, 0.48));
 }
 
 .wg-empty-plot:hover {
-  border-color: #fef08a;
-  background: radial-gradient(ellipse at center, rgba(229, 184, 92, 0.34), rgba(16, 14, 26, 0.35) 75%);
-  transform: scale(1.07);
+  transform: translateY(-4px) scale(1.06);
+  filter: drop-shadow(0 12px 22px rgba(251, 191, 36, 0.45));
+}
+
+.wg-empty-pad-svg {
+  width: 100%;
+  height: auto;
+  display: block;
 }
 
 .wg-empty-tag {
-  padding: 4px 11px;
+  margin-top: -12px;
+  position: relative;
+  z-index: 3;
+  padding: 4px 12px;
   border-radius: 999px;
-  background: rgba(11, 9, 20, 0.84);
-  border: 1px solid rgba(246, 213, 142, 0.48);
+  background: rgba(11, 9, 22, 0.88);
+  border: 1px solid rgba(246, 213, 142, 0.55);
   color: #fef0c7;
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 800;
   white-space: nowrap;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.55);
 }
 
-/* ==================== 6 INTERACTIVE FARM PLOTS ON SKY FARM ==================== */
+/* ==================== 6 INTERACTIVE 2.5D ISOMETRIC FARM PLANTER BEDS ==================== */
 .wg-farm-anchor {
   position: absolute;
+  width: 14.6%;
   transform: translate(-50%, -50%);
   display: flex;
   flex-direction: column;
   align-items: center;
   cursor: pointer;
-  transition: transform 0.2s ease;
+  transition: transform 0.22s ease, filter 0.22s ease;
 }
 
-.wg-farm-anchor:hover { transform: translate(-50%, -54%) scale(1.05); z-index: 16; }
+.wg-farm-anchor:hover {
+  transform: translate(-50%, -55%) scale(1.045);
+  filter: brightness(1.08) drop-shadow(0 0 14px rgba(251, 191, 36, 0.42));
+  z-index: 16;
+}
 
-/* Mapped neatly inside the wooden fenced garden clearing of island_farm.webp */
-.wg-farm-anchor.fslot-1 { left: 39%; top: 50%; }
-.wg-farm-anchor.fslot-2 { left: 50%; top: 44%; }
-.wg-farm-anchor.fslot-3 { left: 61%; top: 49%; }
-.wg-farm-anchor.fslot-4 { left: 44%; top: 61%; }
-.wg-farm-anchor.fslot-5 { left: 55%; top: 57%; }
-.wg-farm-anchor.fslot-6 { left: 65%; top: 61%; }
+.wg-viewport.theme-farm_vip .wg-farm-anchor {
+  width: 16.8%;
+}
 
-.wg-soil-bed {
+.wg-viewport.theme-farm_vip .wg-farm-anchor:hover {
+  filter: brightness(1.1) drop-shadow(0 0 18px rgba(56, 189, 248, 0.55));
+}
+
+/* Mathematically exact 2x3 isometric courtyard lattice matching island_farm.webp inner wooden fence corners */
+.wg-farm-anchor.fslot-1 { left: 48.7%; top: 42.8%; z-index: 6; }
+.wg-farm-anchor.fslot-2 { left: 56.2%; top: 47.9%; z-index: 8; }
+.wg-farm-anchor.fslot-3 { left: 63.7%; top: 52.9%; z-index: 10; }
+.wg-farm-anchor.fslot-4 { left: 37.3%; top: 49.1%; z-index: 7; }
+.wg-farm-anchor.fslot-5 { left: 44.8%; top: 54.2%; z-index: 9; }
+.wg-farm-anchor.fslot-6 { left: 52.3%; top: 59.2%; z-index: 11; }
+
+/* Mathematically exact 2x3 isometric courtyard lattice matching island_farm_vip.webp inner marble fence corners */
+.wg-viewport.theme-farm_vip .wg-farm-anchor.fslot-1 { left: 48.3%; top: 37.6%; z-index: 6; }
+.wg-viewport.theme-farm_vip .wg-farm-anchor.fslot-2 { left: 57.0%; top: 45.3%; z-index: 8; }
+.wg-viewport.theme-farm_vip .wg-farm-anchor.fslot-3 { left: 65.6%; top: 52.9%; z-index: 10; }
+.wg-viewport.theme-farm_vip .wg-farm-anchor.fslot-4 { left: 35.2%; top: 48.6%; z-index: 7; }
+.wg-viewport.theme-farm_vip .wg-farm-anchor.fslot-5 { left: 43.9%; top: 56.3%; z-index: 9; }
+.wg-viewport.theme-farm_vip .wg-farm-anchor.fslot-6 { left: 52.5%; top: 63.9%; z-index: 11; }
+
+.wg-viewport.theme-farm_vip {
+  border-color: rgba(56, 189, 248, 0.72);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65), 0 0 42px rgba(56, 189, 248, 0.24);
+}
+
+.wg-iso-bed-wrap {
   position: relative;
-  width: 118px;
-  height: 50px;
-  border-radius: 50%;
-  background: radial-gradient(ellipse at 50% 42%, #7c4a26, #4e2b14 70%, #2c1609 100%);
-  border: 2.5px solid #a16207;
-  box-shadow: 0 10px 18px rgba(0, 0, 0, 0.52), inset 0 4px 8px rgba(0, 0, 0, 0.45);
+  width: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
-.wg-soil-bed.ready {
-  border-color: #fde047;
-  box-shadow: 0 10px 22px rgba(0, 0, 0, 0.55), 0 0 26px rgba(250, 204, 21, 0.65);
+.wg-iso-bed-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+  overflow: visible;
+  pointer-events: none;
 }
 
-.wg-soil-bed.locked {
-  background: radial-gradient(ellipse at center, rgba(30, 41, 59, 0.65), rgba(15, 23, 42, 0.85));
-  border: 2px dashed rgba(148, 163, 184, 0.45);
+.wg-iso-bed-wrap.ready .wg-iso-bed-svg {
+  filter: drop-shadow(0 0 14px rgba(250, 204, 21, 0.72));
 }
 
 .wg-crop-visual {
   position: absolute;
-  bottom: 16px;
-  width: 68px;
-  height: 68px;
+  left: 50%;
+  top: 42%;
+  width: 44%;
+  height: auto;
+  transform: translate(-50%, -74%);
   pointer-events: none;
-  filter: drop-shadow(0 6px 8px rgba(0, 0, 0, 0.6));
-  animation: wgPlantSway 3.4s ease-in-out infinite;
+  filter: drop-shadow(0 8px 10px rgba(0, 0, 0, 0.58));
+  animation: wgIsoPlantSway 3.4s ease-in-out infinite;
+}
+
+@keyframes wgIsoPlantSway {
+  0%, 100% { transform: translate(-50%, -74%) rotate(-2.5deg) scale(1); }
+  50% { transform: translate(-50%, -76%) rotate(2.5deg) scale(1.03); }
 }
 
 .wg-farm-tag {
-  margin-top: -8px;
-  position: relative;
-  z-index: 4;
-  padding: 4px 11px;
+  position: absolute;
+  left: 50%;
+  top: 63%;
+  transform: translate(-50%, -50%);
+  z-index: 8;
+  padding: 2.5px 9px;
   border-radius: 999px;
-  background: rgba(11, 9, 20, 0.88);
-  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(8, 10, 20, 0.88);
+  backdrop-filter: blur(6px);
+  border: 1px solid rgba(255, 255, 255, 0.28);
   color: #f8fafc;
-  font-size: 11px;
-  font-weight: 700;
+  font-size: 10px;
+  font-weight: 800;
   white-space: nowrap;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.65);
+  letter-spacing: 0.12px;
+  pointer-events: none;
+}
+
+.wg-viewport.theme-farm_vip .wg-farm-tag {
+  border-color: rgba(56, 189, 248, 0.55);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.55), 0 0 10px rgba(56, 189, 248, 0.22);
 }
 
 /* Quick Plant Dock right below Sky Farm viewport */

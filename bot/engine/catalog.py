@@ -37,8 +37,31 @@ EMPOWER_ORB_COSTS: dict[int, int] = {
     5: 600,
 }
 
-MAX_LEVEL = 40
+MAX_BASE_LEVEL = 40
+MAX_LEVEL = 50
 MAX_STARS = 5
+
+# Level Limit Break milestones (Gold + Food + Star requirements beyond Lv.40)
+LEVEL_LIMIT_BREAK_STAGES: tuple[dict[str, Any], ...] = (
+    {
+        "from_cap": 40,
+        "to_cap": 45,
+        "min_level": 40,
+        "min_stars": 2,
+        "cost_gold": 500_000,
+        "cost_food": 150_000,
+        "title_vi": "Đột Phá Cực Hạn I (Lv.45)",
+    },
+    {
+        "from_cap": 45,
+        "to_cap": 50,
+        "min_level": 45,
+        "min_stars": 4,
+        "cost_gold": 2_000_000,
+        "cost_food": 500_000,
+        "title_vi": "Đột Phá Cực Hạn II (Lv.50)",
+    },
+)
 
 
 class HabitatSpec(BaseModel):
@@ -201,19 +224,28 @@ def get_evolution_stage(level: int) -> Literal["baby", "warrior", "lord"]:
 def calc_stats(species: DragonSpecies, level: int, stars: int = 0) -> dict[str, int]:
     lv = max(1, min(MAX_LEVEL, level))
     st = max(0, min(MAX_STARS, stars))
-    lv_factor = 0.18 + 0.82 * (((lv - 1) / (MAX_LEVEL - 1)) ** 1.15)
+    if lv <= MAX_BASE_LEVEL:
+        lv_factor = 0.18 + 0.82 * (((lv - 1) / (MAX_BASE_LEVEL - 1)) ** 1.15)
+        extra_spd = 0
+    else:
+        # Smooth Limit Break extension beyond Lv.40 (+2.2% HP/ATK & +1 SPD per level -> +22% at Lv.50)
+        lv_factor = 1.0 + 0.022 * (lv - MAX_BASE_LEVEL)
+        extra_spd = lv - MAX_BASE_LEVEL
     star_mult = STAR_MULTIPLIER[st]
     return {
         "hp": int(round(species.stats_lv40.hp * lv_factor * star_mult)),
         "atk": int(round(species.stats_lv40.atk * lv_factor * star_mult)),
-        "spd": int(round(species.stats_lv40.spd * (0.70 + 0.30 * lv_factor))),
+        "spd": int(round(species.stats_lv40.spd * (0.70 + 0.30 * min(1.0, lv_factor)))) + extra_spd,
     }
 
 
 def calc_gold_per_min(species: DragonSpecies, level: int, stars: int = 0) -> int:
     lv = max(1, min(MAX_LEVEL, level))
     st = max(0, min(MAX_STARS, stars))
-    lv_factor = 0.25 + 0.75 * ((lv - 1) / (MAX_LEVEL - 1))
+    if lv <= MAX_BASE_LEVEL:
+        lv_factor = 0.25 + 0.75 * ((lv - 1) / (MAX_BASE_LEVEL - 1))
+    else:
+        lv_factor = 1.0 + 0.025 * (lv - MAX_BASE_LEVEL)
     return max(5, int(round(species.gold_per_min_lv40 * lv_factor * (1.0 + 0.10 * st))))
 
 

@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>DRAGON REALM — WEB PORTAL • Dragon Book (126 Loài)</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23100d19'/%3E%3Cpolygon points='16,4 27,13 22,27 10,27 5,13' fill='%23f59e0b' stroke='%23fef08a' stroke-width='1.5'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800;900&family=Philosopher:wght@700&display=swap" rel="stylesheet">
@@ -395,123 +396,76 @@
   .trade-toast.ok { background: rgba(34,197,94,0.18); border: 1px solid #22c55e; color: #bbf7d0; }
   .trade-toast.err { background: rgba(239,68,68,0.18); border: 1px solid #ef4444; color: #fecaca; }
 </style>
-<link rel="stylesheet" href="/static/css/portal-theme.css?v=6">
-<link rel="stylesheet" href="/static/css/portal-world-game.css?v=6">
+<link rel="stylesheet" href="/static/css/portal-theme.css?v=7">
+<link rel="stylesheet" href="/static/css/portal-world-game.css?v=13">
 <link rel="stylesheet" href="/static/css/portal-stages.css?v=9">
+<link rel="stylesheet" href="/static/css/portal-endgame.css?v=6">
+<link rel="stylesheet" href="/static/css/portal-game-shell.css?v=5">
 <script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/4.0.0/model-viewer.min.js"></script>
 </head>
 <body>
 <div class="app-shell">
-  <div id="sidebar-backdrop" class="sidebar-backdrop" onclick="toggleMobileSidebar(false)"></div>
-  <aside id="app-sidebar" class="app-sidebar">
-    <div class="sidebar-brand">
-      <div class="brand-emblem">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
-      </div>
-      <div>
-        <div class="sidebar-brand-title">DRAGON REALM</div>
-        <div class="sidebar-brand-sub">Web Portal • {{ total_dragons }} Loài</div>
-      </div>
-    </div>
-
-    <div class="nav-group-label">Vương Quốc</div>
-    <nav class="sidebar-nav">
-      <button class="tab-btn" data-tab="my" onclick="switchTab('my', this)">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-        <span>Của Tôi &amp; Lai Tạo</span>
-      </button>
-      <button class="tab-btn" data-tab="island" onclick="switchTab('island', this)">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18h18"/><path d="M5 18c1-4 3-7 7-7s6 3 7 7"/><path d="M12 11V4"/><path d="M12 4c2 0 4 1 5 3"/><path d="M12 6c-2 0-4 1-5 3"/></svg>
-        <span>Đảo &amp; Nông Trại</span>
-      </button>
-      <button class="tab-btn" data-tab="dragons" onclick="switchTab('dragons', this)">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
-        <span>Đàn Rồng &amp; Tăng Sao</span>
-      </button>
-      <button class="tab-btn" data-tab="progression" onclick="switchTab('progression', this)">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>
-        <span>Bộ Sưu Tập, Túi &amp; Shop</span>
-      </button>
-    </nav>
-
-    <div class="nav-group-label">Chiến Đấu &amp; Sự Kiện</div>
-    <nav class="sidebar-nav">
-      <button class="tab-btn" data-tab="combat" onclick="switchTab('combat', this)">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="14.5 17.5 3 6 3 3 6 3 17.5 14.5"/><line x1="13" y1="19" x2="19" y2="13"/><line x1="16" y1="16" x2="20" y2="20"/><line x1="19" y1="21" x2="21" y2="19"/></svg>
-        <span>Đấu Trường &amp; Boss</span>
-      </button>
-      <button class="tab-btn" data-tab="social" onclick="switchTab('social', this)">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-        <span>Bang Hội &amp; Sự Kiện</span>
-        <span id="social-tab-badge" class="tab-badge" style="display:none;">0</span>
-      </button>
-      <button class="tab-btn" data-tab="live" onclick="switchTab('live', this)">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>
-        <span>BXH &amp; Heroic Race</span>
-      </button>
-    </nav>
-
-    <div class="nav-group-label">Kinh Tế &amp; Gacha</div>
-    <nav class="sidebar-nav">
-      <button class="tab-btn" data-tab="trade" onclick="switchTab('trade', this)">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
-        <span>Chợ Giao Dịch</span>
-      </button>
-      <button class="tab-btn" data-tab="auction" onclick="switchTab('auction', this)">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m14 13-7.5 7.5c-.83.83-2.17.83-3 0 0 0 0 0 0 0a2.12 2.12 0 0 1 0-3L11 10"/><path d="m16 16 6-6"/><path d="m8 8 6-6"/><path d="m9 7 8 8"/><path d="m21 11-8-8"/></svg>
-        <span>Đấu Giá Live</span>
-      </button>
-      <button class="tab-btn" data-tab="gacha" onclick="switchTab('gacha', this)">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 12 20 22 4 22 4 12"/><rect x="2" y="7" width="20" height="5"/><line x1="12" y1="22" x2="12" y2="7"/><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"/><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"/></svg>
-        <span>Sân Khấu Gacha</span>
-      </button>
-    </nav>
-
-    <div class="nav-group-label">Bách Khoa &amp; Hệ Thống</div>
-    <nav class="sidebar-nav">
-      <button class="tab-btn active" data-tab="book" onclick="switchTab('book', this)">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
-        <span>Dragon Book ({{ total_dragons }})</span>
-      </button>
-      <button class="tab-btn" data-tab="counter" onclick="switchTab('counter', this)">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="22" y1="12" x2="18" y2="12"/><line x1="6" y1="12" x2="2" y2="12"/><line x1="12" y1="6" x2="12" y2="2"/><line x1="12" y1="22" x2="12" y2="18"/></svg>
-        <span>Bảng Khắc Chế Hệ</span>
-      </button>
-      <a class="nav-link" href="/wiki">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-        <span>Wiki Hướng Dẫn</span>
-      </a>
-      <a class="nav-link" href="/admin">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-        <span>Quản Trị Admin</span>
-      </a>
-    </nav>
-
-    <div class="sidebar-season-box">
-      <strong>Tuần {{ week_id }}</strong>
-      <span>{{ rule_name }}</span>
-      <button id="live-anim-toggle" class="live-anim-pill" onclick="toggleLiveDragonAnim()">
-        <span style="color:#34d399;">●</span> Hiệu Ứng Hệ: <b>BẬT</b>
-      </button>
-    </div>
-  </aside>
-
   <div class="app-content">
-    <header class="app-topbar">
-      <div class="topbar-left">
-        <button class="mobile-menu-btn" onclick="toggleMobileSidebar()" aria-label="Mở menu">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
-        </button>
-        <div style="min-width:0;">
-          <div id="page-title" class="topbar-title">Dragon Book</div>
-          <div id="page-subtitle" class="topbar-sub">Tra cứu {{ total_dragons }} loài rồng qua 4 giai đoạn, kỹ năng &amp; biến thể Shiny</div>
+    <!-- TOP FLOATING FANTASY GAME HUD -->
+    <header class="app-topbar game-hud-top">
+      <div class="hud-brand-cluster">
+        <div class="hud-crest-medallion" onclick="switchTab('island')" title="Về Đảo Bay">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L3 7l9 5 9-5-9-5z"/><path d="M3 17l9 5 9-5"/><path d="M3 12l9 5 9-5"/></svg>
+        </div>
+        <div class="hud-brand-text">
+          <div class="hud-brand-title">DRAGON REALM</div>
+          <div class="hud-brand-meta">
+            <span class="hud-season-tag">Tuần {{ week_id }}</span>
+            <span>{{ rule_name }}</span>
+          </div>
+        </div>
+        <div class="hud-util-pills">
+          <button type="button" class="hud-mini-btn" data-sfx-toggle onclick="window.DragonAudio && DragonAudio.toggle()" title="Bật/Tắt âm thanh RPG">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+            <span>SFX</span>
+          </button>
+          <button type="button" class="hud-mini-btn muted" data-bgm-toggle onclick="window.DragonAudio && DragonAudio.toggleBgm()" title="Nhạc nền Fantasy: TẮT (bấm để bật)">
+            <span>🎵</span><span>BGM</span>
+          </button>
+          <button id="live-anim-toggle" type="button" class="hud-mini-btn" onclick="toggleLiveDragonAnim()" title="Bật/Tắt hiệu ứng rồng">
+            <span style="color:#34d399;">●</span> <b>FX</b>
+          </button>
+          <button type="button" class="hud-mini-btn" id="btn-fullscreen-toggle" onclick="toggleGameFullscreen()" title="Chơi Toàn Màn Hình (Fullscreen)">
+            <span>⛶</span>
+          </button>
         </div>
       </div>
+
       <div id="player-auth-bar" class="auth-bar">
         <input id="otp-input" class="otp-in" maxlength="6" placeholder="Mã /web">
         <button class="btn-sm" onclick="submitOtpLogin('otp-input')">Đăng Nhập</button>
       </div>
     </header>
+
+    <!-- COMPACT GAME STAGE RIBBON + RPG REALM MAP DRAWER -->
+    <div class="game-subnav-wrap">
+      <div class="game-stage-heading">
+        <div id="page-title" class="topbar-title">Dragon Book</div>
+        <div id="page-subtitle" class="topbar-sub">Tra cứu {{ total_dragons }} loài rồng qua 4 giai đoạn, kỹ năng &amp; biến thể Shiny</div>
+      </div>
+      <div class="game-subnav-pills">
+        <button class="tab-btn sub-pill-btn" data-tab="progression" onclick="switchTab('progression', this)">🎒 Túi &amp; Shop</button>
+        <button class="tab-btn sub-pill-btn" data-tab="social" onclick="switchTab('social', this)">🛡️ Bang Hội <span id="social-tab-badge" class="tab-badge" style="display:none;">0</span></button>
+        <div class="realm-map-anchor">
+          <button type="button" class="sub-pill-btn realm-map-trigger" id="btn-realm-map" onclick="toggleRealmMapDrawer()">🧭 Bản Đồ Khác ▾</button>
+          <div class="realm-map-drawer" id="realm-map-drawer">
+            <div class="rmd-head">🧭 Bản Đồ Vương Quốc</div>
+            <div class="rmd-grid">
+              <button class="tab-btn rmd-tile" data-tab="trade" onclick="switchTab('trade', this); toggleRealmMapDrawer(false)"><span>⚖️</span><b>Chợ Giao Dịch</b><small>Mua bán Rồng &amp; Mảnh</small></button>
+              <button class="tab-btn rmd-tile" data-tab="auction" onclick="switchTab('auction', this); toggleRealmMapDrawer(false)"><span>🔨</span><b>Đấu Giá Live</b><small>Tranh giá thời gian thực</small></button>
+              <button class="tab-btn rmd-tile" data-tab="counter" onclick="switchTab('counter', this); toggleRealmMapDrawer(false)"><span>🧭</span><b>Khắc Chế Hệ</b><small>Tương khắc 12 Nguyên Tố</small></button>
+              <a class="rmd-tile" href="/wiki"><span>📜</span><b>Wiki Hướng Dẫn</b><small>Luật chơi &amp; Công thức</small></a>
+              <a class="rmd-tile" href="/admin"><span>⚙️</span><b>Quản Trị Admin</b><small>Bảng điều khiển hệ thống</small></a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
 
 <main>
   <!-- TAB 1: DRAGON BOOK -->
@@ -613,6 +567,11 @@
     <div id="dragons-studio-root">Đang tải Thánh Điện Rồng...</div>
   </section>
 
+  <!-- TAB ARCANE SHRINES & IMPERIAL GOLD VAULT -->
+  <section id="tab-shrines" class="panel">
+    <div id="shrines-vault-root">Đang tải Điện Thờ Nguyên Tố &amp; Kho Báu Hoàng Kim...</div>
+  </section>
+
   <!-- TAB LIVE SERVER AUCTION HALL -->
   <section id="tab-auction" class="panel">
     <div id="auction-hall-root">Đang tải Sàn Đấu Giá Live...</div>
@@ -696,6 +655,60 @@
 </div>
 
 <!-- DRAGON DETAIL MODAL -->
+<!-- FLOATING BOTTOM ORNAMENTAL RPG GAME DOCK -->
+<nav class="game-dock-wrap" aria-label="Thanh điều hướng Game">
+  <div class="game-dock">
+    <button class="tab-btn dock-btn" data-tab="island" style="--dock-col:#34d399;" onclick="switchTab('island', this)">
+      <span class="dock-icon-orb">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18h18"/><path d="M5 18c1.5-4.5 4-7.5 7-7.5s5.5 3 7 7.5"/><path d="M12 10.5V4"/><path d="M12 4c2.5 0 4.5 1.2 5.5 3"/><path d="M12 6c-2.5 0-4.5 1.2-5.5 3"/></svg>
+      </span>
+      <span>Đảo &amp; Trại</span>
+    </button>
+    <button class="tab-btn dock-btn" data-tab="my" style="--dock-col:#f472b6;" onclick="switchTab('my', this)">
+      <span class="dock-icon-orb">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22c4.4 0 7-3.4 7-8.2C19 8.2 15.6 3 12 3S5 8.2 5 13.8C5 18.6 7.6 22 12 22z"/><path d="M9.5 12.5c1-1.2 2.5-1.5 4-1"/></svg>
+      </span>
+      <span>Lai Tạo</span>
+    </button>
+    <button class="tab-btn dock-btn" data-tab="dragons" style="--dock-col:#f59e0b;" onclick="switchTab('dragons', this)">
+      <span class="dock-icon-orb">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+      </span>
+      <span>Đàn Rồng</span>
+    </button>
+    <button class="tab-btn dock-btn" data-tab="shrines" style="--dock-col:#a855f7;" onclick="switchTab('shrines', this)">
+      <span class="dock-icon-orb">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18"/><path d="M5 21V10l7-6 7 6v11"/><path d="M9 21v-6h6v6"/><circle cx="12" cy="9.5" r="1.4"/></svg>
+      </span>
+      <span>Thánh Điện</span>
+    </button>
+    <button class="tab-btn dock-btn" data-tab="combat" style="--dock-col:#ef4444;" onclick="switchTab('combat', this)">
+      <span class="dock-icon-orb">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="14.5 17.5 3 6 3 3 6 3 17.5 14.5"/><line x1="13" y1="19" x2="19" y2="13"/><line x1="16" y1="16" x2="20" y2="20"/><line x1="19" y1="21" x2="21" y2="19"/></svg>
+      </span>
+      <span>Đấu Trường</span>
+    </button>
+    <button class="tab-btn dock-btn" data-tab="live" style="--dock-col:#eab308;" onclick="switchTab('live', this)">
+      <span class="dock-icon-orb">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/><path d="M12 15v7"/></svg>
+      </span>
+      <span>BXH &amp; Race</span>
+    </button>
+    <button class="tab-btn dock-btn" data-tab="gacha" style="--dock-col:#38bdf8;" onclick="switchTab('gacha', this)">
+      <span class="dock-icon-orb">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 12 20 22 4 22 4 12"/><rect x="2" y="7" width="20" height="5"/><line x1="12" y1="22" x2="12" y2="7"/><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"/><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"/></svg>
+      </span>
+      <span>Gacha</span>
+    </button>
+    <button class="tab-btn dock-btn active" data-tab="book" style="--dock-col:#60a5fa;" onclick="switchTab('book', this)">
+      <span class="dock-icon-orb">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+      </span>
+      <span>Bách Khoa</span>
+    </button>
+  </div>
+</nav>
+
 <div class="modal-bg" id="d-modal" onclick="if(event.target===this) closeModal()">
   <div class="modal" id="d-modal-body"></div>
 </div>
@@ -705,11 +718,13 @@
   <div class="hatch-modal-card" id="hatch-modal-body"></div>
 </div>
 
+<script src="/static/js/game_juice.js?v=4"></script>
 <script src="/static/js/portal_fx.js?v=10"></script>
-<script src="/static/js/portal_world.js?v=4"></script>
+<script src="/static/js/portal_endgame.js?v=4"></script>
+<script src="/static/js/portal_world.js?v=11"></script>
 <script src="/static/js/portal_auction.js?v=7"></script>
-<script src="/static/js/portal_progression.js?v=7"></script>
-<script src="/static/js/portal_combat.js?v=9"></script>
+<script src="/static/js/portal_progression.js?v=9"></script>
+<script src="/static/js/portal_combat.js?v=11"></script>
 <script src="/static/js/portal_social.js?v=7"></script>
 <script src="/static/js/portal_trade.js?v=7"></script>
 <script src="/static/js/portal_live_dragon.js?v=9"></script>
@@ -726,7 +741,8 @@ const TAB_META = {
   book: ['Dragon Book', 'Tra cứu 126 loài rồng qua 4 giai đoạn, kỹ năng & biến thể Shiny'],
   my: ['Vương Quốc & Hang Lai Tạo', 'Quản lý đội hình 3v3, lai ghép thông minh & nhà ấp trứng'],
   island: ['Đảo Bay & Nông Trại', 'Thu hoạch vàng, nâng cấp chuồng rồng & gieo trồng trái cây'],
-  dragons: ['Đàn Rồng & Tăng Sao', 'Cho ăn lên cấp, tăng sao, gắn ngọc & đổi biệt danh rồng'],
+  dragons: ['Đàn Rồng & Tăng Sao', 'Cho ăn lên cấp, Đột Phá Lv.50, Bậc 55 cấp, Lò Rèn Huyết Mạch & Ngọc Rồng'],
+  shrines: ['Điện Thờ & Kho Báu Vàng', 'Nâng 12 Điện Thờ buff toàn đội hình & đổi vật phẩm quý bằng Vàng mỗi ngày'],
   progression: ['Bộ Sưu Tập, Túi & Shop', 'Nhận thưởng bộ sưu tập, kho vật phẩm, cửa hàng & đặc quyền VIP'],
   combat: ['Đấu Trường & Boss', 'Arena PvP, Phó Bản Tuần, Tháp Mê Cung & Boss Thế Giới kèm Replay'],
   social: ['Bang Hội & Sự Kiện', 'Đại chiến Bang Hội, Heroic Race, Nhiệm Vụ, Thám Hiểm & Trộm Vườn'],
@@ -746,16 +762,39 @@ function toggleMobileSidebar(forceOpen) {
   bd.classList.toggle('open', open);
 }
 
+function toggleRealmMapDrawer(forceOpen) {
+  const dr = document.getElementById('realm-map-drawer');
+  if (!dr) return;
+  const open = typeof forceOpen === 'boolean' ? forceOpen : !dr.classList.contains('open');
+  dr.classList.toggle('open', open);
+  if (open && window.DragonAudio) DragonAudio.play('click');
+}
+
+function toggleGameFullscreen() {
+  if (window.DragonAudio) DragonAudio.play('click');
+  if (!document.fullscreenElement) {
+    document.documentElement.requestFullscreen && document.documentElement.requestFullscreen().catch(() => {});
+  } else {
+    document.exitFullscreen && document.exitFullscreen().catch(() => {});
+  }
+}
+
+document.addEventListener('click', (e) => {
+  const anchor = document.querySelector('.realm-map-anchor');
+  const dr = document.getElementById('realm-map-drawer');
+  if (dr && dr.classList.contains('open') && anchor && !anchor.contains(e.target)) {
+    dr.classList.remove('open');
+  }
+});
+
 function switchTab(id, btn) {
+  toggleRealmMapDrawer(false);
+  if (window.DragonAudio && btn) DragonAudio.play('tab');
   document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
   document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
   const panel = document.getElementById('tab-' + id);
   if (panel) panel.classList.add('active');
-  if (btn) btn.classList.add('active');
-  else {
-    const matched = document.querySelector(`.tab-btn[data-tab="${id}"]`);
-    if (matched) matched.classList.add('active');
-  }
+  document.querySelectorAll(`.tab-btn[data-tab="${id}"]`).forEach(b => b.classList.add('active'));
   const meta = TAB_META[id];
   if (meta) {
     const tEl = document.getElementById('page-title');
@@ -769,6 +808,7 @@ function switchTab(id, btn) {
   if (id === 'trade') loadPortalTrades();
   if (id === 'island' && typeof loadPortalWorld === 'function') loadPortalWorld();
   if (id === 'dragons' && typeof loadPortalDragonsFull === 'function') loadPortalDragonsFull();
+  if (id === 'shrines' && typeof loadPortalShrinesVault === 'function') loadPortalShrinesVault();
   if (id === 'auction' && typeof loadPortalAuctions === 'function') loadPortalAuctions();
   if (id === 'progression' && typeof loadPortalProgression === 'function') loadPortalProgression();
   if (id === 'combat' && typeof loadPortalCombat === 'function') loadPortalCombat();
@@ -794,7 +834,7 @@ async function initPortal() {
   renderBook();
   const params = new URLSearchParams(window.location.search);
   const tabParam = params.get('tab');
-  if (['my', 'trade', 'island', 'dragons', 'auction', 'progression', 'combat', 'social', 'live', 'counter', 'gacha'].includes(tabParam)) {
+  if (['my', 'trade', 'island', 'dragons', 'shrines', 'auction', 'progression', 'combat', 'social', 'live', 'counter', 'gacha'].includes(tabParam)) {
     switchTab(tabParam);
   }
 }
@@ -1260,6 +1300,19 @@ async function hatchWebEgg(slotId, eggSprite) {
       ${escP(res.location_text)}
     </div>
   `;
+  if (window.DragonFX && DragonFX.playRitual) {
+    closeHatchModal();
+    DragonFX.playRitual({
+      title: `#${res.species_id} ${res.name_vi} (${res.rarity})${res.is_shiny ? ' ✨ SHINY!' : ''}`,
+      subtitle: `${res.rarity_name || ''} • ${res.name_en || ''}`,
+      rarity: res.rarity,
+      color: res.rarity_color || '#f59e0b',
+      spriteUrl: res.sprite_lord,
+      iconHtml: '🥚',
+      badgeText: res.is_shiny ? '✨ NỞ TRỨNG SHINY HIẾM CÓ!' : '🐣 NỞ TRỨNG THÀNH CÔNG!',
+      footerText: res.location_text || '',
+    });
+  }
   await loadMe();
   renderBook();
   showSanctuaryToast(res.message, true);
@@ -1390,6 +1443,18 @@ async function openRealChest() {
     return;
   }
   renderGachaReveal(resp, true);
+  if (window.DragonFX && DragonFX.playRitual && resp.dragon) {
+    DragonFX.playRitual({
+      title: `#${resp.dragon.id || ''} ${resp.dragon.name_vi || 'Rồng Thần Thoại'}`,
+      subtitle: resp.is_pity ? '🌟 BẢO HIỂM PITY MYTHIC KÍCH HOẠT!' : (resp.dragon.rarity_name || 'Rương Thần Thoại'),
+      rarity: resp.dragon.rarity || 'L',
+      color: resp.dragon.rarity_color || '#f59e0b',
+      spriteUrl: resp.dragon.sprite_lord || resp.dragon.sprite || '',
+      iconHtml: '🧰',
+      badgeText: `🎁 MỞ RƯƠNG THẦN THOẠI (${resp.dragon.rarity || 'L'})`,
+      footerText: resp.message || '',
+    });
+  }
   await loadMe();
   btn.disabled = false;
 }
@@ -1443,7 +1508,9 @@ function closeModal() {
   if (typeof stopBattleReplayTimer === 'function') stopBattleReplayTimer();
   if (MODAL_LOCAL_GLB_URL) { URL.revokeObjectURL(MODAL_LOCAL_GLB_URL); MODAL_LOCAL_GLB_URL = null; }
   document.getElementById('d-modal').classList.remove('open');
-  document.getElementById('d-modal-body').style.gridTemplateColumns = '';
+  const body = document.getElementById('d-modal-body');
+  body.classList.remove('power-studio-modal');
+  body.style.gridTemplateColumns = '';
 }
 function setStage(st) { MODAL_STAGE = st; MODAL_VIEW_3D = false; drawModal(); }
 function toggleShiny() { MODAL_SHINY = !MODAL_SHINY; MODAL_VIEW_3D = false; drawModal(); }
@@ -1583,18 +1650,23 @@ async function loadLive() {
   const topDragons = data.top_dragons || [];
   document.getElementById('top-dragons-box').innerHTML = topDragons.length ? `
     <table><thead><tr><th>#</th><th>Rồng</th><th>Cấp</th><th>💥 Lực Chiến</th><th>Chủ Nhân</th></tr></thead><tbody>
-      ${topDragons.slice(0, 12).map(d => `
+      ${topDragons.slice(0, 12).map(d => {
+        const rkBadge = d.rank_code && d.rank_code !== 'UNRANKED' && window.DRCrest
+          ? window.DRCrest.renderBadge({ code: d.rank_code, major_key: d.rank_major_key, name_vi: d.rank_name_vi, short_label: d.rank_short, division_roman: d.rank_division_roman, color_primary: d.rank_color }, { short: true, size: 15 })
+          : '';
+        return `
         <tr>
           <td><strong>${rankMedal(d.rank)}</strong></td>
-          <td style="display:flex;align-items:center;gap:8px;">
+          <td style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
             <img src="${d.sprite}" style="width:32px;height:32px;object-fit:contain;">
             <span><strong>#${d.species_id} ${d.name_vi}</strong> <span style="color:${d.rarity_color};font-weight:800;">(${d.rarity})</span>${d.is_shiny ? ' ✨' : ''}</span>
+            ${rkBadge}
           </td>
           <td>Lv.${d.level}${d.stars ? ` • ${d.stars}★` : ''}</td>
           <td style="color:#fde047;font-weight:800;">${d.power.toLocaleString()}</td>
           <td>${d.owner_name}</td>
-        </tr>
-      `).join('')}
+        </tr>`;
+      }).join('')}
     </tbody></table>` : '<p style="color:#94a3b8;">Chưa có dữ liệu rồng.</p>';
 
   const collectors = data.top_collectors || [];

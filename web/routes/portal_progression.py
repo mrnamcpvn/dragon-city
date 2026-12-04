@@ -9,14 +9,33 @@ from fastapi.responses import JSONResponse
 
 from bot.config import settings
 from bot.db.schema import open_db
-from bot.engine.catalog import RARITY_META, calc_stats, load_catalog
+from bot.engine.catalog import MAX_BASE_LEVEL, RARITY_META, calc_stats, load_catalog
 from bot.engine.collection_engine import (
     claim_collection_reward,
     format_collection_rewards,
     get_player_collections_status,
 )
+from bot.engine.dragon_engine import calc_dragon_power
 from bot.engine.economy import InsufficientFundsError
 from bot.engine.empower_engine import SUMMON_ORB_COSTS, get_player_orbs
+from bot.engine.endgame_engine import (
+    MAX_SHRINE_LEVEL,
+    SHRINE_GOLD_MILESTONE_STEP,
+    SHRINE_GOLD_PCT_PER_MILESTONE,
+    SHRINE_STAT_PCT_PER_LV,
+    TEMPERING_ORDER,
+    TEMPERING_SPECS,
+    buy_gold_vault_item,
+    calc_dragon_shrine_bonus,
+    calc_shrine_step_cost,
+    calc_tempering_batch_cost,
+    get_gold_vault_state,
+    get_level_break_status,
+    get_player_shrines,
+    limit_break_dragon,
+    upgrade_dragon_tempering,
+    upgrade_element_shrine,
+)
 from bot.engine.joker_engine import RARITY_ORDER, get_player_joker_orbs
 from bot.engine.lookup_engine import get_dragon_lookup_info
 from bot.engine.perk_rank_engine import (
@@ -25,10 +44,14 @@ from bot.engine.perk_rank_engine import (
     PERK_ORDER,
     PERK_SPECS,
     PERK_UPGRADE_COST,
+    RANK_MAJOR_TIERS,
     apply_rank_and_perk_stats,
+    ascend_dragon_rank,
     equip_or_upgrade_perk,
+    extract_crit_chance_pct,
     get_dragons_rank_perk_map,
     get_player_perks,
+    get_rank_progress,
     perk_value,
     unequip_dragon_perk,
 )
@@ -73,7 +96,7 @@ async def api_portal_dragon_inspect(request: Request, dragon_uid: str) -> JSONRe
     ts = int(time.time())
     db = await open_db(_db_path(request))
     try:
-        pcur = await db.execute("SELECT gold, gems FROM players WHERE user_id = ?", (uid,))
+        pcur = await db.execute("SELECT gold, food, gems FROM players WHERE user_id = ?", (uid,))
         prow = await pcur.fetchone()
         if prow is None:
             return _unauth_json()
@@ -88,14 +111,106 @@ async def api_portal_dragon_inspect(request: Request, dragon_uid: str) -> JSONRe
 
         sp = catalog.dragons[str(drow["species_id"])]
         lv = int(drow["level"])
+        lcap = max(MAX_BASE_LEVEL, int(drow["level_cap"] or MAX_BASE_LEVEL))
         st = int(drow["stars"])
         rmeta = RARITY_META[sp.rarity]
 
         rp_map = await get_dragons_rank_perk_map(db, [dragon_uid])
-        rp = rp_map.get(dragon_uid, {"kills": 0, "rank": None, "perks": []})
-        rank_spec = rp["rank"]
+        rp = rp_map.get(
+            dragon_uid,
+            {"kills": 0, "unlocked_tier": 1, "rank": None, "perks": [], "tempering": {"hp_lv": 0, "atk_lv": 0, "spd_lv": 0, "crit_lv": 0}},
+        )
+        kills = int(rp["kills"])
+        unlocked_tier = int(rp.get("unlocked_tier", 1))
+        tempering = dict(rp.get("tempering") or {"hp_lv": 0, "atk_lv": 0, "spd_lv": 0, "crit_lv": 0})
+        shrines = await get_player_shrines(db, uid)
+        shrine_bonus = calc_dragon_shrine_bonus(sp.elements, shrines)
+
+        rank_prog = get_rank_progress(kills, unlocked_tier=unlocked_tier)
+        rank_spec = rank_prog["rank"]
         base_stats = calc_stats(sp, lv, st)
-        eff_stats = apply_rank_and_perk_stats(base_stats, kills=rp["kills"], perks=rp["perks"])
+        eff_stats = apply_rank_and_perk_stats(
+            base_stats,
+            kills=kills,
+            perks=rp["perks"],
+            unlocked_tier=unlocked_tier,
+            tempering=tempering,
+            shrine_bonus_pct=shrine_bonus,
+        )
+        crit_pct = extract_crit_chance_pct(tempering)
+        eff_cp = calc_dragon_power(eff_stats, crit_pct=crit_pct)
+        base_cp = calc_dragon_power(base_stats)
+
+        # Build Bloodline Tempering rows with exact +1 / +5 costs & live +Delta preview
+        tempering_rows: list[dict[str, Any]] = []
+        for tkey in TEMPERING_ORDER:
+            tspec = TEMPERING_SPECS[tkey]
+            col = str(tspec["col"])
+            cur_lv = int(tempering.get(col, 0))
+            max_lv = int(tspec["max_level"])
+            s1_steps, s1_gold = calc_tempering_batch_cost(tkey, cur_lv, 1)
+            s5_steps, s5_gold = calc_tempering_batch_cost(tkey, cur_lv, 5)
+
+            preview_stats = eff_stats
+            preview_cp = eff_cp
+            preview_crit_pct = crit_pct
+            if s1_steps > 0:
+                sim_temp = {**tempering, col: cur_lv + 1}
+                preview_stats = apply_rank_and_perk_stats(
+                    base_stats,
+                    kills=kills,
+                    perks=rp["perks"],
+                    unlocked_tier=unlocked_tier,
+                    tempering=sim_temp,
+                    shrine_bonus_pct=shrine_bonus,
+                )
+                preview_crit_pct = extract_crit_chance_pct(sim_temp)
+                preview_cp = calc_dragon_power(preview_stats, crit_pct=preview_crit_pct)
+
+            tempering_rows.append(
+                {
+                    "key": tkey,
+                    "name_vi": tspec["name_vi"],
+                    "short_vi": tspec["short_vi"],
+                    "desc_vi": tspec["desc_vi"],
+                    "color": tspec["color"],
+                    "unit": tspec["unit"],
+                    "level": cur_lv,
+                    "max_level": max_lv,
+                    "current_bonus": round(cur_lv * float(tspec["per_level_value"]), 1),
+                    "next_bonus": round(min(max_lv, cur_lv + 1) * float(tspec["per_level_value"]), 1),
+                    "cost_1_gold": s1_gold,
+                    "cost_5_gold": s5_gold,
+                    "steps_5": s5_steps,
+                    "delta_hp": preview_stats["hp"] - eff_stats["hp"],
+                    "delta_atk": preview_stats["atk"] - eff_stats["atk"],
+                    "delta_spd": preview_stats["spd"] - eff_stats["spd"],
+                    "delta_crit_pct": int(round((preview_crit_pct - crit_pct) * 100)),
+                    "delta_cp": preview_cp - eff_cp,
+                    "is_max": cur_lv >= max_lv,
+                }
+            )
+
+        rank_roadmap = [
+            {
+                "major_tier": m.major_tier,
+                "major_key": m.major_key,
+                "name_vi": m.name_vi,
+                "short_prefix": m.short_prefix,
+                "emoji": m.emoji,
+                "color_primary": m.color_primary,
+                "color_secondary": m.color_secondary,
+                "min_kills": m.kills_divs[0],
+                "max_kills": m.kills_divs[4],
+                "min_bonus_pct": int(round(m.bonus_divs[0] * 100)),
+                "max_bonus_pct": int(round(m.bonus_divs[4] * 100)),
+                "ascension_gold_cost": m.ascension_gold_cost,
+                "unlocked": unlocked_tier >= m.major_tier,
+                "is_current": rank_spec.major_tier == m.major_tier,
+            }
+            for m in RANK_MAJOR_TIERS
+        ]
+        level_break = get_level_break_status(lv, lcap, st)
 
         perk_bag = await get_player_perks(db, uid)
         equipped_by_type = {str(pk["perk_type"]): dict(pk) for pk in rp["perks"]}
@@ -164,30 +279,250 @@ async def api_portal_dragon_inspect(request: Request, dragon_uid: str) -> JSONRe
     return JSONResponse(
         {
             "ok": True,
-            "player": {"gold": int(prow["gold"]), "gems": int(prow["gems"])},
+            "player": {"gold": int(prow["gold"]), "food": int(prow["food"]), "gems": int(prow["gems"])},
             "dragon": {
                 "dragon_uid": dragon_uid,
                 "species_id": sp.id,
                 "name_vi": drow["nickname"] or sp.name_vi,
                 "rarity": sp.rarity,
                 "rarity_color": rmeta["color"],
+                "elements": [
+                    {
+                        "code": el,
+                        "name_vi": catalog.elements[el].name_vi,
+                        "emoji": catalog.elements[el].emoji,
+                        "color": catalog.elements[el].color,
+                    }
+                    for el in sp.elements
+                ],
                 "level": lv,
+                "level_cap": lcap,
                 "stars": st,
                 "is_shiny": bool(drow["is_shiny"]),
                 "status": str(drow["status"]),
-                "kills": int(rp["kills"]),
+                "kills": kills,
+                "unlocked_tier": unlocked_tier,
                 "rank": asdict(rank_spec) if rank_spec else None,
+                "rank_progress": {
+                    "kills": rank_prog["kills"],
+                    "unlocked_tier": rank_prog["unlocked_tier"],
+                    "kills_to_next": rank_prog["kills_to_next"],
+                    "progress_pct": rank_prog["progress_pct"],
+                    "ascension_ready": rank_prog["ascension_ready"],
+                    "ascension_gold_cost": rank_prog["ascension_gold_cost"],
+                    "ascension_target": asdict(rank_prog["ascension_target"]) if rank_prog["ascension_target"] else None,
+                    "next_rank": asdict(rank_prog["next_rank"]) if rank_prog["next_rank"] else None,
+                    "is_max_rank": rank_prog["is_max_rank"],
+                },
                 "base_stats": base_stats,
                 "effective_stats": eff_stats,
+                "crit_pct": int(round(crit_pct * 100)),
+                "shrine_bonus_pct": round(shrine_bonus * 100, 1),
+                "power": eff_cp,
+                "base_power": base_cp,
                 "sprite": _sprite_url(sp.id, sp.slug, "lord"),
                 "passive": passive,
             },
+            "rank_roadmap": rank_roadmap,
+            "tempering": tempering_rows,
+            "level_break": level_break,
             "max_perk_slots": MAX_PERK_SLOTS,
             "perks_equipped": perks_equipped_out,
             "perk_catalog": perk_catalog_out,
             "skills": eff_skills,
             "skill_swap_cost_gold": SKILL_SWAP_COST_GOLD,
             "active_training": active_training,
+        }
+    )
+
+
+@router.post("/api/portal/me/dragons/{dragon_uid}/rank/ascend")
+async def api_portal_ascend_dragon_rank(request: Request, dragon_uid: str) -> JSONResponse:
+    uid = _get_player_user_id(request)
+    if uid is None:
+        return _unauth_json()
+    catalog = load_catalog(settings.data_dir, active_phase=4)
+    db = await open_db(_db_path(request))
+    try:
+        res = await ascend_dragon_rank(db, catalog, uid, dragon_uid)
+    except (ValueError, InsufficientFundsError) as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+    finally:
+        await db.close()
+
+    return JSONResponse(
+        {
+            "ok": True,
+            "dragon_uid": res["dragon_uid"],
+            "dragon_name": res["dragon_name"],
+            "kills": res["kills"],
+            "old_rank": asdict(res["old_rank"]),
+            "new_rank": asdict(res["new_rank"]),
+            "cost_gold": res["cost_gold"],
+            "new_gold_balance": res["new_gold_balance"],
+            "message": f"⚡ Đột Phá thành công! {res['dragon_name']} thăng cấp lên {res['new_rank'].name_vi} (+{int(round(res['new_rank'].stat_bonus_pct * 100))}% HP/ATK • -{res['cost_gold']:,} Vàng)!",
+        }
+    )
+
+
+@router.post("/api/portal/me/dragons/{dragon_uid}/temper")
+async def api_portal_temper_dragon(request: Request, dragon_uid: str) -> JSONResponse:
+    uid = _get_player_user_id(request)
+    if uid is None:
+        return _unauth_json()
+    body = await request.json()
+    stat_key = str(body.get("stat_key", "")).strip().lower()
+    steps = max(1, min(5, int(body.get("steps", 1))))
+    catalog = load_catalog(settings.data_dir, active_phase=4)
+    db = await open_db(_db_path(request))
+    try:
+        res = await upgrade_dragon_tempering(db, catalog, uid, dragon_uid, stat_key, steps=steps)
+    except (ValueError, InsufficientFundsError) as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+    finally:
+        await db.close()
+
+    return JSONResponse(
+        {
+            "ok": True,
+            **res,
+            "message": f"🔥 Rèn {res['stat_name']} +{res['steps_added']} bậc (Lv.{res['old_level']} → Lv.{res['new_level']} • -{res['cost_gold']:,} Vàng)!",
+        }
+    )
+
+
+@router.post("/api/portal/me/dragons/{dragon_uid}/limit_break")
+async def api_portal_limit_break_dragon(request: Request, dragon_uid: str) -> JSONResponse:
+    uid = _get_player_user_id(request)
+    if uid is None:
+        return _unauth_json()
+    catalog = load_catalog(settings.data_dir, active_phase=4)
+    db = await open_db(_db_path(request))
+    try:
+        res = await limit_break_dragon(db, catalog, uid, dragon_uid)
+    except (ValueError, InsufficientFundsError) as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+    finally:
+        await db.close()
+
+    return JSONResponse(
+        {
+            "ok": True,
+            **res,
+            "message": f"⚡ {res['dragon_name']} đã Đột Phá Cực Hạn lên trần Lv.{res['new_level_cap']} (-{res['cost_gold']:,} Vàng, -{res['cost_food']:,} Trái Cây)!",
+        }
+    )
+
+
+@router.get("/api/portal/me/shrines_vault")
+async def api_portal_shrines_and_vault(request: Request) -> JSONResponse:
+    uid = _get_player_user_id(request)
+    if uid is None:
+        return _unauth_json()
+    catalog = load_catalog(settings.data_dir, active_phase=4)
+    ts = int(time.time())
+    db = await open_db(_db_path(request))
+    try:
+        pcur = await db.execute("SELECT gold, food, gems FROM players WHERE user_id = ?", (uid,))
+        prow = await pcur.fetchone()
+        if prow is None:
+            return _unauth_json()
+
+        shrines_map = await get_player_shrines(db, uid)
+        # Count how many of player's dragons benefit from each element shrine
+        dcur = await db.execute("SELECT species_id FROM player_dragons WHERE user_id = ?", (uid,))
+        drows = await dcur.fetchall()
+        el_counts: dict[str, int] = {code: 0 for code in catalog.elements}
+        for dr in drows:
+            sp = catalog.dragons.get(str(dr["species_id"]))
+            if sp:
+                for el in sp.elements:
+                    el_counts[el] = el_counts.get(el, 0) + 1
+
+        shrines_out: list[dict[str, Any]] = []
+        total_shrine_levels = 0
+        for code, el in catalog.elements.items():
+            lv = int(shrines_map.get(code, 0))
+            total_shrine_levels += lv
+            shrines_out.append(
+                {
+                    "element": code,
+                    "name_vi": el.name_vi,
+                    "emoji": el.emoji,
+                    "color": el.color,
+                    "accent": el.accent,
+                    "tier": el.tier,
+                    "level": lv,
+                    "max_level": MAX_SHRINE_LEVEL,
+                    "stat_bonus_pct": int(round(lv * SHRINE_STAT_PCT_PER_LV * 100)),
+                    "gold_bonus_pct": int(round((lv // SHRINE_GOLD_MILESTONE_STEP) * SHRINE_GOLD_PCT_PER_MILESTONE * 100)),
+                    "next_cost_gold": calc_shrine_step_cost(lv),
+                    "affected_dragons": el_counts.get(code, 0),
+                    "is_max": lv >= MAX_SHRINE_LEVEL,
+                }
+            )
+
+        vault = await get_gold_vault_state(db, uid, now=ts)
+    finally:
+        await db.close()
+
+    return JSONResponse(
+        {
+            "ok": True,
+            "player": {"gold": int(prow["gold"]), "food": int(prow["food"]), "gems": int(prow["gems"])},
+            "total_shrine_levels": total_shrine_levels,
+            "max_total_shrine_levels": len(catalog.elements) * MAX_SHRINE_LEVEL,
+            "shrines": shrines_out,
+            "vault": vault,
+        }
+    )
+
+
+@router.post("/api/portal/me/shrines/{element}/upgrade")
+async def api_portal_upgrade_shrine(request: Request, element: str) -> JSONResponse:
+    uid = _get_player_user_id(request)
+    if uid is None:
+        return _unauth_json()
+    catalog = load_catalog(settings.data_dir, active_phase=4)
+    db = await open_db(_db_path(request))
+    try:
+        res = await upgrade_element_shrine(db, catalog, uid, element)
+    except (ValueError, InsufficientFundsError) as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+    finally:
+        await db.close()
+
+    mile_txt = f" 🌟 Mở mốc +{res['gold_bonus_pct']}% Vàng chuồng!" if res["milestone_unlocked"] else ""
+    return JSONResponse(
+        {
+            "ok": True,
+            **res,
+            "message": f"🏛️ Nâng Điện Thờ {res['element_name']} lên Lv.{res['new_level']} (+{res['stat_bonus_pct']}% HP/ATK • -{res['cost_gold']:,} Vàng)!{mile_txt}",
+        }
+    )
+
+
+@router.post("/api/portal/me/gold_vault/buy")
+async def api_portal_buy_gold_vault(request: Request) -> JSONResponse:
+    uid = _get_player_user_id(request)
+    if uid is None:
+        return _unauth_json()
+    body = await request.json()
+    item_id = str(body.get("item_id", "")).strip().lower()
+    active_cat = load_catalog(settings.data_dir, active_phase=settings.active_phase)
+    db = await open_db(_db_path(request))
+    try:
+        res = await buy_gold_vault_item(db, active_cat, uid, item_id)
+    except (ValueError, InsufficientFundsError) as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+    finally:
+        await db.close()
+
+    return JSONResponse(
+        {
+            "ok": True,
+            **res,
+            "message": f"👑 {res['item_name']}: {res['reward_summary']} (-{res['cost_gold']:,} Vàng)!",
         }
     )
 
