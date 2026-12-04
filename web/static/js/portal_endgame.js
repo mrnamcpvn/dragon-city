@@ -202,7 +202,7 @@
             🪙 Vàng: <b id="shrine-gold-val" style="color:#fde047;">${fmtNum(p.gold)}</b>
           </span>
           ${activeBuffList.map(b => {
-            const nm = b.buff_id === 'blessing_war' ? '⚔️ Chiến Thần +10%' : '🌾 Phú Quý +15%';
+            const nm = b.buff_id === 'blessing_war' ? '⚔️ Chiến Thần +10%' : '🌾 Phú Quý +15% • 🪙 +10%';
             return `<span class="wg-status-pill" style="border-color:rgba(52,211,153,0.55);color:#6ee7b7;padding:7px 12px;">${nm} (${fmtCountdown(b.remaining_sec)})</span>`;
           }).join('')}
         </div>

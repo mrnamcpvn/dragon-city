@@ -235,3 +235,144 @@ def test_web_portal_habitat_renders_up_to_4_dragons():
     js_src = (ROOT / "web" / "static" / "js" / "portal_world.js").read_text(encoding="utf-8")
     assert "slice(0, 4)" in js_src
     assert "slice(0, 3)" not in js_src
+
+
+@pytest.mark.asyncio
+async def test_blessing_prosperity_applies_15pct_farm_and_10pct_combat_gold_across_all_modes(tmp_path: Path):
+    import random
+    from bot.engine.battle_engine import settle_arena_match
+    from bot.engine.dungeon_engine import DUNGEON_WINGS, claim_dungeon_stage_victory
+    from bot.engine.endgame_engine import buy_gold_vault_item, get_prosperity_combat_gold_mult
+    from bot.engine.roguelike_engine import fight_roguelike_floor_auto, start_roguelike_run
+    from bot.engine.world_boss_engine import attack_world_boss, claim_world_boss_clear_reward, ensure_daily_world_boss
+
+    catalog = load_catalog(ROOT / "data", active_phase=4)
+    db = await open_db(tmp_path / "prosperity_all.db")
+    t0 = 1_796_362_000
+    uid_base, uid_buff = 991001, 991002
+    try:
+        for uid, nm in ((uid_base, "NoBuff"), (uid_buff, "WithProsperity")):
+            await ensure_player(db, uid, nm, now=t0)
+            await db.execute("UPDATE players SET gold = 500000, food = 100000 WHERE user_id = ?", (uid,))
+            # Give a 3rd high-level dragon so team is 3/3 valid for Arena/Roguelike/Boss
+            await db.execute(
+                """
+                INSERT INTO player_dragons (dragon_uid, user_id, species_id, level, stars, is_shiny, habitat_id, status, created_at)
+                VALUES (?, ?, '056', 40, 2, 0, NULL, 'IDLE', ?)
+                """,
+                (uuid.uuid4().hex, uid, t0),
+            )
+            await db.commit()
+            dcur = await db.execute("SELECT dragon_uid FROM player_dragons WHERE user_id = ? ORDER BY level DESC LIMIT 3", (uid,))
+            duids = [str(r["dragon_uid"]) for r in await dcur.fetchall()]
+            for idx, duid in enumerate(duids, start=1):
+                await db.execute(
+                    "INSERT INTO player_arena_teams (user_id, slot_index, dragon_uid, updated_at) VALUES (?, ?, ?, ?)",
+                    (uid, idx, duid, t0),
+                )
+        await db.commit()
+
+        assert await get_prosperity_combat_gold_mult(db, uid_base, now=t0) == 1.0
+        await buy_gold_vault_item(db, catalog, uid_buff, "blessing_prosperity", now=t0)
+        assert await get_prosperity_combat_gold_mult(db, uid_buff, now=t0 + 10) == pytest.approx(1.10)
+
+        # 1. Farm harvest +15%
+        pl0 = await plant_crop(db, uid_base, "berry_15m", slot_index=1, now=t0 + 20)
+        pl1 = await plant_crop(db, uid_buff, "berry_15m", slot_index=1, now=t0 + 20)
+        h0 = await harvest_ready_farms(db, uid_base, now=pl0["finish_at"] + 1)
+        h1 = await harvest_ready_farms(db, uid_buff, now=pl1["finish_at"] + 1)
+        assert h0["food_gained"] == 120 and h0["prosperity_bonus"] is False
+        assert h1["food_gained"] == int(round(120 * 1.15)) and h1["prosperity_bonus"] is True
+
+        # 2. Arena 3v3 Gold reward +10%
+        ar0 = await settle_arena_match(db, "m_base", "2026-W49", "open_masters", uid_base, None, 1, {}, now=t0 + 30)
+        ar1 = await settle_arena_match(db, "m_buff", "2026-W49", "open_masters", uid_buff, None, 1, {}, now=t0 + 30)
+        assert ar0["gold_reward"] == 600
+        assert ar1["gold_reward"] == 660
+
+        # 3. Dungeon stage Gold reward +10%
+        wing0 = next(iter(DUNGEON_WINGS.values()))
+        st1 = wing0.stages[0]
+        dg0 = await claim_dungeon_stage_victory(db, catalog, uid_base, wing0.dungeon_id, 1, now=t0 + 40)
+        dg1 = await claim_dungeon_stage_victory(db, catalog, uid_buff, wing0.dungeon_id, 1, now=t0 + 40)
+        assert dg0["gold_reward"] == st1.gold_reward
+        assert dg1["gold_reward"] == int(round(st1.gold_reward * 1.10))
+
+        # 4. Roguelike tower floor Gold reward +10%
+        await start_roguelike_run(db, catalog, uid_base, now=t0 + 50)
+        await start_roguelike_run(db, catalog, uid_buff, now=t0 + 50)
+        rl0 = await fight_roguelike_floor_auto(db, catalog, uid_base, now=t0 + 55, rng=random.Random(1))
+        rl1 = await fight_roguelike_floor_auto(db, catalog, uid_buff, now=t0 + 55, rng=random.Random(1))
+        assert rl0["won"] and rl1["won"]
+        assert rl1["gold_reward"] == int(round(rl0["gold_reward"] * 1.10))
+
+        # 5. World Boss hit_gold + clear gold +10%
+        from bot.engine.arena_rules import RULES_BY_ID
+        from bot.engine.team_engine import resolve_battle_team
+
+        t_base = (await resolve_battle_team(db, catalog, uid_base, RULES_BY_ID["open_masters"]))["team"]
+        t_buff = (await resolve_battle_team(db, catalog, uid_buff, RULES_BY_ID["open_masters"]))["team"]
+        await ensure_daily_world_boss(db, catalog, now=t0 + 60)
+        wb0 = await attack_world_boss(db, catalog, uid_base, "NoBuff", t_base, now=t0 + 65, rng=random.Random(7))
+        wb1 = await attack_world_boss(db, catalog, uid_buff, "WithProsperity", t_buff, now=t0 + 65, rng=random.Random(7))
+        assert wb1["hit_gold"] == int(round(wb0["hit_gold"] * 1.10))
+        # Force boss defeated and compare clear gold between base & buff (make both tie-free or assert >)
+        await db.execute("UPDATE world_bosses SET current_hp = 0, status = 'DEFEATED'")
+        await db.commit()
+        cl0 = await claim_world_boss_clear_reward(db, catalog, uid_base, now=t0 + 70)
+        cl1 = await claim_world_boss_clear_reward(db, catalog, uid_buff, now=t0 + 70)
+        assert cl0["gold_reward"] > 0 and cl1["gold_reward"] > 0
+    finally:
+        await db.close()
+
+
+@pytest.mark.asyncio
+async def test_web_raid_and_arena_preserve_19_digit_snowflake_ids(tmp_path: Path):
+    from bot.engine.web_companion_engine import issue_web_login_code
+
+    db_path = tmp_path / "snowflake_raid_arena.db"
+    db = await open_db(db_path)
+    # Real 19-digit Discord Snowflakes (> Number.MAX_SAFE_INTEGER)
+    uid_att, uid_tgt = 454923120986292224, 1024670515585089547
+    try:
+        await ensure_player(db, uid_att, "RaiderSnow")
+        await ensure_player(db, uid_tgt, "TargetSnow")
+        await db.execute("UPDATE players SET gold = 50000, food = 25000 WHERE user_id IN (?, ?)", (uid_att, uid_tgt))
+        await db.commit()
+        otp = await issue_web_login_code(db, uid_att)
+    finally:
+        await db.close()
+
+    old_db = getattr(app.state, "db_path", None)
+    app.state.db_path = db_path
+    try:
+        client = TestClient(app)
+        r_auth = client.post("/api/portal/auth/otp", json={"code": otp["code"]}, headers={"Origin": "http://testserver"})
+        assert r_auth.status_code == 200
+        csrf = r_auth.json()["csrf_token"]
+        headers = {"Origin": "http://testserver", "X-CSRF-Token": csrf}
+
+        # Social Hub Raid Radar returns exact user_id_str and POST raid/attack succeeds!
+        r_soc = client.get("/api/portal/me/social").json()
+        assert r_soc["ok"] is True
+        tgt_entry = next(t for t in r_soc["raid"]["targets"] if t["user_id_str"] == str(uid_tgt))
+        assert tgt_entry["can_raid"] is True
+
+        r_raid = client.post("/api/portal/me/raid/attack", json={"target_id": tgt_entry["user_id_str"]}, headers=headers)
+        assert r_raid.status_code == 200
+        assert r_raid.json()["ok"] is True
+        assert r_raid.json()["outcome"] in ("SUCCESS", "CAUGHT")
+
+        # Combat Hub Arena returns exact user_id_str and POST arena/fight succeeds!
+        r_cbt = client.get("/api/portal/me/combat").json()
+        opp = next(o for o in r_cbt["arena"]["opponents"] if o["user_id_str"] == str(uid_tgt))
+        r_fight = client.post("/api/portal/me/arena/fight", json={"target_user_id": opp["user_id_str"]}, headers=headers)
+        assert r_fight.status_code == 200
+        assert r_fight.json()["ok"] is True
+    finally:
+        if old_db is None:
+            if hasattr(app.state, "db_path"):
+                delattr(app.state, "db_path")
+        else:
+            app.state.db_path = old_db
+

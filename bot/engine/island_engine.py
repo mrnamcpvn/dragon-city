@@ -284,6 +284,7 @@ async def collect_all_gold(
             "collected_gold": final_gold,
             "habitats_collected": habitats_collected,
             "vip_bonus": vip_mult > 1.0,
+            "prosperity_bonus": prosperity_bonus > 0,
             "new_gold_balance": new_balance,
         }
     except Exception:
@@ -1004,6 +1005,7 @@ async def harvest_ready_farms(
             "food_gained": final_food,
             "stolen_deducted": total_stolen,
             "vip_bonus": vip_mult > 1.0,
+            "prosperity_bonus": prosperity_bonus > 0,
             "new_food_balance": new_food,
         }
     except Exception:

@@ -297,7 +297,7 @@
             <div style="font-family:var(--font-display);font-weight:700;color:#fff;font-size:16px;">${esc(o.username)}</div>
             <div style="font-size:12px;color:#f6d58e;font-weight:700;">${fmtNum(o.arena_elo)} ELO</div>
           </div>
-          <button class="btn-rpg empower" onclick="fightArenaPortal(${o.user_id}, this)">Thách Đấu</button>
+          <button class="btn-rpg empower" onclick="fightArenaPortal('${esc(o.user_id_str || String(o.user_id))}', this)">Thách Đấu</button>
         </div>`).join('');
 
       root.innerHTML = `
@@ -485,7 +485,7 @@
     const res = await apiJson('/api/portal/me/arena/fight', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ target_user_id: targetUid }),
+      body: JSON.stringify({ target_user_id: targetUid ? String(targetUid) : null }),
     });
     if (!res.ok) { toast(res.error || 'Chưa thể xuất trận!', false); return; }
     burst(btn, '⚔️', 10);

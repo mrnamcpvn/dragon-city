@@ -204,5 +204,6 @@ async def collect_all_hub_resources(
         "habitats_collected": int(gold_res["habitats_collected"]),
         "harvested_food": food_gained,
         "farms_harvested": harvested_slots,
+        "prosperity_bonus": bool(gold_res.get("prosperity_bonus") or farm_res.get("prosperity_bonus")),
         "bonus_note": " ".join(notes),
     }

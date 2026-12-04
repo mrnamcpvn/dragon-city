@@ -11,6 +11,7 @@ from bot.engine.battle_engine import BattleState, create_battle
 from bot.engine.catalog import GameCatalog
 from bot.engine.economy import mutate_currency_in_tx
 from bot.engine.empower_engine import grant_orbs_in_tx
+from bot.engine.endgame_engine import get_prosperity_combat_gold_mult
 from bot.engine.vip_engine import apply_vip_reward, get_player_vip_level
 
 
@@ -193,7 +194,8 @@ async def claim_dungeon_stage_victory(
         )
 
         vip_lv = await get_player_vip_level(db, user_id)
-        gold_out = apply_vip_reward(stage.gold_reward, vip_lv)
+        prosp_mult = await get_prosperity_combat_gold_mult(db, user_id, now=ts)
+        gold_out = int(round(apply_vip_reward(stage.gold_reward, vip_lv) * prosp_mult))
         food_out = apply_vip_reward(stage.food_reward, vip_lv)
 
         ref_base = f"dungeon:{week_id}:{dungeon_id}:s{stage_no}"

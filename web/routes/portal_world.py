@@ -374,7 +374,8 @@ async def api_portal_hub_collect(request: Request) -> JSONResponse:
             parts.append(f"+{g:,} 🪙 Vàng ({res['habitats_collected']} chuồng)")
         if f > 0:
             parts.append(f"+{f:,} 🍖 Trái Cây ({res['farms_harvested']} ô trại)")
-        msg = "✨ Thu Hoạch Toàn Tập thành công: " + " • ".join(parts)
+        prosp_note = " (✨ +15% Phú Quý)" if res.get("prosperity_bonus") else ""
+        msg = "✨ Thu Hoạch Toàn Tập thành công: " + " • ".join(parts) + prosp_note
     return JSONResponse({"ok": True, **res, "message": msg})
 
 
@@ -399,8 +400,9 @@ async def api_portal_collect_gold(request: Request) -> JSONResponse:
     finally:
         await db.close()
 
+    prosp_note = " (✨ +15% Phú Quý)" if res.get("prosperity_bonus") else ""
     msg = (
-        f"🪙 Đã thu +{res['collected_gold']:,} Vàng từ {res['habitats_collected']} chuồng!"
+        f"🪙 Đã thu +{res['collected_gold']:,} Vàng từ {res['habitats_collected']} chuồng{prosp_note}!"
         if res["collected_gold"] > 0
         else "Chưa có Vàng tích lũy mới trên các chuồng."
     )
@@ -528,8 +530,9 @@ async def api_portal_farm_harvest(request: Request) -> JSONResponse:
         return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
     finally:
         await db.close()
+    prosp_note = " (✨ +15% Phú Quý)" if res.get("prosperity_bonus") else ""
     msg = (
-        f"🌾 Thu hoạch {res['harvested_slots']} ô vườn: +{res['food_gained']:,} 🍖 Trái Cây!"
+        f"🌾 Thu hoạch {res['harvested_slots']} ô vườn: +{res['food_gained']:,} 🍖 Trái Cây{prosp_note}!"
         if res["harvested_slots"] > 0
         else "Chưa có ô trang trại nào chín để thu hoạch!"
     )
@@ -1062,6 +1065,7 @@ def _enrich_auction(row: dict[str, Any], catalog) -> dict[str, Any]:
             rarity_color = RARITY_META[sp.rarity]["color"]
     return {
         **row,
+        "highest_bidder_id_str": str(row["highest_bidder_id"]) if row.get("highest_bidder_id") is not None else "",
         "sprite": sprite,
         "rarity": rarity,
         "rarity_color": rarity_color,
@@ -1101,6 +1105,7 @@ async def api_portal_auctions(request: Request) -> JSONResponse:
             "ok": True,
             "server_now": ts,
             "current_user_id": uid,
+            "current_user_id_str": str(uid) if uid is not None else "",
             "player_gold": player_gold,
             "active": active_out,
             "history": history_out,

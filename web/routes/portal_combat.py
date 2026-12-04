@@ -221,7 +221,12 @@ async def api_portal_combat_hub(request: Request) -> JSONResponse:
             (uid,),
         )
         opponents = [
-            {"user_id": int(r["user_id"]), "username": r["username"] or f"Player {r['user_id']}", "arena_elo": int(r["arena_elo"])}
+            {
+                "user_id": int(r["user_id"]),
+                "user_id_str": str(r["user_id"]),
+                "username": r["username"] or f"Player {r['user_id']}",
+                "arena_elo": int(r["arena_elo"]),
+            }
             for r in await opp_cur.fetchall()
         ]
 
@@ -345,6 +350,7 @@ async def api_portal_combat_hub(request: Request) -> JSONResponse:
             "ok": True,
             "player": {
                 "user_id": int(p["user_id"]),
+                "user_id_str": str(p["user_id"]),
                 "username": p["username"] or f"Player {uid}",
                 "arena_elo": int(p["arena_elo"]),
                 "gold": int(p["gold"]),
@@ -399,8 +405,8 @@ async def api_portal_arena_fight(request: Request) -> JSONResponse:
     if uid is None:
         return _unauth_json()
     body = await request.json()
-    raw_tid = body.get("target_user_id")
-    target_uid = int(raw_tid) if raw_tid not in (None, "", 0) else None
+    raw_tid = str(body.get("target_user_id") or "").strip()
+    target_uid = int(raw_tid) if raw_tid.isdigit() and int(raw_tid) > 0 else None
     if target_uid == uid:
         target_uid = None
 

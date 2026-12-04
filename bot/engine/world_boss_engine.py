@@ -17,6 +17,7 @@ from bot.engine.battle_engine import (
 from bot.engine.catalog import GameCatalog, calc_stats
 from bot.engine.economy import mutate_currency_in_tx
 from bot.engine.empower_engine import grant_orbs_in_tx
+from bot.engine.endgame_engine import get_prosperity_combat_gold_mult
 from bot.engine.vip_engine import apply_vip_reward, get_player_vip_level, get_vip_spec
 
 VN_TZ = datetime.timezone(datetime.timedelta(hours=7))
@@ -392,8 +393,9 @@ async def attack_world_boss(
                 (hp_after, boss_id),
             )
 
-        # Per-hit rewards proportional to damage dealt (+ VIP Gold/Food bonus)
-        hit_gold = apply_vip_reward(min(6_000, max(1_500, int(round(actual_damage * 0.14)))), vip_lv)
+        # Per-hit rewards proportional to damage dealt (+ VIP + Chúc Phúc Phú Quý +10% Gold bonus)
+        prosp_mult = await get_prosperity_combat_gold_mult(db, user_id, now=ts)
+        hit_gold = int(round(apply_vip_reward(min(6_000, max(1_500, int(round(actual_damage * 0.14)))), vip_lv) * prosp_mult))
         hit_food = apply_vip_reward(min(2_000, max(400, int(round(actual_damage * 0.05)))), vip_lv)
         await mutate_currency_in_tx(db, user_id, "gold", hit_gold, reason=f"wb_hit:{boss_id}:#{used+1}", ts=ts)
         await mutate_currency_in_tx(db, user_id, "food", hit_food, reason=f"wb_hit:{boss_id}:#{used+1}", ts=ts)
@@ -479,10 +481,11 @@ async def claim_world_boss_clear_reward(
             raise ValueError("Quà hạ Boss đã được nhận trước đó.")
 
         vip_lv = await get_player_vip_level(db, user_id)
+        prosp_mult = await get_prosperity_combat_gold_mult(db, user_id, now=ts)
         gems = CLEAR_REWARD_GEMS
         orbs = CLEAR_REWARD_ORBS + rank_bonus["orbs"]
         food = apply_vip_reward(CLEAR_REWARD_FOOD + rank_bonus["food"], vip_lv)
-        gold = apply_vip_reward(CLEAR_REWARD_GOLD + rank_bonus["gold"], vip_lv)
+        gold = int(round(apply_vip_reward(CLEAR_REWARD_GOLD + rank_bonus["gold"], vip_lv) * prosp_mult))
         breed_stones = 0
         boss_sid = str(boss["species_id"])
 

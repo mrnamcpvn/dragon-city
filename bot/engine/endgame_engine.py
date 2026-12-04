@@ -431,6 +431,10 @@ def calc_vault_item_price(item_id: str, bought_today: int) -> int:
     return max(1_000, int(round(raw / 1000.0) * 1000))
 
 
+PROSPERITY_FARM_BONUS = 0.15
+PROSPERITY_COMBAT_GOLD_BONUS = 0.10
+
+
 async def get_active_gold_buffs(
     db: aiosqlite.Connection,
     user_id: int,
@@ -447,6 +451,16 @@ async def get_active_gold_buffs(
         exp = int(r["expires_at"])
         out[bid] = {"buff_id": bid, "expires_at": exp, "remaining_sec": max(0, exp - ts)}
     return out
+
+
+async def get_prosperity_combat_gold_mult(
+    db: aiosqlite.Connection,
+    user_id: int,
+    now: int | None = None,
+) -> float:
+    """Return 1.10 when Chúc Phúc Phú Quý (24h) is active (+10% combat Gold rewards), else 1.0."""
+    buffs = await get_active_gold_buffs(db, user_id, now=now)
+    return 1.0 + PROSPERITY_COMBAT_GOLD_BONUS if "blessing_prosperity" in buffs else 1.0
 
 
 async def get_gold_vault_state(

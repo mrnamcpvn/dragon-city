@@ -12,6 +12,7 @@ import aiosqlite
 from bot.engine.arena_rules import ArenaRule, RULES_BY_ID, calc_elo_change
 from bot.engine.catalog import ElementCode, GameCatalog, calc_stats
 from bot.engine.economy import mutate_currency_in_tx
+from bot.engine.endgame_engine import get_prosperity_combat_gold_mult
 from bot.engine.perk_rank_engine import (
     apply_rank_and_perk_stats,
     extract_crit_chance_pct,
@@ -966,13 +967,14 @@ async def settle_arena_match(
                 p2_elo = int(p2_row["arena_elo"])
 
         vip_lv = await get_player_vip_level(db, p1_id)
+        prosp_mult = await get_prosperity_combat_gold_mult(db, p1_id, now=ts)
         if winner_side == 1:
             new_p1_elo, new_p2_elo = calc_elo_change(p1_elo, p2_elo)
-            gold_reward = apply_vip_reward(600, vip_lv)
+            gold_reward = int(round(apply_vip_reward(600, vip_lv) * prosp_mult))
             food_reward = apply_vip_reward(350, vip_lv)
         else:
             new_p2_elo, new_p1_elo = calc_elo_change(p2_elo, p1_elo)
-            gold_reward = apply_vip_reward(150, vip_lv)
+            gold_reward = int(round(apply_vip_reward(150, vip_lv) * prosp_mult))
             food_reward = apply_vip_reward(100, vip_lv)
 
         await db.execute("UPDATE players SET arena_elo = ?, updated_at = ? WHERE user_id = ?", (new_p1_elo, ts, p1_id))

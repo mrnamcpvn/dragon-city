@@ -266,6 +266,7 @@ async def get_raid_hub_state(
         targets.append(
             {
                 "user_id": tid,
+                "user_id_str": str(tid),
                 "username": p["username"] or f"Player {tid}",
                 "ready_farm_food": ready_food,
                 "vault_food": vault_food,

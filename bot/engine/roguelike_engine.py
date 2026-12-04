@@ -12,6 +12,7 @@ from bot.engine.arena_rules import RULES_BY_ID, get_current_week_info
 from bot.engine.battle_engine import BattleState, create_battle, run_auto_battle
 from bot.engine.catalog import GameCatalog
 from bot.engine.economy import mutate_currency_in_tx
+from bot.engine.endgame_engine import get_prosperity_combat_gold_mult
 from bot.engine.joker_engine import grant_joker_orbs_in_tx
 from bot.engine.team_engine import resolve_battle_team
 
@@ -297,7 +298,8 @@ async def fight_roguelike_floor_auto(
             # First-time weekly floor reward only (prevents infinite farm exploit!)
             if floor > prev_rewarded:
                 fortune_mult = 1.0 + 0.40 * st["relics"].count("fortune_chest")
-                gold_reward = int(round((800 + floor * 350) * fortune_mult))
+                prosp_mult = await get_prosperity_combat_gold_mult(db, user_id, now=ts)
+                gold_reward = int(round((800 + floor * 350) * fortune_mult * prosp_mult))
                 food_reward = int(round((300 + floor * 140) * fortune_mult))
                 await mutate_currency_in_tx(
                     db, user_id, "gold", gold_reward, "roguelike_floor", ref_id=f"rogue:{week_id}:{user_id}:F{floor}:g", ts=ts

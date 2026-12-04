@@ -204,6 +204,7 @@ async def api_portal_social_hub(request: Request) -> JSONResponse:
             "ok": True,
             "player": {
                 "user_id": int(p["user_id"]),
+                "user_id_str": str(p["user_id"]),
                 "username": p["username"] or f"Player {uid}",
                 "gold": int(p["gold"]),
                 "food": int(p["food"]),
@@ -426,7 +427,10 @@ async def api_portal_raid_attack(request: Request) -> JSONResponse:
     if uid is None:
         return _unauth_json()
     body = await request.json()
-    target_id = int(body.get("target_id", 0))
+    raw_tid = str(body.get("target_id") or "").strip()
+    if not raw_tid.isdigit():
+        return JSONResponse({"ok": False, "error": "ID mục tiêu không hợp lệ!"}, status_code=400)
+    target_id = int(raw_tid)
     catalog = load_catalog(settings.data_dir, active_phase=4)
     db = await open_db(_db_path(request))
     try:

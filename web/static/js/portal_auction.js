@@ -43,9 +43,11 @@
   function renderAuctionHall() {
     const root = document.getElementById('auction-hall-root');
     if (!root || !AUCTION_DATA) return;
-    const myUid = AUCTION_DATA.current_user_id != null
-      ? Number(AUCTION_DATA.current_user_id)
-      : (window.ME_DATA && window.ME_DATA.logged_in ? Number(window.ME_DATA.player.user_id) : null);
+    const myUidStr = AUCTION_DATA.current_user_id_str
+      ? String(AUCTION_DATA.current_user_id_str)
+      : (AUCTION_DATA.current_user_id != null
+          ? String(AUCTION_DATA.current_user_id)
+          : (window.ME_DATA && window.ME_DATA.logged_in ? String(window.ME_DATA.player.user_id_str || window.ME_DATA.player.user_id) : ''));
     const myGold = AUCTION_DATA.player_gold;
 
     const topBar = `
@@ -63,7 +65,8 @@
 
     const activeCards = (AUCTION_DATA.active || []).length
       ? AUCTION_DATA.active.map(a => {
-          const isLeader = myUid !== null && Number(a.highest_bidder_id) === myUid;
+          const leaderIdStr = String(a.highest_bidder_id_str || (a.highest_bidder_id != null ? a.highest_bidder_id : ''));
+          const isLeader = Boolean(myUidStr && leaderIdStr && leaderIdStr === myUidStr);
           const snipeCls = !a.ended && a.remaining_sec <= 30 ? 'anti-snipe' : '';
           const glb3d = (window.MODELS_3D && a.reward_code) ? window.MODELS_3D[String(a.reward_code).padStart(3, '0')] : null;
           const spriteHtml = glb3d

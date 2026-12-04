@@ -283,7 +283,7 @@
           <div style="font-weight:900;color:#fff;font-size:13.5px;">${t.is_revenge ? '🔥 ' : ''}${esc(t.username)}</div>
           <div style="font-size:12px;color:${t.can_raid ? '#34d399' : '#94a3b8'};">${esc(t.status_note)}</div>
         </div>
-        <button class="btn-rpg ${t.can_raid ? (t.is_revenge ? 'recall' : 'empower') : ''}" ${t.can_raid && rd.attacks_left > 0 ? '' : 'disabled'} onclick="attackRaidPortal(${t.user_id}, this)">
+        <button class="btn-rpg ${t.can_raid ? (t.is_revenge ? 'recall' : 'empower') : ''}" ${t.can_raid && rd.attacks_left > 0 ? '' : 'disabled'} onclick="attackRaidPortal('${esc(t.user_id_str || String(t.user_id))}', this)">
           ${t.is_revenge ? '⚔️ Báo Thù' : '🥷 Lẻn Trộm'}
         </button>
       </div>`).join('');
@@ -373,7 +373,7 @@
 
   window.attackRaidPortal = async function (target_id, btn) {
     const res = await apiJson('/api/portal/me/raid/attack', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ target_id }),
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ target_id: String(target_id || '') }),
     });
     if (!res.ok) { toast(res.error || 'Không thể lẻn vào vườn!', false); return; }
     burst(btn, res.outcome === 'SUCCESS' ? '🍖' : '🚨', 12);
