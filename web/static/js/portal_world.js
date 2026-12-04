@@ -842,32 +842,7 @@
       `<button class="wg-isl-chip ${REALM_CAM.focusedId === 'farm_vip' ? 'active' : ''}" style="border-color:rgba(56,189,248,0.55);" onclick="focusRealmNode('farm_vip')">💎 Trại VIP</button>`,
     ].join('');
 
-    const allNormalFarms = (WORLD_DATA.farms || []).filter(f => f.slot_index <= 6);
-    const nEmpty = allNormalFarms.filter(f => f.state === 'EMPTY').length;
-    const vFarms = (WORLD_DATA.farms || []).filter(f => f.slot_index >= 7);
-    const vEmpty = vFarms.filter(f => f.state === 'EMPTY').length;
-    const quickPlantNormal = nEmpty > 0
-      ? WORLD_DATA.crops.map(c => `<button class="btn-rpg feed" onclick="plantPortalCrop('${esc(c.key)}', null, this, 'normal')">🌾 ${esc(c.name_vi.split(' (')[0])} (${fmtCompact(c.cost_gold * nEmpty)})</button>`).join('')
-      : '';
-    const quickPlantVip = (vf.unlocked && vEmpty > 0)
-      ? WORLD_DATA.crops.map(c => `<button class="btn-rpg hab" onclick="plantPortalCrop('${esc(c.key)}', null, this, 'vip')">💎 ${esc(c.name_vi.split(' (')[0])} VIP (${fmtCompact(c.cost_gold * vEmpty)})</button>`).join('')
-      : '';
-
-    const quickDockHtml = `
-      <div class="wg-quick-dock">
-        <div style="font-size:12.5px;color:#b6aec4;">
-          <strong style="color:#fef0c7;">Lãnh Địa Rồng:</strong>
-          Vàng chờ thu: <b style="color:#f6d58e;">${fmtNum(WORLD_DATA.total_collectable_gold)} 🪙</b> •
-          Nông trại: <b style="color:#6ee7b7;">${fs.ready} chín / ${fs.growing} đang mọc / ${fs.empty} trống</b> •
-          Kho rồng: <b style="color:#7dd3fc;">${WORLD_DATA.storage_dragons}</b>
-        </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-          ${quickPlantNormal}
-          ${quickPlantVip}
-          ${fs.ready > 0 ? `<button class="btn-sm" onclick="harvestPortalFarms(this)">Thu Hoạch ${fs.ready} Ô Chín</button>` : ''}
-          ${fs.growing > 0 ? `<button class="btn-rpg empower" onclick="speedupPortalFarms(this)">Chín Tức Thì (${fs.total_speedup_gems} Gems)</button>` : ''}
-        </div>
-      </div>`;
+    const quickDockHtml = `<div class="wg-quick-dock" id="wg-quick-dock">${_buildQuickDockInner()}</div>`;
 
     root.innerHTML = `
       <div class="wg-viewport" id="wg-realm-viewport">
@@ -929,12 +904,49 @@
     return { ...REALM_CAM };
   };
 
+  function _buildQuickDockInner() {
+    if (!WORLD_DATA) return '';
+    const fs = WORLD_DATA.farms_summary;
+    const vf = WORLD_DATA.vip_farm || { unlocked: false };
+    const allNormalFarms = (WORLD_DATA.farms || []).filter(f => f.slot_index <= 6);
+    const nEmpty = allNormalFarms.filter(f => f.state === 'EMPTY').length;
+    const vFarms = (WORLD_DATA.farms || []).filter(f => f.slot_index >= 7);
+    const vEmpty = vFarms.filter(f => f.state === 'EMPTY').length;
+    const preferVip = (REALM_CAM.focusedId === 'farm_vip' || ACTIVE_FARM_GARDEN === 'vip') && vf.unlocked && vEmpty > 0;
+    const useVip = preferVip || (nEmpty === 0 && vf.unlocked && vEmpty > 0);
+    const activeEmpty = useVip ? vEmpty : nEmpty;
+    const activeGarden = useVip ? 'vip' : 'normal';
+    const quickPlantBtns = activeEmpty > 0
+      ? WORLD_DATA.crops.map(c =>
+          `<button class="btn-rpg ${useVip ? 'hab' : 'feed'}" onclick="plantPortalCrop('${esc(c.key)}', null, this, '${activeGarden}')">${useVip ? '💎' : '🌾'} ${esc(c.name_vi.split(' (')[0])} (${fmtCompact(c.cost_gold * activeEmpty)})</button>`
+        ).join('')
+      : '';
+    const gardenToggleBtn = (vf.unlocked && nEmpty > 0 && vEmpty > 0)
+      ? `<button type="button" class="btn-rpg" style="background:rgba(56,189,248,0.14);border-color:rgba(56,189,248,0.45);color:#bae6fd;" onclick="selectPortalFarmGarden('${useVip ? 'normal' : 'vip'}')">${useVip ? '🌾 Gieo Trại Thường' : '💎 Gieo Trại VIP'}</button>`
+      : '';
+    return `
+      <div style="font-size:12px;color:#b6aec4;white-space:nowrap;">
+        <strong style="color:#fef0c7;">Lãnh Địa:</strong>
+        <b style="color:#f6d58e;">${fmtNum(WORLD_DATA.total_collectable_gold)} 🪙</b> •
+        <b style="color:#6ee7b7;">${fs.ready} chín / ${fs.growing} mọc / ${fs.empty} trống</b> •
+        Kho: <b style="color:#7dd3fc;">${WORLD_DATA.storage_dragons}</b>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+        ${quickPlantBtns}
+        ${gardenToggleBtn}
+        ${fs.ready > 0 ? `<button class="btn-sm" onclick="harvestPortalFarms(this)">Thu Hoạch ${fs.ready} Ô Chín</button>` : ''}
+        ${fs.growing > 0 ? `<button class="btn-rpg empower" onclick="speedupPortalFarms(this)">Chín Tức Thì (${fs.total_speedup_gems} Gems)</button>` : ''}
+      </div>`;
+  }
+
   window.focusRealmNode = function (nodeId) {
     if (window.DragonAudio) DragonAudio.play('tab');
     const vp = document.getElementById('wg-realm-viewport');
     const vpW = (vp && vp.clientWidth) || 1000;
     const vpH = (vp && vp.clientHeight) || 600;
     REALM_CAM.focusedId = nodeId;
+    if (nodeId === 'farm_vip') ACTIVE_FARM_GARDEN = 'vip';
+    else if (nodeId === 'farm_normal') ACTIVE_FARM_GARDEN = 'normal';
     if (nodeId === 'overview') {
       _focusPoint(WORLD_W / 2, WORLD_H / 2, _overviewZoomForViewport(vpW, vpH), true);
     } else {
@@ -948,6 +960,8 @@
     document.querySelectorAll('.wg-realm-node').forEach(el => {
       el.classList.toggle('is-focused', el.id === `node-${nodeId}`);
     });
+    const qd = document.getElementById('wg-quick-dock');
+    if (qd) qd.innerHTML = _buildQuickDockInner();
   };
 
   window.zoomRealmBy = function (factor) {

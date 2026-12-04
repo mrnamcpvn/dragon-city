@@ -36,8 +36,8 @@
   position: relative;
   width: 100%;
   max-width: 1180px;
-  height: min(76vh, 680px);
-  min-height: 480px;
+  height: min(63vh, 570px);
+  min-height: 410px;
   margin: 0 auto;
   border-radius: 22px;
   overflow: hidden;
@@ -316,21 +316,16 @@
 
 .wg-island-strip {
   display: flex;
-  gap: 6px;
-  flex-wrap: nowrap;
-  overflow-x: auto;
+  gap: 5px;
+  flex-wrap: wrap;
   max-width: 100%;
-  scrollbar-width: none;
-  padding-bottom: 2px;
 }
-
-.wg-island-strip::-webkit-scrollbar { display: none; }
 
 .wg-isl-chip {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 5px 10px;
+  padding: 4px 10px;
   border-radius: 999px;
   background: rgba(11, 9, 19, 0.78);
   backdrop-filter: blur(10px);
@@ -876,15 +871,16 @@
 
 /* Quick Plant Dock right below Sky Farm viewport */
 .wg-quick-dock {
-  margin-top: 14px;
-  padding: 13px 18px;
+  max-width: 1180px;
+  margin: 10px auto 0;
+  padding: 10px 16px;
   border-radius: 16px;
   background: linear-gradient(145deg, rgba(22, 18, 36, 0.92), rgba(14, 11, 22, 0.96));
   border: 1px solid rgba(229, 184, 92, 0.22);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px 12px;
   flex-wrap: wrap;
 }
 

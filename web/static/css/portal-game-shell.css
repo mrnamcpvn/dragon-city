@@ -115,7 +115,7 @@ body {
   min-height: 100vh;
   display: flex;
   flex-direction: column;
-  padding-bottom: 112px; /* room for Floating Bottom RPG Dock */
+  padding-bottom: 132px; /* room for Floating Bottom RPG Dock + Quick Action Dock */
 }
 
 /* ==================== 2. TOP FLOATING FANTASY GAME HUD ==================== */
