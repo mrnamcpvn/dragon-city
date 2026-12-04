@@ -6,8 +6,9 @@ import discord
 
 from bot.engine.catalog import GameCatalog
 from bot.engine.economy import InsufficientFundsError, ensure_player
-from bot.engine.empower_engine import accept_trade_offer, cancel_trade_offer, list_open_trades
+from bot.engine.empower_engine import TRADE_FEE_GOLD, accept_trade_offer, cancel_trade_offer, list_open_trades
 from bot.engine.market_engine import (
+    MARKET_LISTING_FEE_GOLD,
     buy_market_listing,
     cancel_market_listing,
     list_open_market_listings,
@@ -43,7 +44,7 @@ def build_market_embed(
             description="\n".join(lines) if lines else "*Chưa có ai rao bán Rồng! Dùng `/trade hanh_dong:ban_rong` để đăng bán bằng Vàng 🪙 hoặc Gem 💎.*",
             color=discord.Color.gold(),
         )
-        emb.set_footer(text="Phí đăng tin: 5,000 🪙 • Thuế sàn: 10% Vàng & Gems (VIP 3+: 5%) • Rồng sau 1 lần trade sẽ Khóa Trade (🔒).")
+        emb.set_footer(text=f"Phí đăng tin: {MARKET_LISTING_FEE_GOLD:,} 🪙 • Thuế sàn: 10% Vàng & Gems (VIP 3+: 5%) • Rồng sau 1 lần trade sẽ Khóa Trade (🔒).")
         return emb
 
     if tab == "food":
@@ -58,7 +59,7 @@ def build_market_embed(
             description="\n".join(lines) if lines else "*Chưa có ai rao bán Trái Cây! Dùng `/trade hanh_dong:ban_food` để bán Trái Cây lấy Vàng 🪙 hoặc Gem 💎.*",
             color=discord.Color.green(),
         )
-        emb.set_footer(text="Trái Cây rao bán được giữ ký quỹ an toàn — hủy tin sẽ hoàn lại 100% Trái Cây ngay lập tức!")
+        emb.set_footer(text=f"Phí đăng tin: {MARKET_LISTING_FEE_GOLD:,} 🪙 • Thuế sàn: 10% Vàng & Gems (VIP 3+: 5%) • Hủy tin hoàn 100% Trái Cây!")
         return emb
 
     lines = []
@@ -75,7 +76,7 @@ def build_market_embed(
         description="\n".join(lines) if lines else "*Chưa có lệnh đổi Mảnh Rồng nào! Dùng `/trade hanh_dong:tao` để đăng đổi Mảnh.*",
         color=discord.Color.teal(),
     )
-    emb.set_footer(text="Chọn lệnh bên dưới để Khớp Lệnh hoặc Hủy lệnh của bạn!")
+    emb.set_footer(text=f"Phí đăng tin: {TRADE_FEE_GOLD:,} 🪙 • Thuế sàn đổi mảnh: 10% (VIP 3+: 5%, miễn với 1 mảnh)!")
     return emb
 
 
@@ -287,7 +288,8 @@ class MarketHubView(discord.ui.View):
                 res = await accept_trade_offer(self.bot.db, item_id, uid)
                 await self.refresh_board(interaction, reload_data=True)
                 await interaction.followup.send(
-                    f"🤝 **{uname}** vừa khớp lệnh đổi Mảnh **`#O{res['trade_id']}`**: trao đổi **{res['amount']}** mảnh giữa 2 bên!"
+                    f"🤝 **{uname}** vừa khớp lệnh đổi Mảnh **`#O{res['trade_id']}`** với **{res['proposer_name']}**: "
+                    f"nhận **{res['acceptor_net']}/{res['amount']}** mảnh (thuế sàn: {res['acceptor_tax']} mảnh)!"
                 )
         except (ValueError, InsufficientFundsError) as exc:
             await interaction.followup.send(f"⚠️ {exc}", ephemeral=True)

@@ -14,6 +14,7 @@ from bot.engine.dragon_engine import get_dragon_leaderboards, list_player_dragon
 from bot.engine.economy import InsufficientFundsError, ensure_player
 from bot.engine.empower_engine import (
     SUMMON_ORB_COSTS,
+    TRADE_FEE_GOLD,
     accept_trade_offer,
     cancel_trade_offer,
     create_trade_offer,
@@ -25,6 +26,7 @@ from bot.engine.empower_engine import (
 )
 from bot.engine.joker_engine import get_player_joker_orbs, is_happy_hour
 from bot.engine.market_engine import (
+    MARKET_LISTING_FEE_GOLD,
     buy_market_listing,
     cancel_market_listing,
     list_dragon_for_sale,
@@ -417,7 +419,7 @@ class SocialEventsCog(commands.Cog):
                 await interaction.followup.send(
                     f"📢 **Tin Bán Rồng `#M{res['listing_id']}`:** **{interaction.user.display_name}** đăng bán "
                     f"**`#{res['species_id']}` {res['name_vi']}** ({res['rarity']}{shiny_txt} • Lv.{res['level']}{star_txt}) "
-                    f"giá **{res['price_amount']:,} {curr_ico}** *(phí đăng tin: `5,000 🪙` • thuế sàn 10%, VIP 3+: 5%)*!\n"
+                    f"giá **{res['price_amount']:,} {curr_ico}** *(phí đăng tin: `{MARKET_LISTING_FEE_GOLD:,} 🪙` • thuế sàn 10%, VIP 3+: 5%)*!\n"
                     f"*(Gõ `/trade` để mở Chợ bấm Mua Ngay hoặc `/trade hanh_dong:mua id_lenh:{res['listing_id']}`)*"
                 )
             elif act == "ban_food":
@@ -427,7 +429,7 @@ class SocialEventsCog(commands.Cog):
                 curr_ico = "💎" if res["price_currency"] == "gems" else "🪙"
                 await interaction.followup.send(
                     f"📢 **Tin Bán Trái Cây `#M{res['listing_id']}`:** **{interaction.user.display_name}** đăng bán "
-                    f"**🍖 {res['food_amount']:,} Trái Cây** giá **{res['price_amount']:,} {curr_ico}** *(phí đăng tin: `5,000 🪙` • thuế sàn 10%, VIP 3+: 5%)*!\n"
+                    f"**🍖 {res['food_amount']:,} Trái Cây** giá **{res['price_amount']:,} {curr_ico}** *(phí đăng tin: `{MARKET_LISTING_FEE_GOLD:,} 🪙` • thuế sàn 10%, VIP 3+: 5%)*!\n"
                     f"*(Gõ `/trade` để mở Chợ bấm Mua Ngay hoặc `/trade hanh_dong:mua id_lenh:{res['listing_id']}`)*"
                 )
             elif act == "mua":
@@ -462,14 +464,16 @@ class SocialEventsCog(commands.Cog):
                 )
                 await interaction.followup.send(
                     f"📢 Lệnh Đổi Mảnh **`#O{res['trade_id']}`**: **{interaction.user.display_name}** đổi "
-                    f"**{res['amount']}x #{res['give_species_id']}** lấy **{res['amount']}x #{res['want_species_id']}**!"
+                    f"**{res['amount']}x #{res['give_species_id']}** lấy **{res['amount']}x #{res['want_species_id']}** "
+                    f"*(phí đăng tin: `{TRADE_FEE_GOLD:,} 🪙` • thuế sàn 10%, VIP 3+: 5%)*!"
                 )
             elif act == "nhan":
                 if id_lenh is None:
                     raise ValueError("Cần nhập `id_lenh` để nhận lệnh đổi mảnh.")
                 res = await accept_trade_offer(self.bot.db, id_lenh, interaction.user.id)
                 await interaction.followup.send(
-                    f"🤝 Khớp lệnh Đổi Mảnh **`#O{res['trade_id']}`** thành công! Đã trao đổi **{res['amount']}** mảnh giữa 2 bên."
+                    f"🤝 Khớp lệnh Đổi Mảnh **`#O{res['trade_id']}`** giữa **{res['proposer_name']}** ⇄ **{res['acceptor_name']}**! "
+                    f"Nhận **{res['acceptor_net']}/{res['amount']}** mảnh (thuế sàn: {res['acceptor_tax']} mảnh)."
                 )
             elif act == "huy":
                 if id_lenh is None:

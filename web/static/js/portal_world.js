@@ -317,9 +317,11 @@
             </div>`;
         }
         const pct = h.capacity_gold > 0 ? Math.min(100, Math.round((h.stored_gold / h.capacity_gold) * 100)) : 0;
-        const dragonsOnPad = h.dragons.slice(0, 3).map(d =>
+        const visibleDragons = (h.dragons || []).slice(0, 4);
+        const dragonsOnPad = visibleDragons.map(d =>
           `<img class="wg-hab-dragon-sprite ${d.is_shiny ? 'shiny-img' : ''}" src="${esc(d.sprite)}" alt="${esc(d.name_vi)}">`
         ).join('');
+        const dragonCountClass = visibleDragons.length >= 4 ? ' count-4' : '';
         const coinBubble = h.stored_gold > 0
           ? `<button type="button" class="wg-coin-bubble ${pct >= 80 ? 'full' : ''}" title="Bấm để thu vàng ngay!" onclick="event.stopPropagation(); collectPortalGoldOnly(this)">
                ${SVG.coin} ${fmtNum(h.stored_gold)}
@@ -333,7 +335,7 @@
           <div class="wg-plot-anchor slot-${gslot}">
             <div class="wg-habitat" style="--hab-col:${esc(h.element_color)};" onclick="openHabitatDetailModal(${h.habitat_id})">
               ${coinBubble}
-              <div class="wg-hab-dragons">${dragonsOnPad}</div>
+              <div class="wg-hab-dragons${dragonCountClass}">${dragonsOnPad}</div>
               <div class="wg-hab-iso-wrap">${renderIsoHabitatBaseSvg(h.element, h.element_color, h.level)}</div>
               <div class="wg-hab-plate">
                 <span class="wg-hab-plate-title">${esc(h.element_emoji)} ${esc(h.element_name)}</span>

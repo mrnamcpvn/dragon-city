@@ -65,7 +65,7 @@ async def test_market_dragon_and_food_trading_with_gold_and_gems(tmp_path: Path)
     try:
         await ensure_player(db, 9001, "SellerA", now=t0)
         await ensure_player(db, 9002, "BuyerB", now=t0)
-        await db.execute("UPDATE players SET gold = 50000, food = 20000, gems = 100 WHERE user_id = 9001")
+        await db.execute("UPDATE players SET gold = 80000, food = 20000, gems = 100 WHERE user_id = 9001")
         await db.execute("UPDATE players SET gold = 80000, food = 1000, gems = 100 WHERE user_id = 9002")
 
         # Grant 2 extra dragons to SellerA (in addition to starter) so they can trade freely
@@ -74,13 +74,13 @@ async def test_market_dragon_and_food_trading_with_gold_and_gems(tmp_path: Path)
         # Put d_rare into SellerA's Arena Team slot 1 to verify team cleanup on sale!
         await set_team_slot(db, catalog, 9001, 1, d_rare, now=t0)
 
-        # 1. List d_rare for 20,000 Gold (deducts 5,000 Gold non-refundable listing fee!)
+        # 1. List d_rare for 20,000 Gold (deducts 10,000 Gold non-refundable listing fee!)
         s_gold_pre_list = (await get_balances(db, 9001))["gold"]
         listed = await list_dragon_for_sale(db, catalog, 9001, d_rare, "coin", 20_000, now=t0)
         assert listed["price_currency"] == "gold"
         assert listed["price_amount"] == 20_000
-        assert listed["listing_fee_gold"] == 5_000
-        assert (await get_balances(db, 9001))["gold"] == s_gold_pre_list - 5_000
+        assert listed["listing_fee_gold"] == 10_000
+        assert (await get_balances(db, 9001))["gold"] == s_gold_pre_list - 10_000
 
         # Listed dragon is locked from recall, breeding, and duplicate listing
         with pytest.raises(ValueError, match="đăng bán"):

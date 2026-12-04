@@ -119,12 +119,16 @@ CREATE TABLE IF NOT EXISTS trade_offers (
     trade_id        INTEGER PRIMARY KEY AUTOINCREMENT,
     proposer_id     INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
     target_id       INTEGER REFERENCES players(user_id) ON DELETE SET NULL,
+    acceptor_id     INTEGER REFERENCES players(user_id) ON DELETE SET NULL,
     give_species_id TEXT    NOT NULL,
     want_species_id TEXT    NOT NULL,
     amount          INTEGER NOT NULL CHECK (amount > 0),
+    proposer_tax    INTEGER NOT NULL DEFAULT 0,
+    acceptor_tax    INTEGER NOT NULL DEFAULT 0,
     status          TEXT    NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN', 'COMPLETED', 'CANCELLED')),
     version         INTEGER NOT NULL DEFAULT 1,
-    created_at      INTEGER NOT NULL
+    created_at      INTEGER NOT NULL,
+    completed_at    INTEGER
 );
 
 CREATE TABLE IF NOT EXISTS wild_spawns (
@@ -910,5 +914,17 @@ async def open_db(db_path: Path | str) -> SerializedTxConnection:
             raise
         finally:
             await conn.execute("PRAGMA foreign_keys = ON")
+
+    # Additive migration for trade_offers (acceptor tracking & orb trade tax)
+    to_cur = await conn.execute("PRAGMA table_info(trade_offers)")
+    to_cols = {str(r["name"]) for r in await to_cur.fetchall()}
+    if "acceptor_id" not in to_cols:
+        await conn.execute("ALTER TABLE trade_offers ADD COLUMN acceptor_id INTEGER REFERENCES players(user_id) ON DELETE SET NULL")
+    if "proposer_tax" not in to_cols:
+        await conn.execute("ALTER TABLE trade_offers ADD COLUMN proposer_tax INTEGER NOT NULL DEFAULT 0")
+    if "acceptor_tax" not in to_cols:
+        await conn.execute("ALTER TABLE trade_offers ADD COLUMN acceptor_tax INTEGER NOT NULL DEFAULT 0")
+    if "completed_at" not in to_cols:
+        await conn.execute("ALTER TABLE trade_offers ADD COLUMN completed_at INTEGER")
 
     return SerializedTxConnection(conn)

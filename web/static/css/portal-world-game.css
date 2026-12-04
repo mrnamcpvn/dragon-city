@@ -402,6 +402,37 @@
   animation-delay: -0.7s;
 }
 
+.wg-hab-dragon-sprite:nth-child(4) {
+  width: 66px;
+  height: 66px;
+  animation-delay: -2.1s;
+  transform: scaleX(-1);
+}
+
+.wg-hab-dragons.count-4 .wg-hab-dragon-sprite {
+  margin: 0 -13px;
+}
+
+.wg-hab-dragons.count-4 .wg-hab-dragon-sprite:nth-child(1) {
+  width: 74px;
+  height: 74px;
+}
+
+.wg-hab-dragons.count-4 .wg-hab-dragon-sprite:nth-child(2) {
+  width: 70px;
+  height: 70px;
+}
+
+.wg-hab-dragons.count-4 .wg-hab-dragon-sprite:nth-child(3) {
+  width: 66px;
+  height: 66px;
+}
+
+.wg-hab-dragons.count-4 .wg-hab-dragon-sprite:nth-child(4) {
+  width: 62px;
+  height: 62px;
+}
+
 /* Bouncing Click-to-Collect Gold Bubble floating above Habitat */
 .wg-coin-bubble {
   position: absolute;
@@ -702,4 +733,9 @@
   .wg-world-layer { position: relative; display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; padding: 14px 2px 10px; }
   .wg-plot-anchor, .wg-farm-anchor { position: relative; left: auto !important; top: auto !important; width: 100% !important; transform: none !important; }
   .wg-habitat { width: 100%; }
+  .wg-hab-dragons.count-4 .wg-hab-dragon-sprite { margin: 0 -10px; }
+  .wg-hab-dragons.count-4 .wg-hab-dragon-sprite:nth-child(1) { width: 58px; height: 58px; }
+  .wg-hab-dragons.count-4 .wg-hab-dragon-sprite:nth-child(2) { width: 54px; height: 54px; }
+  .wg-hab-dragons.count-4 .wg-hab-dragon-sprite:nth-child(3) { width: 50px; height: 50px; }
+  .wg-hab-dragons.count-4 .wg-hab-dragon-sprite:nth-child(4) { width: 48px; height: 48px; }
 }

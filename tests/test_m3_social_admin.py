@@ -71,18 +71,18 @@ async def test_recall_empower_summon_and_13_player_orb_trade(tmp_path: Path):
         assert sum_res["orbs_spent"] == 40
         assert sum_res["remaining_orbs"] == 0
 
-        # Atomic Trade between Alice (gives 20x #049) & Bob (gives 20x #050) — 5,000 Gold anti-spam fee!
-        await apply_currency_delta(db, 5001, "gold", 15_000, "test_trade_fee_seed", now=t0)
+        # Atomic Trade between Alice (gives 20x #049) & Bob (gives 20x #050) — 10,000 Gold anti-spam fee + 10% orb tax!
+        await apply_currency_delta(db, 5001, "gold", 25_000, "test_trade_fee_seed", now=t0)
         g_alice_before = (await get_balances(db, 5001))["gold"]
         offer = await create_trade_offer(db, catalog, 5001, "049", "050", 20, now=t0)
-        assert (await get_balances(db, 5001))["gold"] == g_alice_before - 5_000
+        assert (await get_balances(db, 5001))["gold"] == g_alice_before - 10_000
         assert (await get_player_orbs(db, 5001))["049"] == 30  # 20 escrowed
 
         await accept_trade_offer(db, offer["trade_id"], 5002)
         alice_orbs = await get_player_orbs(db, 5001)
         bob_orbs = await get_player_orbs(db, 5002)
-        assert alice_orbs["049"] == 30 and alice_orbs["050"] == 20
-        assert bob_orbs["049"] == 20 and bob_orbs["050"] == 30
+        assert alice_orbs["049"] == 30 and alice_orbs["050"] == 18
+        assert bob_orbs["049"] == 18 and bob_orbs["050"] == 30
 
         # Double-accept MUST fail
         with pytest.raises(ValueError):

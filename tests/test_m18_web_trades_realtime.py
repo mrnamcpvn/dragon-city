@@ -28,7 +28,7 @@ async def test_admin_realtime_trade_sse_quick_buy_and_admin_override_cancel(tmp_
         await ensure_player(db, seller_id, "SellerNam")
         await ensure_player(db, buyer_id, "BuyerAdmin")
         await apply_currency_delta(db, seller_id, "food", 10_000, "seed_food")
-        await apply_currency_delta(db, seller_id, "gold", 20_000, "seed_gold_s")
+        await apply_currency_delta(db, seller_id, "gold", 40_000, "seed_gold_s")
         await apply_currency_delta(db, buyer_id, "gold", 50_000, "seed_gold_b")
         await db.execute("BEGIN IMMEDIATE")
         await grant_orbs_in_tx(db, seller_id, "001", 30)
@@ -135,7 +135,7 @@ async def test_portal_public_trade_view_and_authenticated_trading_without_sse(tm
         await ensure_player(db, uid_a, "PlayerA")
         await ensure_player(db, uid_b, "PlayerB")
         await apply_currency_delta(db, uid_a, "food", 8_000, "seed_food_a")
-        await apply_currency_delta(db, uid_a, "gold", 15_000, "seed_gold_a")
+        await apply_currency_delta(db, uid_a, "gold", 30_000, "seed_gold_a")
         await apply_currency_delta(db, uid_b, "gold", 30_000, "seed_gold_b")
         await db.execute("BEGIN IMMEDIATE")
         await grant_orbs_in_tx(db, uid_a, "001", 25)
@@ -188,12 +188,15 @@ async def test_portal_public_trade_view_and_authenticated_trading_without_sse(tm
         r_orb = client_b.post(f"/api/portal/trades/orb/{t_orb['trade_id']}/accept")
         assert r_orb.status_code == 200
         assert r_orb.json()["ok"] is True
+        assert r_orb.json()["result"]["proposer_name"] == "PlayerA"
+        assert r_orb.json()["result"]["acceptor_name"] == "PlayerB"
+        assert r_orb.json()["result"]["acceptor_tax"] == 2
 
-        # Verify balances & orbs after trades
+        # Verify balances & orbs after trades (15 orbs with 10% floor tax -> 13 net each)
         db2 = await open_db(db_path)
         try:
-            assert (await get_player_orbs(db2, uid_b)).get("001") == 15
-            assert (await get_player_orbs(db2, uid_a)).get("004") == 15
+            assert (await get_player_orbs(db2, uid_b)).get("001") == 13
+            assert (await get_player_orbs(db2, uid_a)).get("004") == 13
         finally:
             await db2.close()
     finally:

@@ -46,7 +46,7 @@
 
     const p = me.player;
     const snap = PORTAL_TRADE_SNAP || {};
-    const feeGold = Number(snap.trade_fee_gold || 5000);
+    const feeGold = Number(snap.trade_fee_gold || 10000);
     const sellableDragons = (me.dragons || []).filter(d => !d.trade_locked);
     const drOpts = sellableDragons.length
       ? sellableDragons.map(d =>
@@ -78,7 +78,7 @@
     box.innerHTML = `
       <div style="font-size:12.5px; color:#86efac; margin-bottom:10px;">
         👤 Đang giao dịch: <strong>${esc(p.username)}</strong> • 🪙 <strong>${fmtNum(p.gold)}</strong> • 🍖 <strong>${fmtNum(p.food)}</strong> • 💎 <strong>${fmtNum(p.gems)}</strong>
-        <span style="color:#94a3b8;"> • Phí đăng tin: <strong>${fmtNum(feeGold)} 🪙</strong> • Thuế sàn rồng/food: <strong>10%</strong> (VIP 3+: <strong>5%</strong>)</span>
+        <span style="color:#94a3b8;"> • Phí đăng tin: <strong>${fmtNum(feeGold)} 🪙</strong> • Thuế sàn rồng/trái cây/mảnh: <strong>10%</strong> (VIP 3+: <strong>5%</strong>)</span>
       </div>
       <div class="trade-form-grid">
         <div class="trade-form-box">
@@ -111,13 +111,13 @@
           <strong style="color:#7dd3fc; font-size:13.5px;">🔮 Tạo Lệnh Đổi Mảnh Rồng (1:1)</strong>
           <select id="pt-orb-give">${giveOrbOpts}</select>
           <select id="pt-orb-want">${wantOrbOpts}</select>
-          <div style="display:flex; gap:8px; margin-top:6px;">
-            <input id="pt-orb-amt" type="number" min="1" max="200" value="10" placeholder="Số mảnh" style="margin-top:0; max-width:95px;">
-            <select id="pt-orb-target" style="margin-top:0;">
+          <div style="display:flex; gap:8px; margin-top:6px; flex-wrap:wrap; align-items:center;">
+            <input id="pt-orb-amt" type="number" min="1" max="200" value="10" placeholder="Số mảnh" style="margin-top:0; width:76px; flex:0 0 76px;">
+            <select id="pt-orb-target" style="margin-top:0; flex:1 1 130px; min-width:0;">
               <option value="">🌐 Công khai (ai cũng khớp được)</option>
               ${playerOpts}
             </select>
-            <button class="btn-sm" style="white-space:nowrap; background:linear-gradient(90deg,#6366f1,#06b6d4); color:#fff;" onclick="portalCreateOrbTrade(this)">Tạo Lệnh</button>
+            <button class="btn-sm" style="white-space:nowrap; flex:0 0 auto; background:linear-gradient(90deg,#6366f1,#06b6d4); color:#fff;" onclick="portalCreateOrbTrade(this)">Tạo Lệnh</button>
           </div>
         </div>
       </div>`;
@@ -207,14 +207,23 @@
           else if (meUid === proposerIdStr) act = `<button class="btn-sm sec" style="color:#fca5a5;" onclick="portalCancelOrb(${o.trade_id}, this)">❌ Hủy Lệnh</button>`;
           else if (targetIdStr && meUid !== targetIdStr) act = `<span style="color:#f59e0b; font-size:12px;">🔒 Riêng: ${esc(o.target_name)}</span>`;
           else act = `<button class="btn-sm" onclick="portalAcceptOrb(${o.trade_id}, this)">🤝 Khớp Lệnh</button>`;
+        } else if (o.status === 'COMPLETED') {
+          const partnerTxt = o.acceptor_name ? `⇄ ${esc(o.acceptor_name)}` : 'Đã khớp lệnh';
+          const taxTxt = (o.proposer_tax || o.acceptor_tax)
+            ? `<div style="font-size:11px;color:#94a3b8;margin-top:2px;">Thuế sàn: ${o.proposer_tax || 0}/${o.acceptor_tax || 0} mảnh</div>`
+            : '';
+          act += `<div style="font-size:11.5px;color:#7dd3fc;margin-top:2px;font-weight:700;">${esc(o.proposer_name)} ${partnerTxt}</div>${taxTxt}`;
         }
+        const partyCol = o.status === 'COMPLETED' && o.acceptor_name
+          ? `<strong>${esc(o.proposer_name)}</strong> <span style="color:#7dd3fc;">⇄</span> <strong>${esc(o.acceptor_name)}</strong>`
+          : `${esc(o.proposer_name)}${targetIdStr ? `<div style="font-size:11px;color:#f59e0b;">🔒 Riêng: ${esc(o.target_name)}</div>` : ''}`;
         return `
           <tr>
             <td><strong>🔮 Đổi Mảnh</strong> <code style="color:#94a3b8;">#${o.trade_id}</code> ${statusPill(o.status)}</td>
             <td>${itemCell}</td>
-            <td>${esc(o.proposer_name)}</td>
+            <td>${partyCol}</td>
             <td style="color:#7dd3fc; font-weight:800;">Đổi 1:1 (${o.amount} mảnh)</td>
-            <td style="color:#94a3b8; font-size:12px;">${esc(o.created_at_str)}</td>
+            <td style="color:#94a3b8; font-size:12px;">${esc(o.completed_at_str && o.status === 'COMPLETED' ? o.completed_at_str : o.created_at_str)}</td>
             <td>${act}</td>
           </tr>`;
       }

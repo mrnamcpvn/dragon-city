@@ -244,7 +244,8 @@ async def admin_quick_accept_orb(request: Request, trade_id: int):
     want_sp = catalog.dragons.get(res["want_species_id"])
     g_name = give_sp.name_vi if give_sp else f"#{res['give_species_id']}"
     w_name = want_sp.name_vi if want_sp else f"#{res['want_species_id']}"
-    msg = f"Đã khớp lệnh đổi mảnh #{trade_id}: nhận {res['amount']}x {g_name} (đưa {res['amount']}x {w_name})!"
+    tax_note = f" (thuế sàn {res['acceptor_tax']} mảnh)" if res.get("acceptor_tax", 0) > 0 else ""
+    msg = f"Đã khớp lệnh đổi mảnh #{trade_id} ({res['proposer_name']} ⇄ {res['acceptor_name']}): nhận {res['acceptor_net']}/{res['amount']}x {g_name}{tax_note} (đưa {res['amount']}x {w_name})!"
     return JSONResponse({"ok": True, "message": msg, "result": res, "snapshot": snap})
 
 

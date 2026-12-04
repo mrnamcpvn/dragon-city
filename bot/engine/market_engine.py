@@ -13,7 +13,7 @@ from bot.engine.vip_engine import get_player_vip_level, get_vip_spec
 
 MARKET_MAX_OPEN_PER_PLAYER = 5
 MAX_DRAGON_TRADES = 1  # Soulbound: mỗi con rồng chỉ được giao dịch qua Chợ tối đa 1 lần!
-MARKET_LISTING_FEE_GOLD = 5_000  # Phí đăng tin chống spam (không hoàn khi hủy)
+MARKET_LISTING_FEE_GOLD = 10_000  # Phí đăng tin chống spam (không hoàn khi hủy)
 MARKET_GOLD_TAX_RATE = 0.10      # 10% thuế sàn Vàng
 MARKET_VIP_GOLD_TAX_RATE = 0.05  # VIP 3+ giảm còn 5% thuế sàn Vàng
 MARKET_GEM_TAX_RATE = 0.10       # 10% thuế sàn Gems (làm tròn lên tối thiểu 1 Gem)
@@ -115,7 +115,7 @@ async def list_dragon_for_sale(
 
         sp = catalog.dragons[str(drow["species_id"])]
         await mutate_currency_in_tx(
-            db, seller_id, "gold", -MARKET_LISTING_FEE_GOLD, reason="market_list_fee_dragon", ts=ts
+            db, seller_id, "gold", -MARKET_LISTING_FEE_GOLD, reason="Phí đăng tin Trade rồng", ts=ts
         )
         ins = await db.execute(
             """
@@ -178,9 +178,9 @@ async def list_food_for_sale(
 
         # Deduct non-refundable Gold listing fee + escrow seller's food atomically
         await mutate_currency_in_tx(
-            db, seller_id, "gold", -MARKET_LISTING_FEE_GOLD, reason="market_list_fee_food", ts=ts
+            db, seller_id, "gold", -MARKET_LISTING_FEE_GOLD, reason="Phí đăng tin Trade trái cây", ts=ts
         )
-        rem_food = await mutate_currency_in_tx(db, seller_id, "food", -amt, reason="market_escrow_food", ts=ts)
+        rem_food = await mutate_currency_in_tx(db, seller_id, "food", -amt, reason="Ký quỹ đăng bán Trade trái cây", ts=ts)
         ins = await db.execute(
             """
             INSERT INTO market_listings
@@ -269,10 +269,29 @@ async def buy_market_listing(
         else:
             result_extra = {"food_amount": int(row["food_amount"])}
 
-        # Deduct buyer payment & credit seller net payout
+        # Deduct buyer payment & credit seller gross + separate floor tax row in ledger
         ref_base = f"market_buy:{listing_id}"
-        await mutate_currency_in_tx(db, buyer_id, curr, -price, reason=ref_base, ref_id=f"{ref_base}:pay", ts=ts)
-        await mutate_currency_in_tx(db, seller_id, curr, seller_net, reason=ref_base, ref_id=f"{ref_base}:recv", ts=ts)
+        item_label = "Trade rồng" if item_type == "DRAGON" else "Trade trái cây"
+        await mutate_currency_in_tx(
+            db, buyer_id, curr, -price, reason=f"Mua {item_label} #{listing_id}", ref_id=f"{ref_base}:pay", ts=ts
+        )
+        if tax > 0:
+            await mutate_currency_in_tx(
+                db, seller_id, curr, price, reason=f"Bán {item_label} #{listing_id}", ref_id=f"{ref_base}:recv", ts=ts
+            )
+            await mutate_currency_in_tx(
+                db,
+                seller_id,
+                curr,
+                -tax,
+                reason=f"Thuế sàn {item_label} #{listing_id} ({int(round(rate * 100))}%)",
+                ref_id=f"{ref_base}:tax",
+                ts=ts,
+            )
+        else:
+            await mutate_currency_in_tx(
+                db, seller_id, curr, seller_net, reason=f"Bán {item_label} #{listing_id}", ref_id=f"{ref_base}:recv", ts=ts
+            )
 
         upd = await db.execute(
             """
@@ -296,7 +315,13 @@ async def buy_market_listing(
             result_extra["trade_locked"] = True
         else:
             await mutate_currency_in_tx(
-                db, buyer_id, "food", int(row["food_amount"]), reason=ref_base, ref_id=f"{ref_base}:food", ts=ts
+                db,
+                buyer_id,
+                "food",
+                int(row["food_amount"]),
+                reason=f"Nhận {item_label} #{listing_id}",
+                ref_id=f"{ref_base}:food",
+                ts=ts,
             )
 
         s_cur = await db.execute("SELECT username FROM players WHERE user_id = ?", (seller_id,))
@@ -354,7 +379,7 @@ async def cancel_market_listing(
                 requester_id,
                 "food",
                 refunded_food,
-                reason=f"market_cancel_refund:{listing_id}",
+                reason=f"Hoàn trái cây hủy Trade #{listing_id}",
                 ref_id=f"market_cancel:{listing_id}",
                 ts=ts,
             )

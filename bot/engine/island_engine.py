@@ -273,7 +273,7 @@ async def collect_all_gold(
         new_balance = None
         if final_gold > 0:
             new_balance = await mutate_currency_in_tx(
-                db, user_id, "gold", final_gold, reason="collect_habitats", ts=ts
+                db, user_id, "gold", final_gold, reason="Thu hoạch vàng chuồng rồng", ts=ts
             )
         else:
             b_cur = await db.execute("SELECT gold FROM players WHERE user_id = ?", (user_id,))
@@ -914,7 +914,7 @@ async def plant_crop(
         vip_lv = await get_player_vip_level(db, user_id)
         total_cost = spec["cost_gold"] * len(targets)
         new_gold = await mutate_currency_in_tx(
-            db, user_id, "gold", -total_cost, reason=f"plant_crop:{crop_type}x{len(targets)}", ts=ts
+            db, user_id, "gold", -total_cost, reason=f"Trồng cây ({spec['name_vi']} × {len(targets)} ô)", ts=ts
         )
         base_dur_sec = apply_vip_time(spec["duration_sec"], vip_lv)
         vip_dur_sec = max(60, int(round(base_dur_sec * (1.0 - VIP_FARM_SPEED_BONUS))))
@@ -996,7 +996,7 @@ async def harvest_ready_farms(
 
         final_food = int(round(raw_food * vip_mult))
         new_food = await mutate_currency_in_tx(
-            db, user_id, "food", final_food, reason=f"harvest_farms:{len(ready)}", ts=ts
+            db, user_id, "food", final_food, reason=f"Thu hoạch trái cây ({len(ready)} ô)", ts=ts
         )
         await db.execute("COMMIT")
         return {

@@ -166,10 +166,12 @@ async def get_unified_trades_snapshot(
         f"""
         SELECT t.*,
                pp.username AS proposer_name,
-               tp.username AS target_name
+               tp.username AS target_name,
+               ap.username AS acceptor_name
         FROM trade_offers t
         LEFT JOIN players pp ON pp.user_id = t.proposer_id
         LEFT JOIN players tp ON tp.user_id = t.target_id
+        LEFT JOIN players ap ON ap.user_id = t.acceptor_id
         {o_where}
         ORDER BY CASE WHEN t.status = 'OPEN' THEN 0 ELSE 1 END ASC, t.trade_id DESC
         LIMIT ?
@@ -185,6 +187,11 @@ async def get_unified_trades_snapshot(
         proposer_name = str(row.get("proposer_name") or f"Player {row['proposer_id']}")
         target_id = int(row["target_id"]) if row.get("target_id") is not None else None
         target_name = str(row.get("target_name") or (f"Player {target_id}" if target_id else ""))
+        acceptor_id = int(row["acceptor_id"]) if row.get("acceptor_id") is not None else None
+        acceptor_name = str(row.get("acceptor_name") or (f"Player {acceptor_id}" if acceptor_id else ""))
+        proposer_tax = int(row.get("proposer_tax") or 0)
+        acceptor_tax = int(row.get("acceptor_tax") or 0)
+        completed_at = int(row["completed_at"]) if row.get("completed_at") is not None else None
         title = f"{amt}x #{give_m['species_id']} {give_m['name_vi']} ⇄ #{want_m['species_id']} {want_m['name_vi']}"
         notif_body = f"{proposer_name} muốn đổi {title}" + (f" (riêng cho {target_name})" if target_id else "")
         orb_out.append(
@@ -198,6 +205,13 @@ async def get_unified_trades_snapshot(
                 "target_id": target_id,
                 "target_id_str": str(target_id) if target_id is not None else "",
                 "target_name": target_name,
+                "acceptor_id": acceptor_id,
+                "acceptor_id_str": str(acceptor_id) if acceptor_id is not None else "",
+                "acceptor_name": acceptor_name,
+                "proposer_tax": proposer_tax,
+                "acceptor_tax": acceptor_tax,
+                "proposer_net": max(0, amt - proposer_tax),
+                "acceptor_net": max(0, amt - acceptor_tax),
                 "give_species_id": give_m["species_id"],
                 "give_name": give_m["name_vi"],
                 "give_rarity": give_m["rarity"],
@@ -213,6 +227,8 @@ async def get_unified_trades_snapshot(
                 "notif_body": notif_body,
                 "created_at": int(row["created_at"]),
                 "created_at_str": _fmt_vn_time(row["created_at"]),
+                "completed_at": completed_at,
+                "completed_at_str": _fmt_vn_time(completed_at),
             }
         )
 
@@ -267,7 +283,7 @@ async def admin_cancel_market_listing(
                 seller_id,
                 "food",
                 refunded_food,
-                reason=f"admin_market_cancel_refund:{listing_id}",
+                reason=f"Admin hoàn trái cây hủy Trade #{listing_id}",
                 ref_id=f"admin_m_cancel:{listing_id}",
                 ts=ts,
             )

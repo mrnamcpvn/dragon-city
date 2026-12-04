@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import time
 from typing import Any
 
@@ -10,7 +11,7 @@ from bot.engine.economy import mutate_currency_in_tx
 from bot.engine.joker_engine import deduct_orbs_with_joker_in_tx
 from bot.engine.market_engine import is_dragon_listed, is_dragon_on_expedition
 from bot.engine.skill_engine import is_dragon_training
-from bot.engine.vip_engine import apply_vip_time, get_player_vip_level
+from bot.engine.vip_engine import apply_vip_time, get_player_vip_level, get_vip_spec
 
 SUMMON_ORB_COSTS: dict[str, int] = {
     "C": 40,
@@ -22,7 +23,17 @@ SUMMON_ORB_COSTS: dict[str, int] = {
     "H": 200,
 }
 
-TRADE_FEE_GOLD = 5_000
+TRADE_FEE_GOLD = 10_000
+ORB_TAX_RATE = 0.10
+ORB_VIP_TAX_RATE = 0.05
+
+
+def calc_orb_trade_tax(amount: int, vip_level: int = 0) -> int:
+    """Calculate orb floor tax (10%, VIP 3+: 5%, min 1 orb when amount >= 2)."""
+    if amount < 2:
+        return 0
+    rate = ORB_VIP_TAX_RATE if get_vip_spec(vip_level).market_gold_tax_free else ORB_TAX_RATE
+    return min(amount - 1, max(1, math.ceil(amount * rate)))
 
 
 def calc_recall_orbs(level: int) -> int:
@@ -288,8 +299,8 @@ async def create_trade_offer(
 
     await db.execute("BEGIN IMMEDIATE")
     try:
-        # Escrow proposer's Orbs + small Gold listing fee
-        await mutate_currency_in_tx(db, proposer_id, "gold", -TRADE_FEE_GOLD, "trade_list_fee", ts=ts)
+        # Escrow proposer's Orbs + Gold listing fee
+        await mutate_currency_in_tx(db, proposer_id, "gold", -TRADE_FEE_GOLD, "Phí đăng tin Trade mảnh", ts=ts)
         rem = await deduct_orbs_in_tx(db, proposer_id, give_species_id, amount)
         cur = await db.execute(
             """
@@ -318,8 +329,10 @@ async def accept_trade_offer(
     db: aiosqlite.Connection,
     trade_id: int,
     acceptor_id: int,
+    now: int | None = None,
 ) -> dict[str, Any]:
-    """Atomically swap escrowed Orbs using optimistic version locking."""
+    """Atomically swap escrowed Orbs using optimistic version locking, with 10% (VIP 3+: 5%) orb floor tax."""
+    ts = int(now if now is not None else time.time())
     await db.execute("BEGIN IMMEDIATE")
     try:
         cur = await db.execute("SELECT * FROM trade_offers WHERE trade_id = ?", (trade_id,))
@@ -337,24 +350,49 @@ async def accept_trade_offer(
         want_sid = str(row["want_species_id"])
         ver = int(row["version"])
 
+        proposer_vip = await get_player_vip_level(db, proposer_id)
+        acceptor_vip = await get_player_vip_level(db, acceptor_id)
+        proposer_tax = calc_orb_trade_tax(amt, proposer_vip)
+        acceptor_tax = calc_orb_trade_tax(amt, acceptor_vip)
+        proposer_net = max(1, amt - proposer_tax)
+        acceptor_net = max(1, amt - acceptor_tax)
+
         await deduct_orbs_in_tx(db, acceptor_id, want_sid, amt)
         upd = await db.execute(
-            "UPDATE trade_offers SET status = 'COMPLETED', version = version + 1 WHERE trade_id = ? AND status = 'OPEN' AND version = ?",
-            (trade_id, ver),
+            """
+            UPDATE trade_offers
+            SET status = 'COMPLETED', acceptor_id = ?, proposer_tax = ?, acceptor_tax = ?, completed_at = ?, version = version + 1
+            WHERE trade_id = ? AND status = 'OPEN' AND version = ?
+            """,
+            (acceptor_id, proposer_tax, acceptor_tax, ts, trade_id, ver),
         )
         if upd.rowcount != 1:
             raise ValueError("Lệnh trao đổi vừa bị thay đổi bởi người khác.")
 
-        await grant_orbs_in_tx(db, acceptor_id, give_sid, amt)
-        await grant_orbs_in_tx(db, proposer_id, want_sid, amt)
+        await grant_orbs_in_tx(db, acceptor_id, give_sid, acceptor_net)
+        await grant_orbs_in_tx(db, proposer_id, want_sid, proposer_net)
+
+        p_cur = await db.execute(
+            "SELECT user_id, username FROM players WHERE user_id IN (?, ?)",
+            (proposer_id, acceptor_id),
+        )
+        names = {int(r["user_id"]): str(r["username"] or f"Player {r['user_id']}") for r in await p_cur.fetchall()}
+
         await db.execute("COMMIT")
         return {
             "trade_id": trade_id,
             "proposer_id": proposer_id,
+            "proposer_name": names.get(proposer_id, f"Player {proposer_id}"),
             "acceptor_id": acceptor_id,
+            "acceptor_name": names.get(acceptor_id, f"Player {acceptor_id}"),
             "give_species_id": give_sid,
             "want_species_id": want_sid,
             "amount": amt,
+            "proposer_tax": proposer_tax,
+            "acceptor_tax": acceptor_tax,
+            "proposer_net": proposer_net,
+            "acceptor_net": acceptor_net,
+            "completed_at": ts,
         }
     except Exception:
         if db.in_transaction:

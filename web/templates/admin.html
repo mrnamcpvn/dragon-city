@@ -3,39 +3,136 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='50'>🐉</text></svg>">
 <title>Dragon Realm — Bảng Quản Trị Admin</title>
 <style>
+  :root {
+    --bg: #080c1a;
+    --surface: #11182d;
+    --surface-2: #16203b;
+    --border: rgba(255, 255, 255, 0.10);
+    --border-strong: rgba(250, 204, 21, 0.35);
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --gold: #fde047;
+    --amber: #f59e0b;
+    --emerald: #34d399;
+    --sky: #38bdf8;
+    --rose: #f87171;
+  }
   * { box-sizing: border-box; }
   body {
-    margin: 0; padding: 24px; background: #0c1124; color: #f1f5f9;
-    font-family: "Segoe UI", system-ui, sans-serif;
+    margin: 0; padding: 18px 20px 36px;
+    background: radial-gradient(circle at top right, rgba(56, 189, 248, 0.08), transparent 42%),
+                radial-gradient(circle at top left, rgba(245, 158, 11, 0.08), transparent 36%),
+                var(--bg);
+    color: var(--text);
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
   }
-  .wrap { max-width: 1280px; margin: 0 auto; }
-  .topbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; }
-  .topbar h1 { margin: 0; font-size: 22px; }
-  .alert { padding: 11px 15px; border-radius: 10px; margin-bottom: 16px; font-size: 14px; font-weight: 600; }
-  .alert.ok { background: rgba(34,197,94,0.16); border: 1px solid #22c55e; color: #bbf7d0; }
-  .alert.err { background: rgba(239,68,68,0.16); border: 1px solid #ef4444; color: #fecaca; }
+  .wrap { max-width: 1360px; margin: 0 auto; }
 
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; margin-bottom: 20px; }
-  .card {
-    background: #151c36; border: 1px solid rgba(255,255,255,0.12);
-    border-radius: 14px; padding: 18px; min-width: 0; overflow: hidden;
+  /* Header & KPI Strip */
+  .topbar {
+    display: flex; justify-content: space-between; align-items: center; gap: 14px; flex-wrap: wrap;
+    padding: 14px 18px; border-radius: 16px;
+    background: linear-gradient(135deg, rgba(21, 28, 54, 0.96), rgba(15, 23, 42, 0.96));
+    border: 1px solid var(--border);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+    margin-bottom: 14px;
   }
-  .card h2 { margin: 0 0 12px; font-size: 16px; color: #fde047; }
-  label { display: block; font-size: 12px; color: #94a3b8; margin: 8px 0 4px; font-weight: 700; }
+  .topbar-brand { display: flex; align-items: center; gap: 12px; }
+  .brand-badge {
+    width: 40px; height: 40px; border-radius: 12px;
+    display: grid; place-items: center; font-size: 20px;
+    background: linear-gradient(135deg, rgba(245, 158, 11, 0.25), rgba(234, 179, 8, 0.08));
+    border: 1px solid rgba(250, 204, 21, 0.4);
+  }
+  .topbar h1 { margin: 0; font-size: 20px; letter-spacing: -0.2px; }
+  .topbar-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .topbar-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .nav-link {
+    padding: 8px 14px; border-radius: 10px; background: #1e293b; color: #e2e8f0;
+    text-decoration: none; font-size: 13px; font-weight: 700; border: 1px solid var(--border);
+    transition: border-color 0.15s, background 0.15s;
+  }
+  .nav-link:hover { border-color: var(--sky); background: #263449; }
+
+  .kpi-strip {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 10px; margin-bottom: 14px;
+  }
+  .kpi-card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 13px;
+    padding: 11px 14px; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  }
+  .kpi-label { font-size: 11.5px; color: var(--muted); font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; }
+  .kpi-val { font-size: 20px; font-weight: 900; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .kpi-ico { font-size: 22px; opacity: 0.9; }
+
+  /* Primary Admin Navigation Tabs */
+  .admin-tabs {
+    display: flex; gap: 8px; flex-wrap: wrap; align-items: center;
+    padding: 8px; border-radius: 14px;
+    background: var(--surface); border: 1px solid var(--border);
+    margin-bottom: 16px;
+    position: sticky; top: 8px; z-index: 30;
+    backdrop-filter: blur(10px);
+  }
+  .admin-tab-btn {
+    width: auto !important; margin: 0 !important;
+    padding: 9px 15px !important; border-radius: 10px !important;
+    background: transparent !important; color: #cbd5e1 !important;
+    border: 1px solid transparent !important;
+    font-size: 13px !important; font-weight: 800 !important;
+    cursor: pointer; display: inline-flex; align-items: center; gap: 7px;
+    transition: all 0.16s ease;
+  }
+  .admin-tab-btn:hover { background: rgba(255, 255, 255, 0.06) !important; color: #fff !important; }
+  .admin-tab-btn.active {
+    background: linear-gradient(90deg, #f59e0b, #eab308) !important;
+    color: #090d1a !important;
+    box-shadow: 0 4px 14px rgba(245, 158, 11, 0.35);
+  }
+  .tab-pill-count {
+    padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 900;
+    background: rgba(15, 23, 42, 0.85); color: #fde047;
+  }
+  .admin-tab-btn.active .tab-pill-count {
+    background: rgba(9, 13, 26, 0.22); color: #090d1a;
+  }
+  .tab-pill-count.danger { background: rgba(239, 68, 68, 0.28); color: #fecaca; }
+  .admin-tab-btn.active .tab-pill-count.danger { background: rgba(9, 13, 26, 0.22); color: #090d1a; }
+
+  .admin-tab-panel { display: none; }
+  .admin-tab-panel.active { display: block; animation: fadeTab 0.16s ease-out; }
+  @keyframes fadeTab { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } }
+
+  .alert { padding: 11px 15px; border-radius: 11px; margin-bottom: 14px; font-size: 13.5px; font-weight: 600; }
+  .alert.ok { background: rgba(34, 197, 94, 0.16); border: 1px solid #22c55e; color: #bbf7d0; }
+  .alert.err { background: rgba(239, 68, 68, 0.16); border: 1px solid #ef4444; color: #fecaca; }
+
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 16px; margin-bottom: 18px; }
+  .ledger-split { display: grid; grid-template-columns: minmax(290px, 360px) 1fr; gap: 16px; align-items: start; }
+  @media (max-width: 1020px) { .ledger-split { grid-template-columns: 1fr; } }
+
+  .card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 14px; padding: 18px; min-width: 0; overflow: hidden;
+    margin-bottom: 18px;
+  }
+  .grid .card, .ledger-split .card { margin-bottom: 0; }
+  .card h2 { margin: 0 0 12px; font-size: 16px; color: var(--gold); }
+  .card h3 { margin: 14px 0 8px; font-size: 14.5px; color: #e2e8f0; }
+  label { display: block; font-size: 12px; color: var(--muted); margin: 8px 0 4px; font-weight: 700; }
 
   /* Mandatory CSS Resilience Protocol — prevents long option labels from breaking Grid */
   input, select, button {
     width: 100%; max-width: 100%; box-sizing: border-box; min-width: 0;
     padding: 9px 11px; border-radius: 9px; font-size: 13.5px;
   }
-  select {
-    text-overflow: ellipsis; white-space: nowrap; overflow: hidden;
-  }
-  input, select {
-    background: #0c1124; border: 1px solid #334155; color: #f8fafc;
-  }
+  select { text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+  input, select { background: #0c1124; border: 1px solid #334155; color: #f8fafc; }
+  input:focus, select:focus { outline: none; border-color: var(--amber); }
   button {
     margin-top: 12px; border: none; font-weight: 800; cursor: pointer;
     background: linear-gradient(90deg, #f59e0b, #eab308); color: #090d1a;
@@ -44,8 +141,9 @@
   button.sec { background: #334155; color: #f8fafc; width: auto; padding: 8px 14px; margin: 0; }
 
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
-  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid rgba(255,255,255,0.08); }
-  th { color: #94a3b8; font-size: 11.5px; text-transform: uppercase; }
+  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid rgba(255, 255, 255, 0.08); vertical-align: middle; }
+  th { color: var(--muted); font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.3px; background: rgba(12, 17, 36, 0.45); }
+  tbody tr:hover { background: rgba(255, 255, 255, 0.025); }
   .table-wrap { overflow-x: auto; }
 
   /* Realtime Trade Center */
@@ -57,11 +155,11 @@
   .btn-inline {
     width: auto !important; margin: 0 !important; padding: 7px 12px !important;
     border-radius: 9px; font-size: 12.5px !important; font-weight: 800; cursor: pointer;
-    border: 1px solid rgba(255,255,255,0.14); background: #1e293b; color: #f8fafc;
+    border: 1px solid rgba(255, 255, 255, 0.14); background: #1e293b; color: #f8fafc;
   }
-  .btn-inline.on { background: rgba(34,197,94,0.22); border-color: #22c55e; color: #86efac; }
+  .btn-inline.on { background: rgba(34, 197, 94, 0.22); border-color: #22c55e; color: #86efac; }
   .btn-inline.buy { background: linear-gradient(90deg, #10b981, #06b6d4); color: #090d1a; border: none; }
-  .btn-inline.cancel { background: rgba(239,68,68,0.20); border-color: #ef4444; color: #fca5a5; }
+  .btn-inline.cancel { background: rgba(239, 68, 68, 0.20); border-color: #ef4444; color: #fca5a5; }
   .btn-inline:disabled { opacity: 0.42; cursor: not-allowed; }
   .pill-bar { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
   .pill {
@@ -72,179 +170,658 @@
   .pill.active { background: #f59e0b; color: #090d1a; border-color: #f59e0b; }
   .sse-dot {
     display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px;
-    font-size: 11.5px; font-weight: 800; background: rgba(34,197,94,0.15); color: #86efac; border: 1px solid rgba(34,197,94,0.4);
+    font-size: 11.5px; font-weight: 800; background: rgba(34, 197, 94, 0.15); color: #86efac; border: 1px solid rgba(34, 197, 94, 0.4);
   }
-  .sse-dot.warn { background: rgba(245,158,11,0.18); color: #fde047; border-color: rgba(245,158,11,0.45); }
+  .sse-dot.warn { background: rgba(245, 158, 11, 0.18); color: #fde047; border-color: rgba(245, 158, 11, 0.45); }
   .trade-sprite { width: 34px; height: 34px; object-fit: contain; vertical-align: middle; margin-right: 6px; }
   .badge-st { padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 800; }
-  .badge-st.OPEN { background: rgba(34,197,94,0.2); color: #86efac; }
-  .badge-st.COMPLETED { background: rgba(56,189,248,0.2); color: #7dd3fc; }
-  .badge-st.CANCELLED { background: rgba(239,68,68,0.2); color: #fca5a5; }
+  .badge-st.OPEN { background: rgba(34, 197, 94, 0.2); color: #86efac; }
+  .badge-st.COMPLETED { background: rgba(56, 189, 248, 0.2); color: #7dd3fc; }
+  .badge-st.CANCELLED { background: rgba(239, 68, 68, 0.2); color: #fca5a5; }
   @keyframes tradeFlash {
     0% { background: rgba(250, 204, 21, 0.32); }
     100% { background: transparent; }
   }
   tr.flash-new { animation: tradeFlash 3.5s ease-out; }
+
+  /* Ledger Filter Bar */
+  .ledger-filter-bar {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 8px; align-items: end;
+    background: rgba(12, 17, 36, 0.72); border: 1px solid var(--border);
+    border-radius: 12px; padding: 12px; margin-bottom: 12px;
+  }
+  .ledger-filter-bar label { margin: 0 0 4px; font-size: 11px; }
+  .ledger-summary {
+    display: flex; gap: 10px; flex-wrap: wrap; align-items: center;
+    margin-bottom: 10px; font-size: 12.5px; color: var(--muted);
+  }
+  .sum-chip {
+    padding: 4px 10px; border-radius: 999px; background: rgba(15, 23, 42, 0.85);
+    border: 1px solid var(--border); font-weight: 700;
+  }
+  .cat-pill {
+    display: inline-block; padding: 2px 7px; border-radius: 6px; font-size: 11px; font-weight: 700;
+    background: rgba(56, 189, 248, 0.14); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.25);
+    margin-right: 5px;
+  }
+  .cat-pill.fee_tax { background: rgba(245, 158, 11, 0.16); color: #fde047; border-color: rgba(245, 158, 11, 0.3); }
+  .cat-pill.harvest { background: rgba(34, 197, 94, 0.16); color: #86efac; border-color: rgba(34, 197, 94, 0.3); }
+  .cat-pill.trade { background: rgba(168, 85, 247, 0.16); color: #d8b4fe; border-color: rgba(168, 85, 247, 0.3); }
+  .cat-pill.admin { background: rgba(248, 113, 113, 0.16); color: #fca5a5; border-color: rgba(248, 113, 113, 0.3); }
 </style>
 </head>
 <body>
 <div class="wrap">
   <div class="topbar">
-    <h1>🐉 Dragon Realm — Web Admin Dashboard</h1>
-    <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-      <a href="#live-trades" style="padding:8px 14px; border-radius:9px; background:rgba(16,185,129,0.2); color:#86efac; text-decoration:none; font-size:13px; font-weight:800; border:1px solid rgba(16,185,129,0.45);">🏪 Trade Live (<span id="nav-trade-badge">0</span>)</a>
-      <a href="#counter-guide" style="padding:8px 14px; border-radius:9px; background:#1e293b; color:#fde047; text-decoration:none; font-size:13px; font-weight:800; border:1px solid rgba(250,204,21,0.35);">⚔️ Bảng Khắc Chế &amp; Boss</a>
-      <a href="/" style="padding:8px 14px; border-radius:9px; background:#1e293b; color:#cbd5e1; text-decoration:none; font-size:13px; font-weight:700;">📖 Portal</a>
-      <form method="post" action="/logout"><button type="submit" class="sec">Đăng Xuất</button></form>
+    <div class="topbar-brand">
+      <div class="brand-badge">🐉</div>
+      <div>
+        <h1>Dragon Realm — Trung Tâm Điều Hành Admin</h1>
+        <div class="topbar-sub">Quản trị Realtime • Sổ Cái Minh Bạch • Chống Tool • Sự Kiện &amp; Cân Bằng</div>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <a href="/" class="nav-link">📖 Mở Web Portal</a>
+      <form method="post" action="/logout" style="margin:0;"><button type="submit" class="sec">Đăng Xuất</button></form>
+    </div>
+  </div>
+
+  <!-- KPI Summary Strip -->
+  <div class="kpi-strip">
+    <div class="kpi-card">
+      <div>
+        <div class="kpi-label">Tổng Người Chơi</div>
+        <div class="kpi-val" style="color:#7dd3fc;">{{ players|length }}</div>
+      </div>
+      <div class="kpi-ico">👥</div>
+    </div>
+    <div class="kpi-card">
+      <div>
+        <div class="kpi-label">Giao Dịch Đang Mở</div>
+        <div class="kpi-val" style="color:#34d399;" id="kpi-open-trades">0</div>
+      </div>
+      <div class="kpi-ico">🏪</div>
+    </div>
+    <div class="kpi-card">
+      <div>
+        <div class="kpi-label">Nghi Vấn Tool</div>
+        <div class="kpi-val" style="color:{{ '#f87171' if (harvest_suspects|length) > 0 else '#cbd5e1' }};">{{ harvest_suspects|length }}</div>
+      </div>
+      <div class="kpi-ico">🛡️</div>
+    </div>
+    <div class="kpi-card">
+      <div>
+        <div class="kpi-label">Heroic Race</div>
+        <div class="kpi-val" style="font-size:15px; color:{{ '#fde047' if active_race else '#94a3b8' }};">
+          {{ ("Mùa #" ~ active_race.season_no ~ " đang chạy") if active_race else "Chưa mở mùa" }}
+        </div>
+      </div>
+      <div class="kpi-ico">🏆</div>
     </div>
   </div>
 
   {% if msg %}<div class="alert ok">✅ {{ msg }}</div>{% endif %}
   {% if err %}<div class="alert err">⚠️ {{ err }}</div>{% endif %}
 
-  <!-- REALTIME TRADE CENTER & CHROME NOTIFICATIONS -->
-  <div class="card" id="live-trades" style="margin-bottom:20px; border-color:rgba(16,185,129,0.35);">
-    <div class="trade-toolbar">
-      <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-        <h2 style="margin:0;">🏪 Trung Tâm Theo Dõi &amp; Thao Tác Trade Realtime</h2>
-        <span id="sse-status" class="sse-dot warn">🟡 Đang kết nối Live...</span>
-      </div>
-      <div class="trade-controls">
-        <button type="button" id="btn-chrome-notif" class="btn-inline" onclick="toggleChromeNotif()">🔔 Bật Thông Báo Chrome</button>
-        <button type="button" id="btn-sound-toggle" class="btn-inline on" onclick="toggleTradeSound()">🔊 Chuông: Bật</button>
-        <button type="button" class="btn-inline" onclick="sendTestChromeNotif()">🧪 Test Thông Báo</button>
-        <button type="button" class="btn-inline" onclick="refreshAdminTrades()">🔄 Làm Mới</button>
-      </div>
-    </div>
-
-    <div class="trade-toolbar" style="background:rgba(12,17,36,0.75); padding:10px 12px; border-radius:10px; border:1px solid rgba(255,255,255,0.08);">
-      <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap; flex:1; min-width:260px;">
-        <span style="font-size:12.5px; color:#94a3b8; font-weight:800; white-space:nowrap;">⚡ Tài khoản mua / khớp nhanh:</span>
-        <select id="trade-actor-select" onchange="onActorChange()" style="max-width:360px;">
-          <option value="">-- Chọn tài khoản Discord của anh để 1-click Mua/Khớp --</option>
-          {% for p in players %}
-          <option value="{{ p.user_id }}">{{ p.username or 'Player' }} ({{ p.user_id }}) — 🪙{{ "{:,}".format(p.gold) }} • 💎{{ "{:,}".format(p.gems) }}</option>
-          {% endfor %}
-        </select>
-      </div>
-      <div class="pill-bar" style="margin:0;">
-        <button type="button" class="pill active" data-filter="OPEN_ALL" onclick="setTradeFilter('OPEN_ALL', this)">🔥 Đang Mở (<span id="cnt-open-all">0</span>)</button>
-        <button type="button" class="pill" data-filter="DRAGON" onclick="setTradeFilter('DRAGON', this)">🐉 Rồng (<span id="cnt-dragon">0</span>)</button>
-        <button type="button" class="pill" data-filter="FOOD" onclick="setTradeFilter('FOOD', this)">🍖 Trái Cây (<span id="cnt-food">0</span>)</button>
-        <button type="button" class="pill" data-filter="ORB" onclick="setTradeFilter('ORB', this)">🔮 Đổi Mảnh (<span id="cnt-orb">0</span>)</button>
-        <button type="button" class="pill" data-filter="HISTORY" onclick="setTradeFilter('HISTORY', this)">📜 Lịch Sử</button>
-      </div>
-    </div>
-
-    <div id="trade-action-toast" style="display:none; margin-bottom:10px;"></div>
-    <div class="table-wrap" id="admin-trades-table">
-      <p style="color:#94a3b8; font-size:13px;">Đang tải danh sách giao dịch realtime...</p>
-    </div>
+  <!-- Tab Navigation Bar -->
+  <div class="admin-tabs" role="tablist">
+    <button type="button" class="admin-tab-btn {% if active_tab == 'trades' %}active{% endif %}" data-tab="trades" onclick="switchAdminTab('trades', this)">
+      🏪 Trade Live <span class="tab-pill-count" id="nav-trade-badge">0</span>
+    </button>
+    <button type="button" class="admin-tab-btn {% if active_tab == 'ledger' %}active{% endif %}" data-tab="ledger" onclick="switchAdminTab('ledger', this)">
+      📒 Sổ Cái &amp; Tài Chính
+    </button>
+    <button type="button" class="admin-tab-btn {% if active_tab == 'players' %}active{% endif %}" data-tab="players" onclick="switchAdminTab('players', this)">
+      👥 Người Chơi &amp; Cấp Tặng <span class="tab-pill-count">{{ players|length }}</span>
+    </button>
+    <button type="button" class="admin-tab-btn {% if active_tab == 'security' %}active{% endif %}" data-tab="security" onclick="switchAdminTab('security', this)">
+      🛡️ Chống Tool &amp; Bảo Mật
+      {% if harvest_suspects|length > 0 %}<span class="tab-pill-count danger">{{ harvest_suspects|length }}</span>{% endif %}
+    </button>
+    <button type="button" class="admin-tab-btn {% if active_tab == 'events' %}active{% endif %}" data-tab="events" onclick="switchAdminTab('events', this)">
+      🏆 Sự Kiện &amp; Boss
+    </button>
   </div>
 
-  <div class="grid">
-    <!-- 1. Duyệt Donate Gems / Tài Nguyên -->
-    <div class="card">
-      <h2>💎 Duyệt Donate &amp; Cộng/Trừ Tài Nguyên</h2>
-      <form method="post" action="/admin/grant_currency">
-        <label>Chọn Người Chơi</label>
-        <select name="user_id">
-          <option value="">-- Chọn người chơi --</option>
-          {% for p in players %}
-          <option value="{{ p.user_id }}" {% if selected_uid == (p.user_id|string) %}selected{% endif %}>{{ p.username or 'Player' }} — ID: {{ p.user_id }} (💎{{ "{:,}".format(p.gems) }} • 🐉{{ p.dragon_count }})</option>
-          {% endfor %}
-        </select>
-        <label>Hoặc Nhập ID Thủ Công (Tùy chọn)</label>
-        <input type="number" name="custom_user_id" placeholder="Bỏ trống nếu đã chọn ở danh sách trên">
-        <label>Loại Tiền Tệ</label>
-        <select name="currency">
-          <option value="gems">💎 Gems (Tiền Donate)</option>
-          <option value="gold">🪙 Vàng (Gold)</option>
-          <option value="food">🍖 Trái Cây (Food)</option>
-        </select>
-        <label>Số Lượng (âm để thu hồi)</label>
-        <input type="number" name="delta" required value="100">
-        <label>Lý Do</label>
-        <input type="text" name="reason" value="admin_donate_approved">
-        <label>Mã Bill Chống Trùng (Tùy chọn)</label>
-        <input type="text" name="bill_ref" placeholder="vd: VCB-20261128-001">
-        <label>Tích Điểm Lên Cấp VIP (khi cộng Gems)</label>
-        <select name="count_vip">
-          <option value="1" selected>👑 Có — Cộng dồn tích lũy VIP (Donate)</option>
-          <option value="0">Không — Chỉ cộng Gems thưởng/đền bù</option>
-        </select>
-        <button type="submit">Xác Nhận Cập Nhật Sổ Cái</button>
-      </form>
+  <!-- ==================== TAB 1: REALTIME TRADE CENTER ==================== -->
+  <section id="tab-panel-trades" class="admin-tab-panel {% if active_tab == 'trades' %}active{% endif %}">
+    <div class="card" id="live-trades" style="border-color:rgba(16,185,129,0.35);">
+      <div class="trade-toolbar">
+        <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+          <h2 style="margin:0;">🏪 Trung Tâm Theo Dõi &amp; Thao Tác Trade Realtime</h2>
+          <span id="sse-status" class="sse-dot warn">🟡 Đang kết nối Live...</span>
+        </div>
+        <div class="trade-controls">
+          <button type="button" id="btn-chrome-notif" class="btn-inline" onclick="toggleChromeNotif()">🔔 Bật Thông Báo Chrome</button>
+          <button type="button" id="btn-sound-toggle" class="btn-inline on" onclick="toggleTradeSound()">🔊 Chuông: Bật</button>
+          <button type="button" class="btn-inline" onclick="sendTestChromeNotif()">🧪 Test Thông Báo</button>
+          <button type="button" class="btn-inline" onclick="refreshAdminTrades()">🔄 Làm Mới</button>
+        </div>
+      </div>
+
+      <div style="font-size:12px; color:#94a3b8; margin-bottom:10px;">
+        💡 <b>Phí sàn hiện hành:</b> Phí đăng tin <b>10,000 🪙/lần</b> (Rồng, Trái Cây &amp; Đổi Mảnh) • Thuế giao dịch <b>10%</b> (VIP 3+: <b>5%</b>) áp dụng cho Vàng, Gems &amp; Mảnh.
+      </div>
+
+      <div class="trade-toolbar" style="background:rgba(12,17,36,0.75); padding:10px 12px; border-radius:10px; border:1px solid rgba(255,255,255,0.08);">
+        <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap; flex:1; min-width:260px;">
+          <span style="font-size:12.5px; color:#94a3b8; font-weight:800; white-space:nowrap;">⚡ Tài khoản mua / khớp nhanh:</span>
+          <select id="trade-actor-select" onchange="onActorChange()" style="max-width:360px;">
+            <option value="">-- Chọn tài khoản Discord của anh để 1-click Mua/Khớp --</option>
+            {% for p in players %}
+            <option value="{{ p.user_id }}">{{ p.username or 'Player' }} ({{ p.user_id }}) — 🪙{{ "{:,}".format(p.gold) }} • 💎{{ "{:,}".format(p.gems) }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="pill-bar" style="margin:0;">
+          <button type="button" class="pill active" data-filter="OPEN_ALL" onclick="setTradeFilter('OPEN_ALL', this)">🔥 Đang Mở (<span id="cnt-open-all">0</span>)</button>
+          <button type="button" class="pill" data-filter="DRAGON" onclick="setTradeFilter('DRAGON', this)">🐉 Rồng (<span id="cnt-dragon">0</span>)</button>
+          <button type="button" class="pill" data-filter="FOOD" onclick="setTradeFilter('FOOD', this)">🍖 Trái Cây (<span id="cnt-food">0</span>)</button>
+          <button type="button" class="pill" data-filter="ORB" onclick="setTradeFilter('ORB', this)">🔮 Đổi Mảnh (<span id="cnt-orb">0</span>)</button>
+          <button type="button" class="pill" data-filter="HISTORY" onclick="setTradeFilter('HISTORY', this)">📜 Lịch Sử</button>
+        </div>
+      </div>
+
+      <div id="trade-action-toast" style="display:none; margin-bottom:10px;"></div>
+      <div class="table-wrap" id="admin-trades-table">
+        <p style="color:#94a3b8; font-size:13px;">Đang tải danh sách giao dịch realtime...</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== TAB 2: LEDGER & FINANCE ==================== -->
+  <section id="tab-panel-ledger" class="admin-tab-panel {% if active_tab == 'ledger' %}active{% endif %}">
+    <div class="ledger-split">
+      <!-- Duyệt Donate Gems / Tài Nguyên -->
+      <div class="card">
+        <h2>💎 Duyệt Donate &amp; Cộng/Trừ Tài Nguyên</h2>
+        <form method="post" action="/admin/grant_currency">
+          <label>Chọn Người Chơi</label>
+          <select name="user_id">
+            <option value="">-- Chọn người chơi --</option>
+            {% for p in players %}
+            <option value="{{ p.user_id }}" {% if selected_uid == (p.user_id|string) %}selected{% endif %}>{{ p.username or 'Player' }} — ID: {{ p.user_id }} (💎{{ "{:,}".format(p.gems) }} • 🐉{{ p.dragon_count }})</option>
+            {% endfor %}
+          </select>
+          <label>Hoặc Nhập ID Thủ Công (Tùy chọn)</label>
+          <input type="number" name="custom_user_id" placeholder="Bỏ trống nếu đã chọn ở danh sách trên">
+          <label>Loại Tiền Tệ</label>
+          <select name="currency">
+            <option value="gems">💎 Gems (Tiền Donate)</option>
+            <option value="gold">🪙 Vàng (Gold)</option>
+            <option value="food">🍖 Trái Cây (Food)</option>
+          </select>
+          <label>Số Lượng (âm để thu hồi)</label>
+          <input type="number" name="delta" required value="100">
+          <label>Lý Do</label>
+          <input type="text" name="reason" value="admin_donate_approved">
+          <label>Mã Bill Chống Trùng (Tùy chọn)</label>
+          <input type="text" name="bill_ref" placeholder="vd: VCB-20261128-001">
+          <label>Tích Điểm Lên Cấp VIP (khi cộng Gems)</label>
+          <select name="count_vip">
+            <option value="1" selected>👑 Có — Cộng dồn tích lũy VIP (Donate)</option>
+            <option value="0">Không — Chỉ cộng Gems thưởng/đền bù</option>
+          </select>
+          <button type="submit">Xác Nhận Cập Nhật Sổ Cái</button>
+        </form>
+      </div>
+
+      <!-- Filtered Currency Ledger -->
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:10px;">
+          <h2 style="margin:0;">📒 Sổ Cái Giao Dịch (Currency Ledger — Single Source of Truth)</h2>
+          <button type="button" class="btn-inline" onclick="fetchFilteredLedger()">🔄 Tải Lại</button>
+        </div>
+
+        <form id="ledger-filter-form" class="ledger-filter-bar" onsubmit="event.preventDefault(); fetchFilteredLedger();">
+          <div>
+            <label>Người chơi</label>
+            <select id="lf-user" name="user_id" onchange="fetchFilteredLedger()">
+              <option value="">-- Tất cả người chơi --</option>
+              {% for p in players %}
+              <option value="{{ p.user_id }}" {% if ledger_filters.user_id == (p.user_id|string) %}selected{% endif %}>{{ p.username or 'Player' }} ({{ p.user_id }})</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div>
+            <label>Loại tiền tệ</label>
+            <select id="lf-currency" name="currency" onchange="fetchFilteredLedger()">
+              <option value="">Tất cả (Vàng / Gems / Trái cây)</option>
+              <option value="gold" {% if ledger_filters.currency == 'gold' %}selected{% endif %}>🪙 Chỉ Vàng (Gold)</option>
+              <option value="gems" {% if ledger_filters.currency == 'gems' %}selected{% endif %}>💎 Chỉ Gems</option>
+              <option value="food" {% if ledger_filters.currency == 'food' %}selected{% endif %}>🍖 Chỉ Trái Cây (Food)</option>
+            </select>
+          </div>
+          <div>
+            <label>Chiều biến động</label>
+            <select id="lf-dir" name="direction" onchange="fetchFilteredLedger()">
+              <option value="">Tất cả (+/-)</option>
+              <option value="in" {% if ledger_filters.direction == 'in' %}selected{% endif %}>➕ Cộng / Thu về (+)</option>
+              <option value="out" {% if ledger_filters.direction == 'out' %}selected{% endif %}>➖ Trừ / Chi tiêu (-)</option>
+            </select>
+          </div>
+          <div>
+            <label>Nhóm lý do</label>
+            <select id="lf-cat" name="category" onchange="fetchFilteredLedger()">
+              {% for ckey, clabel in ledger_categories %}
+              <option value="{{ ckey }}" {% if ledger_filters.category == ckey %}selected{% endif %}>{{ clabel }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div>
+            <label>Tìm lý do / Mã Ref</label>
+            <input id="lf-q" type="text" name="q" value="{{ ledger_filters.q }}" placeholder="vd: thu hoạch, thuế, trade...">
+          </div>
+          <div>
+            <label>Số dòng</label>
+            <select id="lf-limit" name="limit" onchange="fetchFilteredLedger()">
+              <option value="50" {% if ledger_filters.limit == 50 %}selected{% endif %}>50 dòng</option>
+              <option value="80" {% if ledger_filters.limit == 80 %}selected{% endif %}>80 dòng</option>
+              <option value="150" {% if ledger_filters.limit == 150 %}selected{% endif %}>150 dòng</option>
+              <option value="200" {% if ledger_filters.limit == 200 %}selected{% endif %}>200 dòng</option>
+            </select>
+          </div>
+          <div style="display:flex; gap:6px;">
+            <button type="submit" class="btn-inline buy" style="padding:9px 14px !important;">🔍 Lọc</button>
+            <button type="button" class="btn-inline" style="padding:9px 12px !important;" onclick="resetLedgerFilters()">♻️ Reset</button>
+          </div>
+        </form>
+
+        <div class="ledger-summary" id="ledger-summary-bar">
+          <span class="sum-chip">Hiển thị: <b id="ledger-count">{{ ledger|length }}</b> giao dịch</span>
+          <span class="sum-chip" id="ledger-sum-gold" style="color:#fde047;"></span>
+          <span class="sum-chip" id="ledger-sum-gems" style="color:#f9a8d4;"></span>
+          <span class="sum-chip" id="ledger-sum-food" style="color:#86efac;"></span>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>TX</th>
+                <th>Thời Gian</th>
+                <th>Người Chơi</th>
+                <th>Loại</th>
+                <th>Biến Động</th>
+                <th>Số Dư Sau</th>
+                <th>Lý Do Chi Tiết</th>
+                <th>Ref ID</th>
+              </tr>
+            </thead>
+            <tbody id="ledger-tbody">
+              {% for l in ledger %}
+              <tr>
+                <td>#{{ l.tx_id }}</td>
+                <td style="color:#94a3b8; font-size:11.5px; white-space:nowrap;">{{ l.created_at_str }}</td>
+                <td><b>{{ l.username or l.user_id }}</b><br><small style="color:#64748b;">{{ l.user_id }}</small></td>
+                <td>
+                  {% if l.currency == 'gold' %}🪙 Vàng
+                  {% elif l.currency == 'gems' %}💎 Gems
+                  {% else %}🍖 Trái Cây{% endif %}
+                </td>
+                <td style="color:{{ '#4ade80' if l.delta >= 0 else '#f87171' }}; font-weight:800; white-space:nowrap;">{{ "{:+,}".format(l.delta) }}</td>
+                <td style="white-space:nowrap;">{{ "{:,}".format(l.balance_after) }}</td>
+                <td>
+                  <span class="cat-pill {{ l.category }}">{{ l.reason_vi }}</span>
+                  {% if l.reason_vi != l.reason %}
+                    <br><small style="color:#64748b;"><code>{{ l.reason }}</code></small>
+                  {% endif %}
+                </td>
+                <td><code style="font-size:11px; color:#94a3b8;">{{ l.ref_id or '' }}</code></td>
+              </tr>
+              {% else %}
+              <tr><td colspan="8" style="color:#94a3b8;">Không có giao dịch nào khớp bộ lọc.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== TAB 3: PLAYERS & GRANTS ==================== -->
+  <section id="tab-panel-players" class="admin-tab-panel {% if active_tab == 'players' %}active{% endif %}">
+    <div class="grid">
+      <!-- Cấp Tặng Rồng -->
+      <div class="card">
+        <h2>🐉 Cấp Tặng Rồng</h2>
+        <form method="post" action="/admin/grant_dragon">
+          <label>Chọn Người Chơi</label>
+          <select name="user_id">
+            <option value="">-- Chọn người chơi --</option>
+            {% for p in players %}
+            <option value="{{ p.user_id }}" {% if selected_uid == (p.user_id|string) %}selected{% endif %}>{{ p.username or 'Player' }} — ID: {{ p.user_id }} (🐉{{ p.dragon_count }})</option>
+            {% endfor %}
+          </select>
+          <label>Hoặc Nhập ID Thủ Công (Tùy chọn)</label>
+          <input type="number" name="custom_user_id" placeholder="Bỏ trống nếu đã chọn ở danh sách trên">
+          <label>Chọn Loài Rồng</label>
+          <select name="species_id">
+            {% for d in dragons %}
+            <option value="{{ d.id }}">#{{ d.id }} — {{ d.name_vi }} ({{ d.name_en }} | {{ d.rarity }})</option>
+            {% endfor %}
+          </select>
+          <label>Cấp Độ (1–40)</label>
+          <input type="number" name="level" min="1" max="40" value="1">
+          <label>Số Sao (0–5★)</label>
+          <input type="number" name="stars" min="0" max="5" value="0">
+          <label>Biến Thể Shiny Đột Biến</label>
+          <select name="is_shiny">
+            <option value="0">Thường</option>
+            <option value="1">✨ Shiny Đột Biến</option>
+          </select>
+          <button type="submit">Tặng Rồng Ngay</button>
+        </form>
+      </div>
+
+      <!-- Cấp Mảnh Rồng -->
+      <div class="card">
+        <h2>🔮 Cấp Mảnh Rồng (Orbs)</h2>
+        <form method="post" action="/admin/grant_orbs">
+          <label>Chọn Người Chơi</label>
+          <select name="user_id">
+            <option value="">-- Chọn người chơi --</option>
+            {% for p in players %}
+            <option value="{{ p.user_id }}" {% if selected_uid == (p.user_id|string) %}selected{% endif %}>{{ p.username or 'Player' }} — ID: {{ p.user_id }}</option>
+            {% endfor %}
+          </select>
+          <label>Hoặc Nhập ID Thủ Công (Tùy chọn)</label>
+          <input type="number" name="custom_user_id" placeholder="Bỏ trống nếu đã chọn ở danh sách trên">
+          <label>Loài Rồng</label>
+          <select name="species_id">
+            {% for d in dragons %}
+            <option value="{{ d.id }}">#{{ d.id }} — {{ d.name_vi }} ({{ d.rarity }})</option>
+            {% endfor %}
+          </select>
+          <label>Số Mảnh</label>
+          <input type="number" name="amount" min="1" value="80">
+          <button type="submit">Cấp Mảnh Orbs</button>
+        </form>
+      </div>
+
+      <!-- Quản Lý Bang Hội -->
+      <div class="card">
+        <h2>⚔️ Quản Lý Bang Hội (Admin Override)</h2>
+        <p style="font-size:12.5px; color:#94a3b8; margin-top:0;">
+          Thêm, điều chuyển, đổi chức vụ hoặc gỡ thành viên khỏi Bang (bỏ qua giới hạn lệch quân số &amp; thời gian chờ).
+        </p>
+        <form method="post" action="/admin/alliance/assign">
+          <label>Chọn Người Chơi</label>
+          <select name="user_id">
+            <option value="">-- Chọn từ danh sách ({{ players|length }} người) --</option>
+            {% for p in players %}
+            <option value="{{ p.user_id }}" {% if selected_uid == (p.user_id|string) %}selected{% endif %}>
+              {{ p.username }} ({{ p.user_id }}) — {% if p.alliance_id == 'solar_vanguard' %}🔥 Hỏa Diệm{% elif p.alliance_id == 'frost_legion' %}❄️ Băng Nguyệt{% else %}Chưa vào Bang{% endif %}
+            </option>
+            {% endfor %}
+          </select>
+          <label>Hoặc nhập Discord User ID</label>
+          <input type="text" name="custom_user_id" placeholder="VD: 123456789012345678">
+          <label>Bang Hội Đích</label>
+          <select name="alliance_id">
+            <option value="solar_vanguard">🔥 Hỏa Diệm Hội</option>
+            <option value="frost_legion">❄️ Băng Nguyệt Hội</option>
+            <option value="none">🚪 Gỡ Khỏi Bang (Không thuộc Bang nào)</option>
+          </select>
+          <label>Chức Vụ Trong Bang</label>
+          <select name="role">
+            <option value="member">🐉 Thành Viên</option>
+            <option value="elder">🛡️ Trưởng Lão</option>
+            <option value="co_leader">⚔️ Bang Phó</option>
+            <option value="leader">👑 Bang Chủ</option>
+          </select>
+          <button type="submit">Xác Nhận Điều Chuyển Bang</button>
+        </form>
+      </div>
     </div>
 
-    <!-- 2. Cấp Tặng Rồng -->
     <div class="card">
-      <h2>🐉 Cấp Tặng Rồng (56 Loài GĐ 1)</h2>
-      <form method="post" action="/admin/grant_dragon">
-        <label>Chọn Người Chơi</label>
-        <select name="user_id">
-          <option value="">-- Chọn người chơi --</option>
-          {% for p in players %}
-          <option value="{{ p.user_id }}" {% if selected_uid == (p.user_id|string) %}selected{% endif %}>{{ p.username or 'Player' }} — ID: {{ p.user_id }} (🐉{{ p.dragon_count }})</option>
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:10px;">
+        <h2 style="margin:0;">👥 Danh Sách Người Chơi ({{ players|length }})</h2>
+        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+          <input type="text" id="player-search-input" placeholder="🔍 Tìm tên hoặc ID..." oninput="filterPlayersTable()" style="width:220px; padding:7px 10px; font-size:12.5px;">
+          <form method="post" action="/admin/sync_vip" style="margin:0;">
+            <button type="submit" class="sec" style="font-size:12px;">👑 Đồng Bộ VIP Từ Sổ Cái</button>
+          </form>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table id="players-table">
+          <thead><tr><th>User ID</th><th>Tên</th><th>⚔️ Bang Hội</th><th>👑 VIP</th><th>🪙 Gold</th><th>🍖 Food</th><th>💎 Gems</th><th>🐉 Số Rồng</th><th>🏆 ELO</th><th>Sổ Cái</th></tr></thead>
+          <tbody>
+            {% for p in players %}
+            <tr data-search="{{ (p.username or '')|lower }} {{ p.user_id }}">
+              <td><code>{{ p.user_id }}</code></td>
+              <td><b>{{ p.username }}</b></td>
+              <td>
+                {% if p.alliance_id == 'solar_vanguard' %}
+                  <span style="color:#fb923c; font-weight:700;">🔥 Hỏa Diệm</span>
+                {% elif p.alliance_id == 'frost_legion' %}
+                  <span style="color:#38bdf8; font-weight:700;">❄️ Băng Nguyệt</span>
+                {% else %}
+                  <span style="color:#64748b;">—</span>
+                {% endif %}
+                {% if p.alliance_id %}
+                  <span style="color:#94a3b8; font-size:11.5px;">({{ p.alliance_role }})</span>
+                {% endif %}
+              </td>
+              <td style="color:#fde047; font-weight:800;">VIP {{ p.vip_level }} <span style="color:#94a3b8; font-weight:400; font-size:11.5px;">({{ "{:,}".format(p.donated_gems) }}💎)</span></td>
+              <td>{{ "{:,}".format(p.gold) }}</td>
+              <td>{{ "{:,}".format(p.food) }}</td>
+              <td style="color:#f9a8d4; font-weight:800;">{{ "{:,}".format(p.gems) }}</td>
+              <td>{{ p.dragon_count }}</td>
+              <td>{{ p.arena_elo }}</td>
+              <td><button type="button" class="btn-inline" onclick="openPlayerLedger('{{ p.user_id }}')">📒 Soi</button></td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== TAB 4: SECURITY & ANTI-BOT ==================== -->
+  <section id="tab-panel-security" class="admin-tab-panel {% if active_tab == 'security' %}active{% endif %}">
+    <div class="card">
+      <h2>🛡️ Chống Tool Thu Hoạch — Top Hành Vi Đáng Ngờ &amp; Ban Theo Giờ</h2>
+      <p style="color:#94a3b8; font-size:12.5px; margin-top:-4px; margin-bottom:12px;">
+        Xếp hạng tổng hợp theo <b>Risk Score</b> từ cả <b>Thu Hoạch/Trồng Trọt</b> lẫn <b>Săn Rồng Lạc</b>. Tài khoản bị Ban sẽ tạm khóa thu hoạch, trồng trọt &amp; săn Rồng Lạc trong đúng thời hạn đã chọn.
+      </p>
+
+      <!-- Quick Ban / Unlock Form for any player -->
+      <form method="post" action="/admin/harvest-guard/action" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; background:rgba(15,23,42,0.72); border:1px solid rgba(248,113,113,0.32); border-radius:12px; padding:10px 12px; margin-bottom:14px;">
+        <strong style="font-size:12.5px; color:#fca5a5; white-space:nowrap;">🔨 Xử Lý Nhanh:</strong>
+        <select name="user_id" required style="width:auto; min-width:220px; padding:6px 10px; border-radius:8px; background:#0f172a; color:#f8fafc; border:1px solid rgba(255,255,255,0.18);">
+          <option value="">— Chọn Người Chơi —</option>
+          {% for pl in players %}
+          <option value="{{ pl.user_id }}">{{ pl.username or pl.user_id }} ({{ pl.user_id }})</option>
           {% endfor %}
         </select>
-        <label>Hoặc Nhập ID Thủ Công (Tùy chọn)</label>
-        <input type="number" name="custom_user_id" placeholder="Bỏ trống nếu đã chọn ở danh sách trên">
-        <label>Chọn Loài Rồng</label>
-        <select name="species_id">
-          {% for d in dragons %}
-          <option value="{{ d.id }}">#{{ d.id }} — {{ d.name_vi }} ({{ d.name_en }} | {{ d.rarity }})</option>
-          {% endfor %}
+        <select name="duration_minutes" style="width:auto; min-width:130px; padding:6px 10px; border-radius:8px; background:#0f172a; color:#fde047; font-weight:700; border:1px solid rgba(250,204,21,0.35);">
+          <option value="30">⏱️ 30 phút</option>
+          <option value="60" selected>⏱️ 1 tiếng</option>
+          <option value="120">⏱️ 2 tiếng</option>
+          <option value="360">⏱️ 6 tiếng</option>
+          <option value="720">⏱️ 12 tiếng</option>
+          <option value="1440">⏱️ 24 tiếng</option>
+          <option value="4320">⏱️ 3 ngày (72h)</option>
         </select>
-        <label>Cấp Độ (1–40)</label>
-        <input type="number" name="level" min="1" max="40" value="1">
-        <label>Số Sao (0–5★)</label>
-        <input type="number" name="stars" min="0" max="5" value="0">
-        <label>Biến Thể Shiny Đột Biến</label>
-        <select name="is_shiny">
-          <option value="0">Thường</option>
-          <option value="1">✨ Shiny Đột Biến</option>
-        </select>
-        <button type="submit">Tặng Rồng Ngay</button>
+        <button type="submit" name="mode" value="lock_custom" style="width:auto; margin-top:0; padding:6px 12px; font-size:12.5px; background:#991b1b; color:#fff; font-weight:800;">🔒 Ban Tạm Theo Giờ</button>
+        <button type="submit" name="mode" value="force_captcha" style="width:auto; margin-top:0; padding:6px 10px; font-size:12.5px; background:#92400e; color:#fef3c7;">🔐 Ép CAPTCHA</button>
+        <button type="submit" name="mode" value="reset" style="width:auto; margin-top:0; padding:6px 10px; font-size:12.5px; background:#065f46; color:#d1fae5;">✅ Mở Khóa / Reset</button>
       </form>
+
+      <div class="table-wrap" style="margin-bottom:16px;">
+        <table>
+          <thead>
+            <tr>
+              <th>Top</th>
+              <th>Người Chơi</th>
+              <th>Risk Score</th>
+              <th>Điểm Thu / Sai</th>
+              <th>Cờ Tool (Thu / Rồng Lạc)</th>
+              <th>Nguồn &amp; Dấu Hiệu</th>
+              <th>Trạng Thái</th>
+              <th>Ban Theo Giờ &amp; Thao Tác</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for s in harvest_suspects %}
+            <tr>
+              <td style="font-weight:900; color:{{ '#f87171' if loop.index <= 3 else '#94a3b8' }};">#{{ loop.index }}</td>
+              <td><b>{{ s.username or s.user_id }}</b><br><span style="color:#94a3b8; font-size:11px;">{{ s.user_id }}</span></td>
+              <td style="font-weight:900; font-size:14px; color:{{ '#f87171' if s.risk_score >= 50 else ('#fbbf24' if s.risk_score >= 25 else '#cbd5e1') }};">{{ s.risk_score }}</td>
+              <td>
+                <span style="font-weight:800; color:{{ '#f87171' if s.suspicion_score >= 40 else '#fde047' }};">{{ s.suspicion_score }}/100</span>
+                <span style="color:#94a3b8; font-size:11px;">• sai {{ s.failed_streak }}/3</span>
+              </td>
+              <td>
+                <span style="color:{{ '#f87171' if s.harvest_flags > 0 else '#94a3b8' }}; font-weight:800;">🌾 {{ s.harvest_flags }}</span>
+                <span style="color:#64748b;"> / </span>
+                <span style="color:{{ '#f87171' if s.wild_flags > 0 else '#94a3b8' }}; font-weight:800;">🐉 {{ s.wild_flags }}</span>
+              </td>
+              <td>
+                {% if s.last_source == 'web_electron' %}
+                  <span style="color:#f87171; font-weight:900;">🚨 Electron</span>
+                {% elif s.last_source == 'web_headless' %}
+                  <span style="color:#f87171; font-weight:900;">🚨 Headless</span>
+                {% elif s.last_source %}
+                  <code>{{ s.last_source }}</code>
+                {% else %}
+                  <span style="color:#64748b;">—</span>
+                {% endif %}
+                {% if s.last_reason %}
+                  <br><code style="font-size:11px; color:#fca5a5;">{{ s.last_reason }}</code>
+                {% endif %}
+              </td>
+              <td>
+                {% if s.is_locked %}
+                  <span style="color:#f87171; font-weight:900;">🔒 BAN {{ s.lock_remaining_text }}</span>
+                {% elif s.challenge_required %}
+                  <span style="color:#fbbf24; font-weight:800;">🔐 CHỜ CAPTCHA</span>
+                {% else %}
+                  <span style="color:#cbd5e1;">👁️ Theo dõi</span>
+                {% endif %}
+              </td>
+              <td>
+                <div style="display:flex; gap:5px; flex-wrap:wrap; align-items:center;">
+                  <form method="post" action="/admin/harvest-guard/action" style="margin:0; display:flex; gap:4px; align-items:center;">
+                    <input type="hidden" name="user_id" value="{{ s.user_id }}" />
+                    <input type="hidden" name="mode" value="lock_custom" />
+                    <select name="duration_minutes" style="width:auto; min-width:94px; padding:4px 6px; font-size:11.5px; border-radius:6px; background:#0f172a; color:#fde047; border:1px solid rgba(248,113,113,0.45);">
+                      <option value="30">30 phút</option>
+                      <option value="60" selected>1 tiếng</option>
+                      <option value="120">2 tiếng</option>
+                      <option value="360">6 tiếng</option>
+                      <option value="720">12 tiếng</option>
+                      <option value="1440">24 tiếng</option>
+                    </select>
+                    <button type="submit" style="width:auto; margin-top:0; padding:4px 9px; font-size:11.5px; background:#991b1b; color:#fff; font-weight:800;">🔒 Ban</button>
+                  </form>
+                  <form method="post" action="/admin/harvest-guard/action" style="margin:0;">
+                    <input type="hidden" name="user_id" value="{{ s.user_id }}" />
+                    <input type="hidden" name="mode" value="force_captcha" />
+                    <button type="submit" style="width:auto; margin-top:0; padding:4px 8px; font-size:11.5px;">🔐 CAPTCHA</button>
+                  </form>
+                  <form method="post" action="/admin/harvest-guard/action" style="margin:0;">
+                    <input type="hidden" name="user_id" value="{{ s.user_id }}" />
+                    <input type="hidden" name="mode" value="reset" />
+                    <button type="submit" style="width:auto; margin-top:0; padding:4px 8px; font-size:11.5px; background:#065f46; color:#d1fae5;">✅ Mở Khóa</button>
+                  </form>
+                </div>
+              </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="8" style="color:#94a3b8;">Chưa có tài khoản nào vượt ngưỡng nghi vấn.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      <h3>🌾 Nhật Ký Thu Hoạch &amp; Trồng Trọt (Harvest Anti-Bot Audit)</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>#</th><th>Người Chơi</th><th>Nguồn</th><th>Hành Động</th><th>Kết Quả</th><th>Phản Xạ (ms)</th><th>Chu Kỳ (s)</th><th>Nghi Vấn</th><th>Lý Do</th><th>Trạng Thái</th></tr></thead>
+          <tbody>
+            {% for h in harvest_audit %}
+            <tr>
+              <td>#{{ h.audit_id }}</td>
+              <td>{{ h.username or h.user_id }}</td>
+              <td>
+                {% if h.source in ('web_electron', 'web_headless') %}
+                  <span style="color:#f87171; font-weight:900;">🚨 {{ h.source }}</span>
+                {% else %}
+                  <code>{{ h.source or 'discord' }}</code>
+                {% endif %}
+              </td>
+              <td><code>{{ h.action }}</code></td>
+              <td><code>{{ h.outcome }}</code></td>
+              <td style="font-weight:800; color:{{ '#f87171' if (h.reaction_ms and h.reaction_ms < 500) else '#cbd5e1' }};">{{ "{:,} ms".format(h.reaction_ms) if h.reaction_ms else "—" }}</td>
+              <td>{{ "{:,} s".format(h.interval_sec) if h.interval_sec else "—" }}</td>
+              <td style="font-weight:800; color:{{ '#f87171' if h.suspicion_score >= 40 else '#cbd5e1' }};">{{ h.suspicion_score }}</td>
+              <td><code>{{ h.reason or "—" }}</code></td>
+              <td>
+                {% if h.flagged_bot %}
+                  <span style="color:#f87171; font-weight:900;">🚨 NGHI TOOL</span>
+                {% else %}
+                  <span style="color:#86efac; font-weight:700;">✅ Bình thường</span>
+                {% endif %}
+              </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="10" style="color:#94a3b8;">Chưa có nhật ký thu hoạch nào được ghi nhận.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
     </div>
 
-    <!-- 3. Cấp Mảnh Rồng & Heroic Race -->
     <div class="card">
-      <h2>🔮 Cấp Mảnh Rồng (Orbs)</h2>
-      <form method="post" action="/admin/grant_orbs">
-        <label>Chọn Người Chơi</label>
-        <select name="user_id">
-          <option value="">-- Chọn người chơi --</option>
-          {% for p in players %}
-          <option value="{{ p.user_id }}" {% if selected_uid == (p.user_id|string) %}selected{% endif %}>{{ p.username or 'Player' }} — ID: {{ p.user_id }}</option>
-          {% endfor %}
-        </select>
-        <label>Hoặc Nhập ID Thủ Công (Tùy chọn)</label>
-        <input type="number" name="custom_user_id" placeholder="Bỏ trống nếu đã chọn ở danh sách trên">
-        <label>Loài Rồng</label>
-        <select name="species_id">
-          {% for d in dragons %}
-          <option value="{{ d.id }}">#{{ d.id }} — {{ d.name_vi }} ({{ d.rarity }})</option>
-          {% endfor %}
-        </select>
-        <label>Số Mảnh</label>
-        <input type="number" name="amount" min="1" value="80">
-        <button type="submit">Cấp Mảnh Orbs</button>
-      </form>
+      <h2>🐉 Nhật Ký Chống Tool Săn Rồng Lạc (Anti-Bot Split-Timing Audit)</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>#</th><th>Spawn</th><th>Người Chơi</th><th>Rồng</th><th>Kết Quả</th><th>Bấm Nút (ms)</th><th>Gõ Mã (ms)</th><th>Tổng (ms)</th><th>Trạng Thái</th></tr></thead>
+          <tbody>
+            {% for a in wild_audit %}
+            <tr>
+              <td>#{{ a.audit_id }}</td>
+              <td>#{{ a.spawn_id }}</td>
+              <td>{{ a.username or a.user_id }}</td>
+              <td>#{{ a.species_id }} ({{ a.rarity }})</td>
+              <td><code>{{ a.outcome }}</code></td>
+              <td style="font-weight:800; color:{{ '#f87171' if (a.button_click_ms and a.button_click_ms < 750) else '#cbd5e1' }};">{{ "{:,} ms".format(a.button_click_ms) if a.button_click_ms else "—" }}</td>
+              <td style="font-weight:800; color:{{ '#f87171' if (a.typing_ms and a.typing_ms < 650) else '#cbd5e1' }};">{{ "{:,} ms".format(a.typing_ms) if a.typing_ms else "—" }}</td>
+              <td style="font-weight:800; color:{{ '#f87171' if a.reaction_ms < 2000 else '#4ade80' }};">{{ "{:,}".format(a.reaction_ms) }} ms</td>
+              <td>
+                {% if a.flagged_bot %}
+                  <span style="color:#f87171; font-weight:900;">🚨 NGHI TOOL</span>
+                {% else %}
+                  <span style="color:#86efac; font-weight:700;">✅ Người thật</span>
+                {% endif %}
+              </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="9" style="color:#94a3b8;">Chưa có dữ liệu săn Rồng Lạc nào được ghi nhận.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
     </div>
+  </section>
 
-    <!-- 4. Điều Hành Heroic Race -->
+  <!-- ==================== TAB 5: EVENTS & COUNTER GUIDE ==================== -->
+  <section id="tab-panel-events" class="admin-tab-panel {% if active_tab == 'events' %}active{% endif %}">
     <div class="card">
       <h2>🏆 Điều Hành Heroic Race (15 Vòng)</h2>
       {% if active_race %}
         <p style="font-size:13px; color:#86efac;">Đang diễn ra: <strong>Mùa #{{ active_race.season_no }}</strong> (Prize #{{ active_race.heroic_species_id }} • {{ race_lb|length }} tay đua)</p>
-        <form method="post" action="/admin/race/settle">
+        <form method="post" action="/admin/race/settle" style="max-width:340px;">
           <input type="hidden" name="race_id" value="{{ active_race.race_id }}">
           <button type="submit" class="danger">Chốt Sổ &amp; Trao Thưởng Mùa #{{ active_race.season_no }}</button>
         </form>
       {% else %}
-        <form method="post" action="/admin/race/start">
+        <form method="post" action="/admin/race/start" style="max-width:440px;">
           <label>Số Mùa (Season #)</label>
           <input type="number" name="season_no" min="1" value="1" required>
           <label>Rồng Thần Giải Nhất (Heroic)</label>
@@ -260,294 +837,13 @@
       {% endif %}
     </div>
 
-    <div class="card">
-      <h2>⚔️ Quản Lý Bang Hội (Admin Override)</h2>
-      <p style="font-size:12.5px; color:#94a3b8; margin-top:0;">
-        Thêm, điều chuyển, đổi chức vụ hoặc gỡ thành viên khỏi Bang (bỏ qua giới hạn lệch quân số &amp; thời gian chờ).
-      </p>
-      <form method="post" action="/admin/alliance/assign">
-        <label>Chọn Người Chơi</label>
-        <select name="user_id">
-          <option value="">-- Chọn từ danh sách ({{ players|length }} người) --</option>
-          {% for p in players %}
-          <option value="{{ p.user_id }}" {% if selected_uid == (p.user_id|string) %}selected{% endif %}>
-            {{ p.username }} ({{ p.user_id }}) — {% if p.alliance_id == 'solar_vanguard' %}🔥 Hỏa Diệm{% elif p.alliance_id == 'frost_legion' %}❄️ Băng Nguyệt{% else %}Chưa vào Bang{% endif %}
-          </option>
-          {% endfor %}
-        </select>
-        <label>Hoặc nhập Discord User ID</label>
-        <input type="text" name="custom_user_id" placeholder="VD: 123456789012345678">
-        <label>Bang Hội Đích</label>
-        <select name="alliance_id">
-          <option value="solar_vanguard">🔥 Hỏa Diệm Hội</option>
-          <option value="frost_legion">❄️ Băng Nguyệt Hội</option>
-          <option value="none">🚪 Gỡ Khỏi Bang (Không thuộc Bang nào)</option>
-        </select>
-        <label>Chức Vụ Trong Bang</label>
-        <select name="role">
-          <option value="member">🐉 Thành Viên</option>
-          <option value="elder">🛡️ Trưởng Lão</option>
-          <option value="co_leader">⚔️ Bang Phó</option>
-          <option value="leader">👑 Bang Chủ</option>
-        </select>
-        <button type="submit">Xác Nhận Điều Chuyển Bang</button>
-      </form>
-    </div>
-  </div>
-
-  {% include "_counter_section.html" %}
-
-  <div class="card" style="margin-bottom:20px;">
-    <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:10px;">
-      <h2 style="margin:0;">👥 Danh Sách Người Chơi ({{ players|length }})</h2>
-      <form method="post" action="/admin/sync_vip" style="margin:0;">
-        <button type="submit" class="sec" style="font-size:12px;">👑 Đồng Bộ VIP Từ Sổ Cái</button>
-      </form>
-    </div>
-    <div class="table-wrap">
-      <table>
-        <thead><tr><th>User ID</th><th>Tên</th><th>⚔️ Bang Hội</th><th>👑 VIP</th><th>🪙 Gold</th><th>🍖 Food</th><th>💎 Gems</th><th>🐉 Số Rồng</th><th>🏆 ELO</th></tr></thead>
-        <tbody>
-          {% for p in players %}
-          <tr>
-            <td><code>{{ p.user_id }}</code></td>
-            <td>{{ p.username }}</td>
-            <td>
-              {% if p.alliance_id == 'solar_vanguard' %}
-                <span style="color:#fb923c; font-weight:700;">🔥 Hỏa Diệm</span>
-              {% elif p.alliance_id == 'frost_legion' %}
-                <span style="color:#38bdf8; font-weight:700;">❄️ Băng Nguyệt</span>
-              {% else %}
-                <span style="color:#64748b;">—</span>
-              {% endif %}
-              {% if p.alliance_id %}
-                <span style="color:#94a3b8; font-size:11.5px;">({{ p.alliance_role }})</span>
-              {% endif %}
-            </td>
-            <td style="color:#fde047; font-weight:800;">VIP {{ p.vip_level }} <span style="color:#94a3b8; font-weight:400; font-size:11.5px;">({{ "{:,}".format(p.donated_gems) }}💎)</span></td>
-            <td>{{ "{:,}".format(p.gold) }}</td>
-            <td>{{ "{:,}".format(p.food) }}</td>
-            <td style="color:#f9a8d4; font-weight:800;">{{ "{:,}".format(p.gems) }}</td>
-            <td>{{ p.dragon_count }}</td>
-            <td>{{ p.arena_elo }}</td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-  </div>
-
-  <div class="card" style="margin-bottom:20px;">
-    <h2>🛡️ Nhật Ký Chống Tool Săn Rồng Lạc (Anti-Bot Split-Timing Audit)</h2>
-    <div class="table-wrap">
-      <table>
-        <thead><tr><th>#</th><th>Spawn</th><th>Người Chơi</th><th>Rồng</th><th>Kết Quả</th><th>Bấm Nút (ms)</th><th>Gõ Mã (ms)</th><th>Tổng (ms)</th><th>Trạng Thái</th></tr></thead>
-        <tbody>
-          {% for a in wild_audit %}
-          <tr>
-            <td>#{{ a.audit_id }}</td>
-            <td>#{{ a.spawn_id }}</td>
-            <td>{{ a.username or a.user_id }}</td>
-            <td>#{{ a.species_id }} ({{ a.rarity }})</td>
-            <td><code>{{ a.outcome }}</code></td>
-            <td style="font-weight:800; color:{{ '#f87171' if (a.button_click_ms and a.button_click_ms < 750) else '#cbd5e1' }};">{{ "{:,} ms".format(a.button_click_ms) if a.button_click_ms else "—" }}</td>
-            <td style="font-weight:800; color:{{ '#f87171' if (a.typing_ms and a.typing_ms < 650) else '#cbd5e1' }};">{{ "{:,} ms".format(a.typing_ms) if a.typing_ms else "—" }}</td>
-            <td style="font-weight:800; color:{{ '#f87171' if a.reaction_ms < 2000 else '#4ade80' }};">{{ "{:,}".format(a.reaction_ms) }} ms</td>
-            <td>
-              {% if a.flagged_bot %}
-                <span style="color:#f87171; font-weight:900;">🚨 NGHI TOOL</span>
-              {% else %}
-                <span style="color:#86efac; font-weight:700;">✅ Người thật</span>
-              {% endif %}
-            </td>
-          </tr>
-          {% else %}
-          <tr><td colspan="9" style="color:#94a3b8;">Chưa có dữ liệu săn Rồng Lạc nào được ghi nhận.</td></tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-  </div>
-
-  <div class="card" style="margin-bottom:20px;">
-    <h2>🛡️ Chống Tool Thu Hoạch — Top Hành Vi Đáng Ngờ &amp; Ban Theo Giờ</h2>
-    <p style="color:#94a3b8; font-size:12.5px; margin-top:-4px; margin-bottom:12px;">
-      Xếp hạng tổng hợp theo <b>Risk Score</b> từ cả <b>Thu Hoạch/Trồng Trọt</b> lẫn <b>Săn Rồng Lạc</b>. Tài khoản bị Ban sẽ tạm khóa thu hoạch, trồng trọt &amp; săn Rồng Lạc trong đúng thời hạn đã chọn.
-    </p>
-
-    <!-- Quick Ban / Unlock Form for any player -->
-    <form method="post" action="/admin/harvest-guard/action" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; background:rgba(15,23,42,0.72); border:1px solid rgba(248,113,113,0.32); border-radius:12px; padding:10px 12px; margin-bottom:14px;">
-      <strong style="font-size:12.5px; color:#fca5a5; white-space:nowrap;">🔨 Xử Lý Nhanh:</strong>
-      <select name="user_id" required style="width:auto; min-width:220px; padding:6px 10px; border-radius:8px; background:#0f172a; color:#f8fafc; border:1px solid rgba(255,255,255,0.18);">
-        <option value="">— Chọn Người Chơi —</option>
-        {% for pl in players %}
-        <option value="{{ pl.user_id }}">{{ pl.username or pl.user_id }} ({{ pl.user_id }})</option>
-        {% endfor %}
-      </select>
-      <select name="duration_minutes" style="width:auto; min-width:130px; padding:6px 10px; border-radius:8px; background:#0f172a; color:#fde047; font-weight:700; border:1px solid rgba(250,204,21,0.35);">
-        <option value="30">⏱️ 30 phút</option>
-        <option value="60" selected>⏱️ 1 tiếng</option>
-        <option value="120">⏱️ 2 tiếng</option>
-        <option value="360">⏱️ 6 tiếng</option>
-        <option value="720">⏱️ 12 tiếng</option>
-        <option value="1440">⏱️ 24 tiếng</option>
-        <option value="4320">⏱️ 3 ngày (72h)</option>
-      </select>
-      <button type="submit" name="mode" value="lock_custom" style="width:auto; padding:6px 12px; font-size:12.5px; background:#991b1b; color:#fff; font-weight:800;">🔒 Ban Tạm Theo Giờ</button>
-      <button type="submit" name="mode" value="force_captcha" style="width:auto; padding:6px 10px; font-size:12.5px; background:#92400e; color:#fef3c7;">🔐 Ép CAPTCHA</button>
-      <button type="submit" name="mode" value="reset" style="width:auto; padding:6px 10px; font-size:12.5px; background:#065f46; color:#d1fae5;">✅ Mở Khóa / Reset</button>
-    </form>
-
-    <div class="table-wrap" style="margin-bottom:16px;">
-      <table>
-        <thead>
-          <tr>
-            <th>Top</th>
-            <th>Người Chơi</th>
-            <th>Risk Score</th>
-            <th>Điểm Thu / Sai</th>
-            <th>Cờ Tool (Thu / Rồng Lạc)</th>
-            <th>Nguồn &amp; Dấu Hiệu</th>
-            <th>Trạng Thái</th>
-            <th>Ban Theo Giờ &amp; Thao Tác</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for s in harvest_suspects %}
-          <tr>
-            <td style="font-weight:900; color:{{ '#f87171' if loop.index <= 3 else '#94a3b8' }};">#{{ loop.index }}</td>
-            <td><b>{{ s.username or s.user_id }}</b><br><span style="color:#94a3b8; font-size:11px;">{{ s.user_id }}</span></td>
-            <td style="font-weight:900; font-size:14px; color:{{ '#f87171' if s.risk_score >= 50 else ('#fbbf24' if s.risk_score >= 25 else '#cbd5e1') }};">{{ s.risk_score }}</td>
-            <td>
-              <span style="font-weight:800; color:{{ '#f87171' if s.suspicion_score >= 40 else '#fde047' }};">{{ s.suspicion_score }}/100</span>
-              <span style="color:#94a3b8; font-size:11px;">• sai {{ s.failed_streak }}/3</span>
-            </td>
-            <td>
-              <span style="color:{{ '#f87171' if s.harvest_flags > 0 else '#94a3b8' }}; font-weight:800;">🌾 {{ s.harvest_flags }}</span>
-              <span style="color:#64748b;"> / </span>
-              <span style="color:{{ '#f87171' if s.wild_flags > 0 else '#94a3b8' }}; font-weight:800;">🐉 {{ s.wild_flags }}</span>
-            </td>
-            <td>
-              {% if s.last_source == 'web_electron' %}
-                <span style="color:#f87171; font-weight:900;">🚨 Electron</span>
-              {% elif s.last_source == 'web_headless' %}
-                <span style="color:#f87171; font-weight:900;">🚨 Headless</span>
-              {% elif s.last_source %}
-                <code>{{ s.last_source }}</code>
-              {% else %}
-                <span style="color:#64748b;">—</span>
-              {% endif %}
-              {% if s.last_reason %}
-                <br><code style="font-size:11px; color:#fca5a5;">{{ s.last_reason }}</code>
-              {% endif %}
-            </td>
-            <td>
-              {% if s.is_locked %}
-                <span style="color:#f87171; font-weight:900;">🔒 BAN {{ s.lock_remaining_text }}</span>
-              {% elif s.challenge_required %}
-                <span style="color:#fbbf24; font-weight:800;">🔐 CHỜ CAPTCHA</span>
-              {% else %}
-                <span style="color:#cbd5e1;">👁️ Theo dõi</span>
-              {% endif %}
-            </td>
-            <td>
-              <div style="display:flex; gap:5px; flex-wrap:wrap; align-items:center;">
-                <form method="post" action="/admin/harvest-guard/action" style="margin:0; display:flex; gap:4px; align-items:center;">
-                  <input type="hidden" name="user_id" value="{{ s.user_id }}" />
-                  <input type="hidden" name="mode" value="lock_custom" />
-                  <select name="duration_minutes" style="width:auto; min-width:94px; padding:4px 6px; font-size:11.5px; border-radius:6px; background:#0f172a; color:#fde047; border:1px solid rgba(248,113,113,0.45);">
-                    <option value="30">30 phút</option>
-                    <option value="60" selected>1 tiếng</option>
-                    <option value="120">2 tiếng</option>
-                    <option value="360">6 tiếng</option>
-                    <option value="720">12 tiếng</option>
-                    <option value="1440">24 tiếng</option>
-                  </select>
-                  <button type="submit" style="width:auto; padding:4px 9px; font-size:11.5px; background:#991b1b; color:#fff; font-weight:800;">🔒 Ban</button>
-                </form>
-                <form method="post" action="/admin/harvest-guard/action" style="margin:0;">
-                  <input type="hidden" name="user_id" value="{{ s.user_id }}" />
-                  <input type="hidden" name="mode" value="force_captcha" />
-                  <button type="submit" style="width:auto; padding:4px 8px; font-size:11.5px;">🔐 CAPTCHA</button>
-                </form>
-                <form method="post" action="/admin/harvest-guard/action" style="margin:0;">
-                  <input type="hidden" name="user_id" value="{{ s.user_id }}" />
-                  <input type="hidden" name="mode" value="reset" />
-                  <button type="submit" style="width:auto; padding:4px 8px; font-size:11.5px; background:#065f46;">✅ Mở Khóa</button>
-                </form>
-              </div>
-            </td>
-          </tr>
-          {% else %}
-          <tr><td colspan="8" style="color:#94a3b8;">Chưa có tài khoản nào vượt ngưỡng nghi vấn.</td></tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-
-    <h3 style="margin-top:8px;">🌾 Nhật Ký Thu Hoạch &amp; Trồng Trọt (Harvest Anti-Bot Audit)</h3>
-    <div class="table-wrap">
-      <table>
-        <thead><tr><th>#</th><th>Người Chơi</th><th>Nguồn</th><th>Hành Động</th><th>Kết Quả</th><th>Phản Xạ (ms)</th><th>Chu Kỳ (s)</th><th>Nghi Vấn</th><th>Lý Do</th><th>Trạng Thái</th></tr></thead>
-        <tbody>
-          {% for h in harvest_audit %}
-          <tr>
-            <td>#{{ h.audit_id }}</td>
-            <td>{{ h.username or h.user_id }}</td>
-            <td>
-              {% if h.source in ('web_electron', 'web_headless') %}
-                <span style="color:#f87171; font-weight:900;">🚨 {{ h.source }}</span>
-              {% else %}
-                <code>{{ h.source or 'discord' }}</code>
-              {% endif %}
-            </td>
-            <td><code>{{ h.action }}</code></td>
-            <td><code>{{ h.outcome }}</code></td>
-            <td style="font-weight:800; color:{{ '#f87171' if (h.reaction_ms and h.reaction_ms < 500) else '#cbd5e1' }};">{{ "{:,} ms".format(h.reaction_ms) if h.reaction_ms else "—" }}</td>
-            <td>{{ "{:,} s".format(h.interval_sec) if h.interval_sec else "—" }}</td>
-            <td style="font-weight:800; color:{{ '#f87171' if h.suspicion_score >= 40 else '#cbd5e1' }};">{{ h.suspicion_score }}</td>
-            <td><code>{{ h.reason or "—" }}</code></td>
-            <td>
-              {% if h.flagged_bot %}
-                <span style="color:#f87171; font-weight:900;">🚨 NGHI TOOL</span>
-              {% else %}
-                <span style="color:#86efac; font-weight:700;">✅ Bình thường</span>
-              {% endif %}
-            </td>
-          </tr>
-          {% else %}
-          <tr><td colspan="10" style="color:#94a3b8;">Chưa có nhật ký thu hoạch nào được ghi nhận.</td></tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-  </div>
-
-  <div class="card">
-    <h2>📒 Sổ Cái Giao Dịch Gần Nhất (Currency Ledger — Single Source of Truth)</h2>
-    <div class="table-wrap">
-      <table>
-        <thead><tr><th>TX</th><th>Người Chơi</th><th>Loại</th><th>Biến Động</th><th>Số Dư Sau</th><th>Lý Do</th><th>Ref ID</th></tr></thead>
-        <tbody>
-          {% for l in ledger %}
-          <tr>
-            <td>#{{ l.tx_id }}</td>
-            <td>{{ l.username or l.user_id }}</td>
-            <td>{{ l.currency }}</td>
-            <td style="color:{{ '#4ade80' if l.delta >= 0 else '#f87171' }}; font-weight:800;">{{ "{:+,}".format(l.delta) }}</td>
-            <td>{{ "{:,}".format(l.balance_after) }}</td>
-            <td>{{ l.reason }}</td>
-            <td><code>{{ l.ref_id or '' }}</code></td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-  </div>
+    {% include "_counter_section.html" %}
+  </section>
 </div>
 
 <script>
 const BASE_TITLE = document.title;
+const SERVER_ACTIVE_TAB = "{{ active_tab }}";
 let TRADE_SNAP = null;
 let TRADE_FILTER = 'OPEN_ALL';
 let TRADE_POLL_TIMER = null;
@@ -566,6 +862,121 @@ function escHtml(s) {
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
+function fmtNum(n) {
+  return Number(n || 0).toLocaleString('en-US');
+}
+
+/* ==================== ADMIN TAB NAVIGATION ==================== */
+function switchAdminTab(tabId, btnEl) {
+  const valid = ['trades', 'ledger', 'players', 'security', 'events'];
+  if (!valid.includes(tabId)) tabId = 'trades';
+  document.querySelectorAll('.admin-tab-btn').forEach(b => {
+    b.classList.toggle('active', b.getAttribute('data-tab') === tabId);
+  });
+  document.querySelectorAll('.admin-tab-panel').forEach(p => {
+    p.classList.toggle('active', p.id === 'tab-panel-' + tabId);
+  });
+  localStorage.setItem('dr_admin_active_tab', tabId);
+  try {
+    const u = new URL(window.location.href);
+    u.searchParams.set('tab', tabId);
+    window.history.replaceState({}, '', u.toString());
+  } catch (e) {}
+  if (tabId === 'ledger') {
+    fetchFilteredLedger();
+  }
+}
+
+function openPlayerLedger(userId) {
+  const sel = document.getElementById('lf-user');
+  if (sel) sel.value = String(userId);
+  switchAdminTab('ledger');
+}
+
+function filterPlayersTable() {
+  const q = (document.getElementById('player-search-input')?.value || '').trim().toLowerCase();
+  document.querySelectorAll('#players-table tbody tr').forEach(tr => {
+    const hay = tr.getAttribute('data-search') || '';
+    tr.style.display = (!q || hay.includes(q)) ? '' : 'none';
+  });
+}
+
+/* ==================== FILTERED CURRENCY LEDGER ==================== */
+function renderLedgerSummary(entries, summaryObj) {
+  const cntEl = document.getElementById('ledger-count');
+  if (cntEl) cntEl.textContent = String(entries.length);
+  const s = summaryObj || { gold: { in: 0, out: 0 }, gems: { in: 0, out: 0 }, food: { in: 0, out: 0 } };
+  const setChip = (id, ico, obj) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.innerHTML = `${ico} <span style="color:#4ade80;">+${fmtNum(obj.in)}</span> / <span style="color:#f87171;">-${fmtNum(obj.out)}</span>`;
+  };
+  setChip('ledger-sum-gold', '🪙', s.gold || { in: 0, out: 0 });
+  setChip('ledger-sum-gems', '💎', s.gems || { in: 0, out: 0 });
+  setChip('ledger-sum-food', '🍖', s.food || { in: 0, out: 0 });
+}
+
+function renderLedgerRows(entries) {
+  const tbody = document.getElementById('ledger-tbody');
+  if (!tbody) return;
+  if (!entries.length) {
+    tbody.innerHTML = `<tr><td colspan="8" style="color:#94a3b8;">Không có giao dịch nào khớp bộ lọc.</td></tr>`;
+    return;
+  }
+  const currLabel = c => c === 'gold' ? '🪙 Vàng' : (c === 'gems' ? '💎 Gems' : '🍖 Trái Cây');
+  tbody.innerHTML = entries.map(l => {
+    const delta = Number(l.delta || 0);
+    const signStr = (delta >= 0 ? '+' : '') + fmtNum(delta);
+    const deltaCol = delta >= 0 ? '#4ade80' : '#f87171';
+    const rawNote = (l.reason_vi && l.reason_vi !== l.reason)
+      ? `<br><small style="color:#64748b;"><code>${escHtml(l.reason)}</code></small>` : '';
+    return `
+      <tr>
+        <td>#${l.tx_id}</td>
+        <td style="color:#94a3b8; font-size:11.5px; white-space:nowrap;">${escHtml(l.created_at_str || '—')}</td>
+        <td><b>${escHtml(l.username || l.user_id)}</b><br><small style="color:#64748b;">${escHtml(l.user_id)}</small></td>
+        <td>${currLabel(l.currency)}</td>
+        <td style="color:${deltaCol}; font-weight:800; white-space:nowrap;">${signStr}</td>
+        <td style="white-space:nowrap;">${fmtNum(l.balance_after)}</td>
+        <td><span class="cat-pill ${escHtml(l.category || 'admin')}">${escHtml(l.reason_vi || l.reason)}</span>${rawNote}</td>
+        <td><code style="font-size:11px; color:#94a3b8;">${escHtml(l.ref_id || '')}</code></td>
+      </tr>`;
+  }).join('');
+}
+
+async function fetchFilteredLedger() {
+  const params = new URLSearchParams({
+    user_id: document.getElementById('lf-user')?.value || '',
+    currency: document.getElementById('lf-currency')?.value || '',
+    direction: document.getElementById('lf-dir')?.value || '',
+    category: document.getElementById('lf-cat')?.value || 'all',
+    q: document.getElementById('lf-q')?.value || '',
+    limit: document.getElementById('lf-limit')?.value || '80',
+  });
+  try {
+    const resp = await fetch('/admin/api/ledger?' + params.toString(), { cache: 'no-store' });
+    if (!resp.ok) return;
+    const res = await resp.json();
+    if (res && res.ok) {
+      renderLedgerRows(res.entries || []);
+      renderLedgerSummary(res.entries || [], res.summary);
+    }
+  } catch (e) {}
+}
+
+function resetLedgerFilters() {
+  ['lf-user', 'lf-currency', 'lf-dir', 'lf-q'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.value = '';
+  });
+  const cat = document.getElementById('lf-cat');
+  if (cat) cat.value = 'all';
+  const lim = document.getElementById('lf-limit');
+  if (lim) lim.value = '80';
+  fetchFilteredLedger();
+}
+
+/* ==================== REALTIME TRADE CENTER ==================== */
 function getSelectedActorId() {
   const sel = document.getElementById('trade-actor-select');
   return sel ? String(sel.value || '').trim() : '';
@@ -690,6 +1101,7 @@ function fireDesktopNotification(title, body, iconUrl, tagKey) {
     });
     n.onclick = () => {
       window.focus();
+      switchAdminTab('trades');
       const el = document.getElementById('live-trades');
       if (el) el.scrollIntoView({ behavior: 'smooth' });
       n.close();
@@ -735,6 +1147,8 @@ function renderAdminTrades() {
   const openTotal = (TRADE_SNAP.open_market_count || 0) + (TRADE_SNAP.open_orb_count || 0);
   const bNav = document.getElementById('nav-trade-badge');
   if (bNav) bNav.textContent = String(openTotal);
+  const kpiOpen = document.getElementById('kpi-open-trades');
+  if (kpiOpen) kpiOpen.textContent = String(openTotal);
   const cAll = document.getElementById('cnt-open-all');
   if (cAll) cAll.textContent = String(openTotal);
   const cDr = document.getElementById('cnt-dragon');
@@ -786,7 +1200,7 @@ function renderAdminTrades() {
             <button type="button" class="btn-inline buy" ${isSelf ? 'disabled title="Không thể tự mua tin của chính mình"' : ''} onclick="adminBuyMarket(${m.listing_id})">🛒 Mua Ngay</button>
             <button type="button" class="btn-inline cancel" onclick="adminCancelMarket(${m.listing_id})">❌ Hủy (Admin)</button>
            </div>`
-        : `<span style="color:#94a3b8; font-size:12px;">${m.buyer_name ? `Người mua: ${escHtml(m.buyer_name)}` : 'Đã đóng'}</span>`;
+        : `<span style="color:#94a3b8; font-size:12px;">${m.buyer_name ? `${escHtml(m.seller_name)} → ${escHtml(m.buyer_name)}` : 'Đã đóng'}</span>`;
       return `
         <tr class="${flashCls}">
           <td><strong>${typeLabel}</strong> <code style="color:#94a3b8;">#${m.listing_id}</code></td>
@@ -812,19 +1226,25 @@ function renderAdminTrades() {
       const targetTxt = targetIdStr ? `<br><small style="color:#f59e0b;">🔒 Riêng: ${escHtml(o.target_name)}</small>` : '';
       const isSelf = Boolean(actorId && actorId === proposerIdStr);
       const wrongTarget = Boolean(targetIdStr && actorId && actorId !== targetIdStr);
+      const partyCol = (o.status === 'COMPLETED' && o.acceptor_name)
+        ? `<strong>${escHtml(o.proposer_name)}</strong> <span style="color:#7dd3fc;">⇄</span> <strong>${escHtml(o.acceptor_name)}</strong><br><small style="color:#64748b;">${escHtml(proposerIdStr)} ⇄ ${escHtml(o.acceptor_id_str)}</small>`
+        : `${escHtml(o.proposer_name)}${targetTxt}<br><small style="color:#64748b;">${escHtml(proposerIdStr)}</small>`;
       const actHtml = o.status === 'OPEN'
         ? `<div style="display:flex; gap:6px; flex-wrap:wrap;">
             <button type="button" class="btn-inline buy" ${(isSelf || wrongTarget) ? 'disabled title="Không phù hợp tài khoản đang chọn"' : ''} onclick="adminAcceptOrb(${o.trade_id})">🤝 Khớp Lệnh</button>
             <button type="button" class="btn-inline cancel" onclick="adminCancelOrb(${o.trade_id})">❌ Hủy (Admin)</button>
            </div>`
-        : `<span style="color:#94a3b8; font-size:12px;">Đã đóng</span>`;
+        : (o.status === 'COMPLETED'
+            ? `<div style="color:#7dd3fc; font-size:12px; font-weight:700;">${escHtml(o.proposer_name)} ⇄ ${escHtml(o.acceptor_name || 'Đối tác')}</div>
+               ${(o.proposer_tax || o.acceptor_tax) ? `<small style="color:#94a3b8;">Thuế: ${o.proposer_tax || 0}/${o.acceptor_tax || 0} mảnh</small>` : ''}`
+            : `<span style="color:#94a3b8; font-size:12px;">Đã hủy</span>`);
       return `
         <tr class="${flashCls}">
           <td><strong>🔮 Đổi Mảnh</strong> <code style="color:#94a3b8;">#${o.trade_id}</code></td>
           <td>${itemCell}</td>
-          <td>${escHtml(o.proposer_name)}${targetTxt}<br><small style="color:#64748b;">${escHtml(proposerIdStr)}</small></td>
+          <td>${partyCol}</td>
           <td style="font-weight:800; color:#7dd3fc;">Đổi 1:1 (${o.amount} mảnh)</td>
-          <td><span class="badge-st ${escHtml(o.status)}">${escHtml(o.status)}</span><br><small style="color:#94a3b8;">${escHtml(o.created_at_str)}</small></td>
+          <td><span class="badge-st ${escHtml(o.status)}">${escHtml(o.status)}</span><br><small style="color:#94a3b8;">${escHtml(o.status === 'COMPLETED' && o.completed_at_str ? o.completed_at_str : o.created_at_str)}</small></td>
           <td>${actHtml}</td>
         </tr>`;
     }
@@ -832,7 +1252,7 @@ function renderAdminTrades() {
 
   wrap.innerHTML = `
     <table>
-      <thead><tr><th>Loại / Mã</th><th>Vật Phẩm Giao Dịch</th><th>Người Đăng</th><th>Giá / Đổi</th><th>Trạng Thái</th><th>Thao Tác Nhanh</th></tr></thead>
+      <thead><tr><th>Loại / Mã</th><th>Vật Phẩm Giao Dịch</th><th>Các Bên Tham Gia</th><th>Giá / Đổi</th><th>Trạng Thái</th><th>Chi Tiết / Thao Tác</th></tr></thead>
       <tbody>${trs}</tbody>
     </table>`;
 }
@@ -912,7 +1332,6 @@ async function refreshAdminTrades(detectNew = true) {
 }
 
 function startAdminLivePoller() {
-  // Web Worker timer is NOT throttled by Chrome in background/minimized tabs & never gets buffered by Nginx!
   try {
     const blob = new Blob([
       'setInterval(() => postMessage(1), 3000);'
@@ -986,10 +1405,29 @@ async function adminCancelOrb(tradeId) {
   showTradeToast(res.message, true);
 }
 
-(function initAdminTradeCenter() {
+(function initAdminDashboard() {
   const savedActor = localStorage.getItem('dr_admin_trade_actor') || '{{ selected_uid }}';
   const sel = document.getElementById('trade-actor-select');
   if (sel && savedActor) sel.value = savedActor;
+
+  const urlParams = new URLSearchParams(window.location.search);
+  const urlTab = urlParams.get('tab');
+  const initialTab = urlTab || SERVER_ACTIVE_TAB || localStorage.getItem('dr_admin_active_tab') || 'trades';
+  switchAdminTab(initialTab);
+
+  // Initialize initial ledger summary from SSR rows
+  const initEntries = {{ ledger | tojson }};
+  const initSum = { gold: { in: 0, out: 0 }, gems: { in: 0, out: 0 }, food: { in: 0, out: 0 } };
+  for (const e of initEntries) {
+    const c = e.currency;
+    const d = Number(e.delta || 0);
+    if (initSum[c]) {
+      if (d >= 0) initSum[c].in += d;
+      else initSum[c].out += Math.abs(d);
+    }
+  }
+  renderLedgerSummary(initEntries, initSum);
+
   syncNotifButtons();
   refreshAdminTrades(false).then(() => startAdminLivePoller());
 })();

@@ -927,7 +927,7 @@ async def api_portal_sell_dragon(request: Request) -> JSONResponse:
     return JSONResponse(
         {
             "ok": True,
-            "message": f"Đã treo bán Rồng #{res['species_id']} {res['name_vi']} Lv.{res['level']} giá {res['price_amount']:,} {icon} (phí đăng 5,000 🪙 • Mã #{res['listing_id']})!",
+            "message": f"Đã treo bán Rồng #{res['species_id']} {res['name_vi']} Lv.{res['level']} giá {res['price_amount']:,} {icon} (phí đăng {res['listing_fee_gold']:,} 🪙 • Mã #{res['listing_id']})!",
             "result": res,
             "snapshot": snap,
         }
@@ -960,7 +960,7 @@ async def api_portal_sell_food(request: Request) -> JSONResponse:
     return JSONResponse(
         {
             "ok": True,
-            "message": f"Đã treo bán {res['food_amount']:,} 🍖 giá {res['price_amount']:,} {icon} (Mã #{res['listing_id']})!",
+            "message": f"Đã treo bán {res['food_amount']:,} 🍖 giá {res['price_amount']:,} {icon} (phí đăng {res['listing_fee_gold']:,} 🪙 • Mã #{res['listing_id']})!",
             "result": res,
             "snapshot": snap,
         }
@@ -983,10 +983,11 @@ async def api_portal_accept_orb(request: Request, trade_id: int) -> JSONResponse
         await db.close()
     g_sp = catalog.dragons.get(res["give_species_id"])
     w_sp = catalog.dragons.get(res["want_species_id"])
+    tax_note = f" (thuế sàn {res['acceptor_tax']} mảnh)" if res.get("acceptor_tax", 0) > 0 else ""
     return JSONResponse(
         {
             "ok": True,
-            "message": f"Khớp lệnh #{trade_id} thành công: nhận {res['amount']}x {g_sp.name_vi if g_sp else res['give_species_id']} (đưa {res['amount']}x {w_sp.name_vi if w_sp else res['want_species_id']})!",
+            "message": f"Khớp lệnh #{trade_id} với {res['proposer_name']} thành công: nhận {res['acceptor_net']}/{res['amount']}x {g_sp.name_vi if g_sp else res['give_species_id']}{tax_note} (đưa {res['amount']}x {w_sp.name_vi if w_sp else res['want_species_id']})!",
             "result": res,
             "snapshot": snap,
         }

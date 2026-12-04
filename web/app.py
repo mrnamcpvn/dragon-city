@@ -40,6 +40,7 @@ from bot.engine.harvest_guard import (
     get_harvest_audit_logs,
     get_harvest_suspects,
 )
+from bot.engine.ledger_labels import LEDGER_CATEGORIES, query_ledger_entries
 from bot.engine.wild_spawn import get_wild_audit_logs
 from bot.engine.world_boss_engine import _vn_day_key
 from web.counter_guide import build_counter_guide_context
@@ -126,9 +127,26 @@ async def logout():
 
 
 @app.get("/admin", response_class=HTMLResponse)
-async def admin_dashboard(request: Request, msg: str = "", err: str = "", selected_uid: str = ""):
+async def admin_dashboard(
+    request: Request,
+    msg: str = "",
+    err: str = "",
+    selected_uid: str = "",
+    tab: str = "",
+    ledger_uid: str = "",
+    ledger_currency: str = "",
+    ledger_direction: str = "",
+    ledger_category: str = "all",
+    ledger_q: str = "",
+    ledger_limit: int = 80,
+):
     if not _is_authed(request):
         return RedirectResponse(url="/login", status_code=303)
+
+    valid_tabs = {"trades", "ledger", "players", "security", "events"}
+    active_tab = tab.strip().lower() if tab.strip().lower() in valid_tabs else "trades"
+    parsed_luid = int(ledger_uid.strip()) if ledger_uid.strip().isdigit() else None
+    safe_limit = max(20, min(200, int(ledger_limit or 80)))
 
     catalog = load_catalog(settings.data_dir, active_phase=settings.active_phase)
     db = await open_db(_get_db_path(request))
@@ -150,14 +168,15 @@ async def admin_dashboard(request: Request, msg: str = "", err: str = "", select
         )
         players = [dict(r) for r in await p_cur.fetchall()]
 
-        l_cur = await db.execute(
-            """
-            SELECT l.*, p.username FROM currency_ledger l
-            LEFT JOIN players p ON p.user_id = l.user_id
-            ORDER BY l.tx_id DESC LIMIT 25
-            """
+        ledger = await query_ledger_entries(
+            db,
+            user_id=parsed_luid,
+            currency=ledger_currency.strip().lower() or None,
+            direction=ledger_direction.strip().lower() or None,
+            category=ledger_category.strip().lower() or "all",
+            q=ledger_q,
+            limit=safe_limit,
         )
-        ledger = [dict(r) for r in await l_cur.fetchall()]
 
         active_race = await get_active_race(db)
         if active_race:
@@ -187,6 +206,16 @@ async def admin_dashboard(request: Request, msg: str = "", err: str = "", select
         {
             "players": players,
             "ledger": ledger,
+            "ledger_categories": LEDGER_CATEGORIES,
+            "ledger_filters": {
+                "user_id": ledger_uid.strip(),
+                "currency": ledger_currency.strip().lower(),
+                "direction": ledger_direction.strip().lower(),
+                "category": ledger_category.strip().lower() or "all",
+                "q": ledger_q.strip(),
+                "limit": safe_limit,
+            },
+            "active_tab": active_tab,
             "wild_audit": wild_audit,
             "harvest_audit": harvest_audit,
             "harvest_suspects": harvest_suspects,
@@ -200,6 +229,54 @@ async def admin_dashboard(request: Request, msg: str = "", err: str = "", select
             "err": err,
             "counter": counter_ctx,
         },
+    )
+
+
+@app.get("/admin/api/ledger")
+async def admin_api_ledger(
+    request: Request,
+    user_id: str = "",
+    currency: str = "",
+    direction: str = "",
+    category: str = "all",
+    q: str = "",
+    limit: int = 80,
+):
+    if not _is_authed(request):
+        return JSONResponse({"ok": False, "error": "Unauthorized"}, status_code=401)
+    parsed_uid = int(user_id.strip()) if user_id.strip().isdigit() else None
+    safe_limit = max(10, min(200, int(limit or 80)))
+    db = await open_db(_get_db_path(request))
+    try:
+        entries = await query_ledger_entries(
+            db,
+            user_id=parsed_uid,
+            currency=currency.strip().lower() or None,
+            direction=direction.strip().lower() or None,
+            category=category.strip().lower() or "all",
+            q=q,
+            limit=safe_limit,
+        )
+    finally:
+        await db.close()
+
+    by_curr: dict[str, dict[str, int]] = {
+        "gold": {"in": 0, "out": 0},
+        "gems": {"in": 0, "out": 0},
+        "food": {"in": 0, "out": 0},
+    }
+    for e in entries:
+        c = str(e.get("currency") or "")
+        d = int(e.get("delta") or 0)
+        if c in by_curr:
+            if d >= 0:
+                by_curr[c]["in"] += d
+            else:
+                by_curr[c]["out"] += abs(d)
+
+    return JSONResponse(
+        {"ok": True, "entries": entries, "total": len(entries), "summary": by_curr},
+        headers={"Cache-Control": "no-store"},
     )
 
 
@@ -241,11 +318,11 @@ async def admin_grant_currency(
             else:
                 vip_msg = f"+|+VIP+{vres['new_vip_level']}+(Tổng+donate:+{vres['donated_gems']:,}+💎)"
         return RedirectResponse(
-            url=f"/admin?selected_uid={target_uid}&msg=Đã+cập+nhật+{delta:+d}+{currency}+cho+{uname}+({target_uid})+-+Số+dư:+{new_bal:,}{vip_msg}",
+            url=f"/admin?tab=ledger&selected_uid={target_uid}&msg=Đã+cập+nhật+{delta:+d}+{currency}+cho+{uname}+({target_uid})+-+Số+dư:+{new_bal:,}{vip_msg}",
             status_code=303,
         )
     except (ValueError, InsufficientFundsError, DuplicateTransactionError) as exc:
-        return RedirectResponse(url=f"/admin?selected_uid={target_uid}&err={exc}", status_code=303)
+        return RedirectResponse(url=f"/admin?tab=ledger&selected_uid={target_uid}&err={exc}", status_code=303)
     finally:
         await db.close()
 
@@ -258,7 +335,7 @@ async def admin_sync_vip(request: Request):
     try:
         synced = await backfill_vip_from_ledger(db)
         return RedirectResponse(
-            url=f"/admin?msg=Đã+đồng+bộ+VIP+từ+sổ+cái+cho+{len(synced)}+người+chơi+đã+donate!",
+            url=f"/admin?tab=players&msg=Đã+đồng+bộ+VIP+từ+sổ+cái+cho+{len(synced)}+người+chơi+đã+donate!",
             status_code=303,
         )
     finally:
@@ -304,7 +381,7 @@ async def admin_grant_dragon(
         await db.execute("COMMIT")
         sp = catalog.dragons[sid]
         return RedirectResponse(
-            url=f"/admin?selected_uid={target_uid}&msg=Đã+tặng+{sp.name_vi}+Lv.{lv}+{st}★+cho+{uname}+({target_uid})",
+            url=f"/admin?tab=players&selected_uid={target_uid}&msg=Đã+tặng+{sp.name_vi}+Lv.{lv}+{st}★+cho+{uname}+({target_uid})",
             status_code=303,
         )
     finally:
@@ -337,7 +414,7 @@ async def admin_grant_orbs(
         total = await grant_orbs_in_tx(db, target_uid, sid, amount)
         await db.execute("COMMIT")
         return RedirectResponse(
-            url=f"/admin?selected_uid={target_uid}&msg=Đã+cấp+{amount}+Mảnh+#{sid}+cho+{uname}+({target_uid})+-+Tổng:+{total}",
+            url=f"/admin?tab=players&selected_uid={target_uid}&msg=Đã+cấp+{amount}+Mảnh+#{sid}+cho+{uname}+({target_uid})+-+Tổng:+{total}",
             status_code=303,
         )
     finally:
@@ -357,11 +434,11 @@ async def admin_start_race(
     try:
         res = await start_heroic_race(db, season_no, heroic_species_id.zfill(3), duration_days)
         return RedirectResponse(
-            url=f"/admin?msg=Đã+mở+Heroic+Race+Mùa+#{res['season_no']}",
+            url=f"/admin?tab=events&msg=Đã+mở+Heroic+Race+Mùa+#{res['season_no']}",
             status_code=303,
         )
     except Exception as exc:
-        return RedirectResponse(url=f"/admin?err={exc}", status_code=303)
+        return RedirectResponse(url=f"/admin?tab=events&err={exc}", status_code=303)
     finally:
         await db.close()
 
@@ -375,11 +452,11 @@ async def admin_settle_race(request: Request, race_id: int = Form(...)):
     try:
         res = await settle_heroic_race(db, catalog, race_id)
         return RedirectResponse(
-            url=f"/admin?msg=Đã+chốt+sổ+Heroic+Race+#{race_id}+({len(res['payouts'])}+người+nhận+thưởng)",
+            url=f"/admin?tab=events&msg=Đã+chốt+sổ+Heroic+Race+#{race_id}+({len(res['payouts'])}+người+nhận+thưởng)",
             status_code=303,
         )
     except Exception as exc:
-        return RedirectResponse(url=f"/admin?err={exc}", status_code=303)
+        return RedirectResponse(url=f"/admin?tab=events&err={exc}", status_code=303)
     finally:
         await db.close()
 
@@ -411,12 +488,12 @@ async def admin_alliance_assign(
             note = f"Đã xếp {res['target_name']} ({target_uid}) vào {res['alliance_name']} ({rs.name_vi})"
         from urllib.parse import quote_plus
         return RedirectResponse(
-            url=f"/admin?selected_uid={target_uid}&msg={quote_plus(note)}",
+            url=f"/admin?tab=players&selected_uid={target_uid}&msg={quote_plus(note)}",
             status_code=303,
         )
     except Exception as exc:
         from urllib.parse import quote_plus
-        return RedirectResponse(url=f"/admin?err={quote_plus(str(exc))}", status_code=303)
+        return RedirectResponse(url=f"/admin?tab=players&err={quote_plus(str(exc))}", status_code=303)
     finally:
         await db.close()
 
@@ -451,8 +528,8 @@ async def admin_harvest_guard_action(
             note = f"Đã bật bắt buộc CAPTCHA cho lượt thu hoạch kế tiếp của tài khoản {target_uid}"
         else:
             note = f"Đã khóa/ban tạm {res['duration_label']} (thu hoạch & săn rồng lạc) cho tài khoản {target_uid}"
-        return RedirectResponse(url=f"/admin?msg={quote_plus(note)}", status_code=303)
+        return RedirectResponse(url=f"/admin?tab=security&msg={quote_plus(note)}", status_code=303)
     except Exception as exc:
-        return RedirectResponse(url=f"/admin?err={quote_plus(str(exc))}", status_code=303)
+        return RedirectResponse(url=f"/admin?tab=security&err={quote_plus(str(exc))}", status_code=303)
     finally:
         await db.close()
