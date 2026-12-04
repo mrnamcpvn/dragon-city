@@ -691,9 +691,15 @@
 
 /* Responsive fallback for narrow mobile screens */
 @media (max-width: 820px) {
-  .wg-viewport { aspect-ratio: auto; min-height: 0; max-height: none; padding: 14px; }
-  .wg-hud-top, .wg-hud-bottom { position: relative; top: auto; bottom: auto; left: auto; right: auto; margin-bottom: 12px; }
-  .wg-world-layer { position: relative; display: grid; grid-template-columns: repeat(2, 1fr); gap: 18px; padding: 28px 4px 12px; }
-  .wg-plot-anchor, .wg-farm-anchor { position: relative; left: auto !important; top: auto !important; transform: none !important; }
+  .wg-viewport { aspect-ratio: auto; min-height: 0; max-height: none; padding: 12px; }
+  .wg-backdrop { background-size: cover; }
+  .wg-hud-top, .wg-hud-bottom { position: relative; top: auto; bottom: auto; left: auto; right: auto; margin-bottom: 10px; flex-wrap: wrap; }
+  .wg-hud-left { width: 100%; }
+  .wg-island-strip { width: 100%; flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; }
+  .wg-island-strip::-webkit-scrollbar { display: none; }
+  .wg-isl-chip { flex-shrink: 0; white-space: nowrap; }
+  .wg-hud-actions { width: 100%; flex-wrap: wrap; justify-content: flex-start; }
+  .wg-world-layer { position: relative; display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; padding: 14px 2px 10px; }
+  .wg-plot-anchor, .wg-farm-anchor { position: relative; left: auto !important; top: auto !important; width: 100% !important; transform: none !important; }
   .wg-habitat { width: 100%; }
 }
