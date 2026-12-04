@@ -98,7 +98,7 @@ async def get_player_team(
             slots[idx] = by_uid[duid]
             ordered.append(by_uid[duid])
 
-    total_cp = sum(calc_dragon_power(d["stats"]) for d in ordered)
+    total_cp = sum(calc_dragon_power(d["stats"], crit_pct=d.get("crit_pct", 0.0)) for d in ordered)
     return {
         "has_custom_team": len(ordered) > 0,
         "slots": slots,

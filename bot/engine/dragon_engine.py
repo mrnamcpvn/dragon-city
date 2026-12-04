@@ -8,14 +8,22 @@ import aiosqlite
 
 from bot.engine.catalog import (
     GameCatalog,
+    MAX_BASE_LEVEL,
     MAX_LEVEL,
     RARITY_META,
     calc_stats,
     get_evolution_stage,
 )
 from bot.engine.economy import mutate_currency_in_tx
+from bot.engine.endgame_engine import (
+    calc_dragon_shrine_bonus,
+    get_active_gold_buffs,
+    get_player_shrines,
+    get_players_shrines_map,
+)
 from bot.engine.perk_rank_engine import (
     apply_rank_and_perk_stats,
+    extract_crit_chance_pct,
     get_dragons_rank_perk_map,
 )
 from bot.engine.skill_engine import get_dragons_skills_map
@@ -47,9 +55,11 @@ def food_cost_for_next_level(current_level: int) -> int:
     return int(round(35 * (lv ** 2.38)))
 
 
-def calc_dragon_power(stats: dict[str, int]) -> int:
-    """Combat Power (Lực Chiến) index for a dragon based on effective HP/ATK/SPD."""
-    return int(round(stats["hp"] * 0.25 + stats["atk"] * 1.8 + stats["spd"] * 15))
+def calc_dragon_power(stats: dict[str, int], crit_pct: float = 0.0) -> int:
+    """Combat Power (Lực Chiến) index for a dragon based on effective HP/ATK/SPD + Bloodline Crit."""
+    base_cp = stats["hp"] * 0.25 + stats["atk"] * 1.8 + stats["spd"] * 15
+    crit_mult = 1.0 + max(0.0, float(crit_pct)) * 0.60
+    return int(round(base_cp * crit_mult))
 
 
 async def get_dragon_leaderboards(
@@ -73,6 +83,7 @@ async def get_dragon_leaderboards(
     )
     rows = await cur.fetchall()
     rp_map = await get_dragons_rank_perk_map(db, [str(r["dragon_uid"]) for r in rows])
+    shrines_by_user = await get_players_shrines_map(db, [int(r["user_id"]) for r in rows])
 
     all_dragons: list[dict[str, Any]] = []
     by_user: dict[int, dict[str, Any]] = {}
@@ -86,13 +97,23 @@ async def get_dragon_leaderboards(
         st = int(r["stars"])
         shiny = bool(r["is_shiny"])
         duid = str(r["dragon_uid"])
-        rp = rp_map.get(duid, {"kills": 0, "perks": []})
-        stats = apply_rank_and_perk_stats(calc_stats(sp, lv, st), kills=rp["kills"], perks=rp["perks"])
-        power = calc_dragon_power(stats)
-        stage = get_evolution_stage(lv)
         uid = int(r["user_id"])
+        rp = rp_map.get(duid, {"kills": 0, "unlocked_tier": 1, "perks": [], "tempering": {}})
+        shrine_bonus = calc_dragon_shrine_bonus(sp.elements, shrines_by_user.get(uid))
+        stats = apply_rank_and_perk_stats(
+            calc_stats(sp, lv, st),
+            kills=rp["kills"],
+            perks=rp["perks"],
+            unlocked_tier=rp.get("unlocked_tier", 1),
+            tempering=rp.get("tempering"),
+            shrine_bonus_pct=shrine_bonus,
+        )
+        crit_pct = extract_crit_chance_pct(rp.get("tempering"))
+        power = calc_dragon_power(stats, crit_pct=crit_pct)
+        stage = get_evolution_stage(lv)
         uname = r["username"] or f"Player {uid}"
         rmeta = RARITY_META[sp.rarity]
+        rk = rp.get("rank")
 
         entry = {
             "dragon_uid": r["dragon_uid"],
@@ -110,6 +131,13 @@ async def get_dragon_leaderboards(
             "hp": stats["hp"],
             "atk": stats["atk"],
             "spd": stats["spd"],
+            "crit_pct": int(round(crit_pct * 100)),
+            "rank_code": rk.code if rk else "UNRANKED",
+            "rank_major_key": rk.major_key if rk else "unranked",
+            "rank_name_vi": rk.name_vi if rk else "Tân Binh",
+            "rank_short": rk.short_label if rk else "",
+            "rank_division_roman": rk.division_roman if rk else "",
+            "rank_color": rk.color_primary if rk else "#64748b",
             "sprite": f"/assets/dragons/{sp.id}_{sp.slug}/{stage}.webp",
         }
         all_dragons.append(entry)
@@ -182,8 +210,9 @@ async def get_dragon_leaderboards(
     }
 
 
-def total_food_cost(from_level: int, levels_to_add: int) -> int:
-    target = min(MAX_LEVEL, from_level + max(0, levels_to_add))
+def total_food_cost(from_level: int, levels_to_add: int, level_cap: int = MAX_LEVEL) -> int:
+    cap = max(MAX_BASE_LEVEL, min(MAX_LEVEL, int(level_cap or MAX_LEVEL)))
+    target = min(cap, from_level + max(0, levels_to_add))
     return sum(food_cost_for_next_level(lv) for lv in range(from_level, target))
 
 
@@ -208,15 +237,38 @@ async def list_player_dragons(
         [{"dragon_uid": r["dragon_uid"], "species_id": r["species_id"]} for r in rows],
     )
     rp_map = await get_dragons_rank_perk_map(db, [str(r["dragon_uid"]) for r in rows])
+    shrines = await get_player_shrines(db, user_id)
+    gold_buffs = await get_active_gold_buffs(db, user_id)
+    war_mult = 1.10 if "blessing_war" in gold_buffs else 1.0
+
     out = []
     for r in rows:
         sp = catalog.dragons[r["species_id"]]
         lv = int(r["level"])
+        lcap = max(MAX_BASE_LEVEL, int(r["level_cap"] or MAX_BASE_LEVEL))
         st = int(r["stars"])
         duid = str(r["dragon_uid"])
         eff_skills, eff_levels = skills_map.get(duid, (list(sp.skills), [1, 1, 1, 1]))
-        rp = rp_map.get(duid, {"kills": 0, "rank": None, "perks": []})
-        eff_stats = apply_rank_and_perk_stats(calc_stats(sp, lv, st), kills=rp["kills"], perks=rp["perks"])
+        rp = rp_map.get(
+            duid,
+            {
+                "kills": 0,
+                "unlocked_tier": 1,
+                "rank": None,
+                "perks": [],
+                "tempering": {"hp_lv": 0, "atk_lv": 0, "spd_lv": 0, "crit_lv": 0},
+            },
+        )
+        shrine_bonus = calc_dragon_shrine_bonus(sp.elements, shrines)
+        eff_stats = apply_rank_and_perk_stats(
+            calc_stats(sp, lv, st),
+            kills=rp["kills"],
+            perks=rp["perks"],
+            unlocked_tier=rp.get("unlocked_tier", 1),
+            tempering=rp.get("tempering"),
+            shrine_bonus_pct=shrine_bonus,
+        )
+        crit_pct = extract_crit_chance_pct(rp.get("tempering"))
         out.append(
             {
                 "stable_id": int(r["stable_id"]),
@@ -227,6 +279,7 @@ async def list_player_dragons(
                 "rarity": sp.rarity,
                 "elements": sp.elements,
                 "level": lv,
+                "level_cap": lcap,
                 "stars": st,
                 "stage": get_evolution_stage(lv),
                 "is_shiny": bool(r["is_shiny"]),
@@ -236,11 +289,16 @@ async def list_player_dragons(
                 "status": r["status"],
                 "stats": eff_stats,
                 "kills": int(rp["kills"]),
+                "unlocked_tier": int(rp.get("unlocked_tier", 1)),
                 "rank": rp["rank"],
                 "perks": list(rp["perks"]),
+                "tempering": dict(rp.get("tempering") or {"hp_lv": 0, "atk_lv": 0, "spd_lv": 0, "crit_lv": 0}),
+                "shrine_bonus_pct": shrine_bonus,
+                "crit_pct": crit_pct,
+                "war_blessing_mult": war_mult,
                 "skills": eff_skills,
                 "skill_levels": eff_levels,
-                "next_level_food": food_cost_for_next_level(lv),
+                "next_level_food": food_cost_for_next_level(lv) if lv < lcap else 0,
             }
         )
     return out
@@ -317,12 +375,17 @@ async def feed_dragon(
             raise ValueError("Không tìm thấy con rồng này.")
 
         old_lv = int(row["level"])
-        if old_lv >= MAX_LEVEL:
-            raise ValueError(f"Rồng đã đạt trần cấp tối đa Lv.{MAX_LEVEL}! Hãy Nâng Sao (Empower) để mạnh thêm.")
+        level_cap = max(MAX_BASE_LEVEL, min(MAX_LEVEL, int(row["level_cap"] or MAX_BASE_LEVEL)))
+        if old_lv >= level_cap:
+            if level_cap < MAX_LEVEL:
+                raise ValueError(
+                    f"Rồng đã chạm trần Lv.{level_cap}! Hãy dùng Đột Phá Cực Hạn (tối đa Lv.{MAX_LEVEL}) trong mục Nâng Cấp Rồng."
+                )
+            raise ValueError(f"Rồng đã đạt trần cấp tối đa Lv.{MAX_LEVEL}! Hãy Rèn Huyết Mạch hoặc Nâng Sao để mạnh thêm.")
 
-        actual_add = min(levels, MAX_LEVEL - old_lv)
+        actual_add = min(levels, level_cap - old_lv)
         new_lv = old_lv + actual_add
-        cost = total_food_cost(old_lv, actual_add)
+        cost = total_food_cost(old_lv, actual_add, level_cap=level_cap)
 
         new_food = await mutate_currency_in_tx(
             db, user_id, "food", -cost, reason=f"feed:{dragon_uid}:{old_lv}->{new_lv}", ts=ts

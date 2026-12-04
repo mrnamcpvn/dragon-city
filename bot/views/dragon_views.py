@@ -57,16 +57,20 @@ def _png_file(data: bytes, filename: str) -> discord.File:
     return discord.File(io.BytesIO(data), filename=filename)
 
 
-def next_feed_milestone_delta(level: int) -> tuple[int, int]:
+def next_feed_milestone_delta(level: int, level_cap: int = 40) -> tuple[int, int]:
     """Return (levels_to_add, target_level) for 1-click evolution/milestone feeding."""
     lv = max(1, int(level))
-    if lv >= MAX_LEVEL:
-        return (0, MAX_LEVEL)
+    cap = max(40, min(MAX_LEVEL, int(level_cap or 40)))
+    if lv >= cap:
+        return (0, cap)
     if lv < 10:
         return (10 - lv, 10)
     if lv < 25:
         return (25 - lv, 25)
-    target = min(MAX_LEVEL, lv + 10)
+    if lv < 40:
+        target = min(40, lv + 10)
+        return (target - lv, target)
+    target = min(cap, lv + 5)
     return (target - lv, target)
 
 

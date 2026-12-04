@@ -1,0 +1,571 @@
+/* Chặng 3: Arena 3v3, World Boss, Dungeons, Roguelike Tower & Visual Battle Replay */
+(function () {
+  const { esc, fmtNum, fmtCountdown, toast, burst, apiJson } = window.DRFX;
+
+  let COMBAT_DATA = null;
+  let COMBAT_SUBTAB = 'arena';
+  let REPLAY_TIMER = null;
+  let COMBAT_TICK_ID = null;
+
+  window.stopBattleReplayTimer = function () {
+    if (REPLAY_TIMER) { clearInterval(REPLAY_TIMER); REPLAY_TIMER = null; }
+  };
+
+  function renderAuthGate() {
+    const root = document.getElementById('combat-hub-root');
+    if (!root) return;
+    root.innerHTML = `
+      <div class="world-gate-card">
+        <h2>⚔️ Đấu Trường 3v3, Boss Thế Giới, Phó Bản &amp; Tháp Mê Cung</h2>
+        <p style="color:#cbd5e1;font-size:13.5px;margin-bottom:16px;">Gõ lệnh <code>/web</code> trong Discord rồi đăng nhập để chiến đấu 3v3 kèm <b>Battle Replay trực quan từng hiệp</b>, đánh Boss Co-op, vượt Phó Bản &amp; leo Tháp Mê Cung!</p>
+        <div class="auth-bar" style="justify-content:center;">
+          <input id="otp-in-combat" class="otp-in" maxlength="6" placeholder="Nhập mã /web">
+          <button class="btn-sm" onclick="submitOtpLogin('otp-in-combat')">🔑 Đăng Nhập Ngay</button>
+        </div>
+      </div>`;
+  }
+
+  window.loadPortalCombat = async function loadPortalCombat() {
+    const root = document.getElementById('combat-hub-root');
+    if (!root) return;
+    const data = await apiJson('/api/portal/me/combat');
+    if (data.status === 401 || !data.ok) {
+      renderAuthGate();
+      return;
+    }
+    COMBAT_DATA = data;
+    renderCombatHub();
+    ensureCombatTimer();
+  };
+
+  function ensureCombatTimer() {
+    if (COMBAT_TICK_ID) clearInterval(COMBAT_TICK_ID);
+    COMBAT_TICK_ID = setInterval(() => {
+      document.querySelectorAll('[data-combat-cd]').forEach(el => {
+        const cur = Number(el.getAttribute('data-combat-cd') || 0);
+        if (cur <= 0) { el.textContent = 'Sẵn sàng'; return; }
+        const nxt = cur - 1;
+        el.setAttribute('data-combat-cd', String(nxt));
+        el.textContent = fmtCountdown(nxt);
+      });
+    }, 1000);
+  }
+
+  window.setCombatSubtab = function (sub) {
+    COMBAT_SUBTAB = sub;
+    renderCombatHub();
+  };
+
+  // ==================== CINEMATIC ANIMATED 3v3 BATTLE REPLAY MODAL ====================
+
+  window.openBattleReplayModal = function openBattleReplayModal(replay, headline, summaryMsg) {
+    if (REPLAY_TIMER) { clearInterval(REPLAY_TIMER); REPLAY_TIMER = null; }
+    const bg = document.getElementById('d-modal');
+    const body = document.getElementById('d-modal-body');
+    if (!bg || !body) return;
+    body.style.gridTemplateColumns = '1fr';
+
+    const frames = replay.frames || [];
+    let frameIdx = 0;
+    let speedMult = 1; // 1x or 2x
+
+    function scheduleNext() {
+      if (REPLAY_TIMER) { clearInterval(REPLAY_TIMER); REPLAY_TIMER = null; }
+      if (frames.length <= 1 || frameIdx >= frames.length - 1) return;
+      REPLAY_TIMER = setInterval(() => {
+        frameIdx += 1;
+        if (frameIdx >= frames.length - 1) {
+          clearInterval(REPLAY_TIMER);
+          REPLAY_TIMER = null;
+          frameIdx = frames.length - 1;
+        }
+        renderFrame(frameIdx);
+      }, speedMult === 2 ? 360 : 680);
+    }
+
+    body.innerHTML = `
+      <button class="close-btn" onclick="closeReplayModal()">✕</button>
+      <div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding-right:40px;">
+          <h2 style="font-family:var(--font-display);color:#fef0c7;margin:0;font-size:20px;">⚔️ ${esc(headline)}</h2>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <button type="button" id="replay-speed-btn" class="hud-mini-btn" onclick="toggleReplaySpeed()">⚡ Tốc độ 1x</button>
+            <span id="replay-turn-chip" class="hub-chip">Hiệp 1 / ${Math.max(1, frames.length)}</span>
+          </div>
+        </div>
+        <div id="replay-stage-dynamic"></div>
+        <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:10px;">
+          <button id="replay-skip-btn" class="btn-rpg empower" onclick="jumpFinalReplay()">⏩ Bỏ Qua Đến Kết Quả</button>
+          <button class="btn-sm" onclick="closeReplayModal()">Đóng</button>
+        </div>
+      </div>`;
+
+    function renderFrame(idx) {
+      const f = frames[idx] || null;
+      const prevF = idx > 0 ? frames[idx - 1] : null;
+      const isFinal = !f || idx >= frames.length - 1;
+      const p1Active = f ? f.p1_active : 0;
+      const p2Active = f ? f.p2_active : 0;
+
+      const calcDeltas = (units, snapArr, prevArr) => units.map((u, i) => {
+        const curHp = snapArr ? Math.max(0, Number(snapArr[i].hp)) : Math.max(0, Number(u.hp));
+        const oldHp = prevArr ? Math.max(0, Number(prevArr[i].hp)) : Math.max(0, Number(u.max_hp || u.hp));
+        return idx > 0 ? Math.max(0, oldHp - curHp) : 0;
+      });
+
+      const p1Deltas = calcDeltas(replay.p1_team, f ? f.p1 : null, prevF ? prevF.p1 : null);
+      const p2Deltas = calcDeltas(replay.p2_team, f ? f.p2 : null, prevF ? prevF.p2 : null);
+      const p1TookDmg = p1Deltas.some(d => d > 0);
+      const p2TookDmg = p2Deltas.some(d => d > 0);
+      const stageShakeCls = (p1TookDmg || p2TookDmg) ? 'is-shaking' : '';
+
+      // Detect active elemental beam direction & color + crit sound!
+      const turnLogs = (f && f.logs) ? f.logs.join(' ') : '';
+      const isCritTurn = /CHÍ MẠNG|CRIT|x1\.5|x2\.0/i.test(turnLogs);
+      let beamHtml = '';
+      if (idx > 0 && (p2TookDmg || p1TookDmg)) {
+        const dirCls = p2TookDmg ? 'beam-l2r' : 'beam-r2l';
+        const beamCol = isCritTurn ? '#fde047' : (p2TookDmg ? '#38bdf8' : '#f97316');
+        beamHtml = `<div class="combat-energy-beam ${dirCls} ${isCritTurn ? 'is-crit' : ''}" style="--beam-col:${beamCol};"></div>`;
+        if (window.DragonAudio) DragonAudio.play(isCritTurn ? 'crit' : 'hit');
+      }
+
+      const renderSide = (units, snapArr, prevArr, activeIdx, deltas, didAttack, sideDir) => units.map((u, i) => {
+        const snap = snapArr ? snapArr[i] : { hp: u.hp, max_hp: u.max_hp, alive: u.hp > 0, titan_shield: u.titan_shield };
+        const prevSnap = prevArr ? prevArr[i] : snap;
+        const hp = Math.max(0, Number(snap.hp));
+        const prevHp = Math.max(hp, Number(prevSnap.hp));
+        const maxHp = Math.max(1, Number(snap.max_hp || u.max_hp));
+        const pct = Math.min(100, Math.round((hp / maxHp) * 100));
+        const trailPct = Math.min(100, Math.round((prevHp / maxHp) * 100));
+        const barCls = pct <= 25 ? 'low' : (pct <= 55 ? 'mid' : '');
+        const actCls = (snap.alive && i === activeIdx) ? 'active-fighter' : (!snap.alive ? 'ko' : '');
+        const dmg = deltas[i] || 0;
+        const hitCls = dmg > 0 ? 'is-hit' : '';
+        const atkCls = (didAttack && snap.alive && i === activeIdx) ? (sideDir === 'right' ? 'is-attacking-right' : 'is-attacking-left') : '';
+        const isBig = dmg >= maxHp * 0.22 || (dmg > 0 && isCritTurn);
+        const dmgBadge = dmg > 0
+          ? `<span class="combat-dmg-pop ${isBig ? 'crit' : ''}">${isBig ? '⚡ CRIT! ' : ''}-${fmtNum(dmg)}</span>`
+          : '';
+        return `
+          <div class="fighter-card ${actCls} ${hitCls} ${atkCls}">
+            ${dmgBadge}
+            <img src="${esc(u.sprite)}" alt="${esc(u.name_vi)}" class="${u.is_shiny ? 'shiny-img' : ''}">
+            <div style="flex:1;min-width:0;">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:4px;">
+                <span style="font-weight:900;font-size:12.5px;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(u.name_vi)}</span>
+                <span style="font-size:11px;color:#fde047;">${snap.titan_shield ? '🛡️ ' : ''}Lv.${u.level}</span>
+              </div>
+              <div class="hp-track">
+                <div class="hp-trail" style="width:${trailPct}%"></div>
+                <div class="hp-fill ${barCls}" style="width:${pct}%"></div>
+              </div>
+              <div style="font-size:10.5px;color:#94a3b8;margin-top:2px;">❤️ ${fmtNum(hp)} / ${fmtNum(maxHp)} (${pct}%)</div>
+            </div>
+          </div>`;
+      }).join('');
+
+      const p1Html = renderSide(replay.p1_team, f ? f.p1 : null, prevF ? prevF.p1 : null, p1Active, p1Deltas, p2TookDmg, 'right');
+      const p2Html = renderSide(replay.p2_team, f ? f.p2 : null, prevF ? prevF.p2 : null, p2Active, p2Deltas, p1TookDmg, 'left');
+
+      const shownLogs = [];
+      for (let k = 0; k <= idx && k < frames.length; k++) {
+        (frames[k].logs || []).forEach(l => shownLogs.push(l));
+      }
+      const logsText = shownLogs.length ? shownLogs : (replay.logs || []);
+      const wonBanner = isFinal
+        ? `<div class="combat-victory-banner ${replay.winner_side === 1 ? 'won' : 'lost'}">
+             <div class="cvb-title">
+               ${replay.winner_side === 1 ? '🏆 CHIẾN THẮNG HUY HOÀNG!' : '💀 THẤT BẠI TRONG DANH DỰ'}
+             </div>
+             <div class="cvb-sub">${esc(summaryMsg)} • Tổng ${replay.turns} hiệp giao tranh</div>
+           </div>`
+        : '';
+
+      const turnChip = document.getElementById('replay-turn-chip');
+      if (turnChip) turnChip.textContent = `Hiệp ${Math.min(idx + 1, Math.max(1, frames.length))} / ${Math.max(1, frames.length)}`;
+      const skipBtn = document.getElementById('replay-skip-btn');
+      if (skipBtn) skipBtn.style.display = isFinal ? 'none' : '';
+      const spdBtn = document.getElementById('replay-speed-btn');
+      if (spdBtn) {
+        spdBtn.textContent = `⚡ Tốc độ ${speedMult}x`;
+        spdBtn.classList.toggle('active', speedMult === 2);
+      }
+
+      const dyn = document.getElementById('replay-stage-dynamic');
+      if (dyn) {
+        dyn.innerHTML = `
+          <div class="replay-arena-backdrop ${stageShakeCls}">
+            ${beamHtml}
+            <div class="replay-vs-grid" style="margin:0;position:relative;z-index:2;">
+              <div>
+                <div style="font-size:12px;font-weight:800;color:#6ee7b7;margin-bottom:6px;">🛡️ ${esc(replay.p1_name)}</div>
+                <div class="replay-side">${p1Html}</div>
+              </div>
+              <div style="display:flex;align-items:center;justify-content:center;">
+                <div class="arena-vs-badge" style="width:54px;height:54px;font-size:20px;">VS</div>
+              </div>
+              <div>
+                <div style="font-size:12px;font-weight:800;color:#fca5a5;margin-bottom:6px;">⚔️ ${esc(replay.p2_name)}</div>
+                <div class="replay-side">${p2Html}</div>
+              </div>
+            </div>
+          </div>
+          <div class="replay-log-box" id="replay-log-scroll">${logsText.map(l => `<div>${esc(l)}</div>`).join('')}</div>
+          ${wonBanner}`;
+      }
+
+      const logBox = document.getElementById('replay-log-scroll');
+      if (logBox) logBox.scrollTop = logBox.scrollHeight;
+
+      if (isFinal && idx > 0 && replay.winner_side === 1) {
+        if (window.DragonAudio) DragonAudio.play('ascend');
+        if (window.DragonFX) DragonFX.burst(body.querySelector('.combat-victory-banner') || body, '#fde047', 30);
+      }
+    }
+
+    window.toggleReplaySpeed = function () {
+      speedMult = speedMult === 1 ? 2 : 1;
+      if (window.DragonAudio) DragonAudio.play('click');
+      renderFrame(frameIdx);
+      scheduleNext();
+    };
+
+    window.jumpFinalReplay = function () {
+      if (REPLAY_TIMER) { clearInterval(REPLAY_TIMER); REPLAY_TIMER = null; }
+      frameIdx = Math.max(0, frames.length - 1);
+      renderFrame(frameIdx);
+    };
+
+    window.closeReplayModal = function () {
+      if (REPLAY_TIMER) { clearInterval(REPLAY_TIMER); REPLAY_TIMER = null; }
+      closeModal();
+    };
+
+    renderFrame(0);
+    bg.classList.add('open');
+    scheduleNext();
+  };
+
+  function renderCombatHub() {
+    const root = document.getElementById('combat-hub-root');
+    if (!root || !COMBAT_DATA) return;
+    const p = COMBAT_DATA.player;
+    const ar = COMBAT_DATA.arena;
+    const wb = COMBAT_DATA.world_boss;
+    const dg = COMBAT_DATA.dungeons;
+    const rog = COMBAT_DATA.roguelike;
+
+    const topHtml = `
+      <div class="sanctuary-subtabs" style="align-items:center;justify-content:space-between;">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="island-pill ${COMBAT_SUBTAB === 'arena' ? 'active' : ''}" onclick="setCombatSubtab('arena')">Đấu Trường 3v3</button>
+          <button class="island-pill ${COMBAT_SUBTAB === 'boss' ? 'active' : ''}" onclick="setCombatSubtab('boss')">Boss Thế Giới (${wb.hp_pct}%)</button>
+          <button class="island-pill ${COMBAT_SUBTAB === 'dungeon' ? 'active' : ''}" onclick="setCombatSubtab('dungeon')">Phó Bản Tuần</button>
+          <button class="island-pill ${COMBAT_SUBTAB === 'roguelike' ? 'active' : ''}" onclick="setCombatSubtab('roguelike')">Tháp Mê Cung</button>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <span class="hub-chip">ELO: <b>${fmtNum(p.arena_elo)}</b></span>
+          <span class="hub-chip">Thể Lực: <b>${ar.energy.energy}/${ar.energy.max_energy}</b></span>
+          <button class="btn-sm sec" onclick="loadPortalCombat()">Làm Mới</button>
+        </div>
+      </div>`;
+
+    if (COMBAT_SUBTAB === 'arena') {
+      const enRegen = ar.energy.energy < ar.energy.max_energy
+        ? `<span data-combat-cd="${ar.energy.next_regen_in_sec}">${fmtCountdown(ar.energy.next_regen_in_sec)}</span>`
+        : 'Đầy';
+
+      const teamPedestals = ar.team_ok
+        ? `<div class="arena-formation-pedestals">
+             ${ar.team_preview.map(d => `
+               <div class="arena-unit-pedestal">
+                 <img src="${esc(d.sprite)}" alt="${esc(d.name_vi)}" class="${d.is_shiny ? 'shiny-img' : ''}">
+                 <div class="arena-pad-ring"></div>
+                 <div class="arena-unit-tag" title="${esc(d.name_vi)}">${esc(d.name_vi)}</div>
+                 <div style="font-size:10.5px;color:#f6d58e;font-weight:700;margin-top:2px;">Lv.${d.level}${d.stars ? ' ' + d.stars + '★' : ''}</div>
+               </div>`).join('')}
+           </div>`
+        : `<div style="text-align:center;padding:18px;background:rgba(11,9,20,0.72);border-radius:14px;border:1px solid rgba(251,191,36,0.35);">
+             <div style="color:#fbbf24;font-size:13px;margin-bottom:10px;">${esc(ar.team_error)}</div>
+             <button class="btn-rpg empower" onclick="autoFixArenaTeam(this)">Auto Xếp Hợp Luật</button>
+           </div>`;
+
+      const oppCards = ar.opponents.map(o => `
+        <div class="opp-card">
+          <div>
+            <div style="font-family:var(--font-display);font-weight:700;color:#fff;font-size:16px;">${esc(o.username)}</div>
+            <div style="font-size:12px;color:#f6d58e;font-weight:700;">${fmtNum(o.arena_elo)} ELO</div>
+          </div>
+          <button class="btn-rpg empower" onclick="fightArenaPortal(${o.user_id}, this)">Thách Đấu</button>
+        </div>`).join('');
+
+      root.innerHTML = `
+        ${topHtml}
+        <div class="wg-stage-scene">
+          <div class="wg-stage-bg" style="background-image:url('/static/img/world/island_volcanic.webp');"></div>
+          <div class="wg-stage-scrim"></div>
+          <div class="wg-stage-inner">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:8px;">
+              <div>
+                <h2 style="font-family:var(--font-display);font-size:23px;color:#fef0c7;margin:0;">Đấu Trường 3v3 — Luật Tuần ${esc(ar.week_id)}: ${esc(ar.rule_name)}</h2>
+                <div style="font-size:12.5px;color:#d6d0e3;margin-top:3px;">${esc(ar.rule_desc)} • Hồi lượt: <b style="color:#f6d58e;">${enRegen}</b></div>
+              </div>
+              ${ar.energy.energy < ar.energy.max_energy ? `<button class="wg-cta-glass" onclick="refillArenaPortal(this)">Nạp Đầy Thể Lực (${ar.refill_gems} Gems)</button>` : ''}
+            </div>
+
+            <div class="arena-versus-stage">
+              <div>
+                <div style="text-align:center;font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#6ee7b7;margin-bottom:6px;">Đội Hình Của Bạn</div>
+                ${teamPedestals}
+              </div>
+
+              <div class="arena-vs-emblem">
+                <div class="arena-vs-badge">VS</div>
+              </div>
+
+              <div class="arena-bot-silhouette">
+                <div style="font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#fca5a5;">Đấu Tập Tức Thì</div>
+                <div style="font-family:var(--font-display);font-size:18px;color:#fef0c7;">Vệ Binh Đấu Trường</div>
+                <div class="arena-pad-ring enemy" style="margin:2px auto;"></div>
+                <div style="font-size:12px;color:#b6aec4;text-align:center;">Đấu 3v3 ngay với Bot ngang ELO kèm Battle Replay từng hiệp</div>
+                <button class="wg-cta-collect" onclick="fightArenaPortal(null, this)">Đánh Nhanh Bot Arena</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+          <h3 style="font-family:var(--font-display);font-size:18px;color:#fef0c7;margin:0;">Khiêu Chiến Đội Hình Người Chơi</h3>
+          <span style="font-size:12px;color:#94a3b8;">Hồi chiêu 30 phút/lần cùng 1 đối thủ</span>
+        </div>
+        <div class="bag-grid">${oppCards || '<div class="live-card">Chưa có đối thủ PvP khác.</div>'}</div>`;
+      return;
+    }
+
+    if (COMBAT_SUBTAB === 'boss') {
+      const lbRows = wb.leaderboard.map((r, i) => `
+        <tr><td>#${i + 1}</td><td><b>${esc(r.username)}</b></td><td style="color:#f6d58e;font-weight:800;">${fmtNum(r.total_damage)}</td><td>${r.attacks_used} lượt</td></tr>`).join('');
+      root.innerHTML = `
+        ${topHtml}
+        <div class="wg-stage-scene">
+          <div class="wg-stage-bg" style="background-image:url('/static/img/world/island_eclipse.webp');"></div>
+          <div class="wg-stage-scrim"></div>
+          <div class="wg-stage-inner">
+            <div class="boss-raid-grid">
+              <div class="boss-pedestal-stage">
+                <svg class="dc-rune-ring" style="width:220px;height:220px;color:${esc(wb.rarity_color)};opacity:0.32;" viewBox="0 0 160 160" fill="none" stroke="currentColor"><circle cx="80" cy="80" r="72" stroke-width="1.2" stroke-dasharray="5 6"/><circle cx="80" cy="80" r="54" stroke-width="1"/><polygon points="80,14 137,113 23,113" stroke-width="0.9"/><polygon points="80,146 23,47 137,47" stroke-width="0.9"/></svg>
+                <img src="${esc(wb.sprite)}" alt="${esc(wb.boss_name)}" style="filter:drop-shadow(0 16px 26px rgba(0,0,0,0.85)) drop-shadow(0 0 28px ${esc(wb.rarity_color)}99);">
+              </div>
+              <div>
+                <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+                  <div>
+                    <div style="font-size:11px;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;color:#f87171;">Boss Thế Giới Co-op Hôm Nay</div>
+                    <h2 style="font-family:var(--font-display);font-size:28px;color:#fef0c7;margin:2px 0 0;">${esc(wb.boss_name)}</h2>
+                  </div>
+                  <span class="rar-pill" style="background:${wb.status === 'DEFEATED' ? '#34d399' : '#ef4444'};color:#0b0912;font-weight:800;">${esc(wb.status)}</span>
+                </div>
+                <div style="font-size:12.5px;color:#d6d0e3;margin:8px 0;">
+                  Khắc chế x2.0 sát thương: ${wb.weak_elements.map(e => `<span class="el-mini" style="background:${esc(e.color)};">${esc(e.emoji)} ${esc(e.name_vi)}</span>`).join(' ') || 'Không'}
+                </div>
+                <div style="display:flex;justify-content:space-between;font-size:13px;margin-top:10px;font-variant-numeric:tabular-nums;">
+                  <span>Sinh Lực Boss: <b style="color:#fca5a5;">${fmtNum(wb.current_hp)} / ${fmtNum(wb.max_hp)}</b></span>
+                  <b style="color:#fef08a;">${wb.hp_pct}%</b>
+                </div>
+                <div class="boss-hp-shell"><div class="boss-hp-bar" style="width:${wb.hp_pct}%"></div></div>
+                <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+                  <span class="hub-chip">Sát thương của bạn: <b>${fmtNum(wb.my_damage)}</b></span>
+                  <span class="hub-chip">Lượt hôm nay: <b>${wb.attacks_left}/${wb.attacks_max}</b></span>
+                  ${wb.cooldown_left > 0 ? `<span class="hub-chip">Hồi lượt: <b data-combat-cd="${wb.cooldown_left}">${fmtCountdown(wb.cooldown_left)}</b></span>` : ''}
+                </div>
+                <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px;">
+                  ${wb.status === 'ACTIVE' ? `<button class="wg-cta-collect" ${wb.attacks_left <= 0 ? 'disabled' : ''} onclick="attackBossPortal(this)">Tấn Công Boss!</button>` : ''}
+                  ${wb.can_claim_clear ? `<button class="btn-rpg feed" onclick="claimBossClearPortal(this)">Nhận Quà Hạ Boss</button>` : ''}
+                  ${wb.already_claimed ? `<span class="hub-chip" style="color:#34d399;">Đã nhận quà hạ Boss hôm nay</span>` : ''}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="live-card">
+          <h2>Top Sát Thương Boss Hôm Nay</h2>
+          ${lbRows ? `<table><thead><tr><th>#</th><th>Người Chơi</th><th>Tổng Sát Thương</th><th>Số Lượt</th></tr></thead><tbody>${lbRows}</tbody></table>` : '<p style="color:#94a3b8;font-size:13px;">Chưa có ai tấn công Boss hôm nay.</p>'}
+        </div>`;
+      return;
+    }
+
+    if (COMBAT_SUBTAB === 'dungeon') {
+      const wingCards = dg.wings.map(w => {
+        const nxt = w.next_stage;
+        return `
+          <div class="coll-card ${w.completed ? 'claimed' : ''}">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <h3 style="font-size:16px;color:#fff;margin:0;">${esc(w.emoji)} ${esc(w.name_vi)}</h3>
+              <span style="font-weight:900;color:#fde047;">${w.cleared_stage}/${w.total_stages}</span>
+            </div>
+            <p style="font-size:12px;color:#94a3b8;">${esc(w.description_vi)}</p>
+            <div class="cap-bar"><div class="cap-fill" style="width:${Math.round((w.cleared_stage / w.total_stages) * 100)}%"></div></div>
+            ${nxt ? `
+              <div style="background:rgba(9,13,28,0.78);border-radius:12px;padding:10px;">
+                <div style="font-weight:800;color:#7dd3fc;font-size:13px;margin-bottom:6px;">Ải Kế Tiếp: ${esc(nxt.title_vi)}</div>
+                <div class="coll-portraits">${nxt.enemies.map(e => `
+                  <div class="coll-mini" title="${esc(e.name_vi)} Lv.${e.level}">
+                    <img src="${esc(e.sprite)}" alt="${esc(e.name_vi)}">
+                    <span>Lv.${e.level}</span>
+                  </div>`).join('')}
+                </div>
+                <div style="font-size:11.5px;color:#fde047;margin-top:6px;">🎁 +${fmtNum(nxt.gold_reward)} 🪙 • +${fmtNum(nxt.food_reward)} 🍖${nxt.orb_amount > 0 ? ` • +${nxt.orb_amount} Mảnh ${esc(nxt.orb_species_name)}` : ''}${nxt.gems_reward > 0 ? ` • +${nxt.gems_reward} 💎` : ''}</div>
+              </div>
+              <button class="btn-rpg empower" onclick="fightDungeonPortal('${esc(w.dungeon_id)}', this)">⚔️ Khiêu Chiến Ải!</button>
+            ` : `<button class="btn-rpg" disabled>✅ Đã Chinh Phục 6/6 Tuần Này</button>`}
+          </div>`;
+      }).join('');
+      root.innerHTML = `${topHtml}<div class="prog-grid">${wingCards}</div>`;
+      return;
+    }
+
+    // Roguelike Tower
+    const lbHtml = rog.leaderboard.map((r, i) => `
+      <tr><td>#${i + 1}</td><td><b>${esc(r.username)}</b></td><td style="color:#fde047;font-weight:800;">Tầng ${r.best_floor}</td></tr>`).join('');
+
+    const runBox = !rog.has_run
+      ? `<div class="live-card" style="text-align:center;padding:24px;">
+           <h3 style="color:#fde047;">🌀 Tháp Mê Cung Tuần ${esc(rog.week_id)}</h3>
+           <p style="color:#cbd5e1;font-size:13px;margin:8px 0 14px;">Leo từng tầng giữ nguyên HP, chọn 1/3 Thẻ Cổ Vật buff mạnh toàn đội! Kỷ lục tuần của bạn: <b>Tầng ${rog.best_floor_this_week}</b></p>
+           <button class="btn-hub-master" onclick="startRoguelikePortal(this)">🌀 Bắt Đầu Leo Từ Tầng 1</button>
+         </div>`
+      : `<div class="live-card" style="margin-bottom:16px;">
+           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+             <div>
+               <h3 style="color:#fde047;margin:0;">🌀 Đang ở Tầng ${rog.current_floor} • Trạng thái: ${esc(rog.status)}</h3>
+               <div style="font-size:12px;color:#cbd5e1;margin-top:4px;">Đã kiếm trong lượt: +${fmtNum(rog.total_gold_earned)} 🪙 • +${fmtNum(rog.total_food_earned)} 🍖 • Kỷ lục tuần: <b>Tầng ${rog.best_floor_this_week}</b></div>
+             </div>
+             <div style="display:flex;gap:8px;flex-wrap:wrap;">
+               ${rog.status === 'ACTIVE' || rog.status === 'READY' ? `<button class="btn-hub-master" onclick="fightRoguelikePortal(this)">⚔️ Đánh Tầng ${rog.current_floor}</button>` : ''}
+               ${rog.status === 'DEFEATED' ? `<button class="btn-rpg empower" onclick="startRoguelikePortal(this)">🔄 Leo Lại Từ Tầng 1</button>` : ''}
+             </div>
+           </div>
+           <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-top:12px;">
+             ${rog.team.map(u => {
+               const pct = Math.min(100, Math.round((u.hp / Math.max(1, u.max_hp)) * 100));
+               return `
+                 <div class="fighter-card ${u.hp <= 0 ? 'ko' : ''}">
+                   <img src="${esc(u.sprite)}" alt="${esc(u.name_vi)}">
+                   <div style="flex:1;min-width:0;">
+                     <div style="font-weight:800;font-size:12.5px;color:#fff;">${esc(u.name_vi)}</div>
+                     <div class="hp-track"><div class="hp-fill ${pct <= 25 ? 'low' : 'mid'}" style="width:${pct}%"></div></div>
+                     <div style="font-size:10.5px;color:#94a3b8;margin-top:2px;">${fmtNum(u.hp)} / ${fmtNum(u.max_hp)}</div>
+                   </div>
+                 </div>`;
+             }).join('')}
+           </div>
+           ${rog.relics.length ? `<div style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap;">${rog.relics.map(r => `<span class="hub-chip">${esc(r.emoji)} ${esc(r.name_vi)}</span>`).join('')}</div>` : ''}
+           ${rog.status === 'PICK_RELIC' && rog.pending_relics.length ? `
+             <h4 style="color:#c084fc;margin-top:14px;">🃏 Chọn 1 Trong 3 Thẻ Cổ Vật Để Tiến Lên Tầng ${rog.current_floor + 1}:</h4>
+             <div class="relic-pick-grid">
+               ${rog.pending_relics.map(r => `
+                 <div class="relic-card" onclick="pickRoguelikeRelicPortal('${esc(r.relic_id)}', this)">
+                   <div style="font-size:28px;margin-bottom:4px;">${esc(r.emoji)}</div>
+                   <div style="font-weight:900;color:#fde047;font-size:14px;">${esc(r.name_vi)}</div>
+                   <div style="font-size:12px;color:#cbd5e1;margin-top:4px;">${esc(r.description_vi)}</div>
+                 </div>`).join('')}
+             </div>` : ''}
+         </div>`;
+
+    root.innerHTML = `
+      ${topHtml}
+      ${runBox}
+      <div class="live-card" style="margin-top:16px;">
+        <h3 style="color:#fde047;margin-bottom:8px;">🏆 BXH Tháp Mê Cung Tuần</h3>
+        ${lbHtml ? `<table><thead><tr><th>#</th><th>Người Chơi</th><th>Kỷ Lục</th></tr></thead><tbody>${lbHtml}</tbody></table>` : '<p style="color:#94a3b8;font-size:13px;">Chưa có ai ghi kỷ lục tuần này.</p>'}
+      </div>`;
+  }
+
+  window.fightArenaPortal = async function (targetUid, btn) {
+    const res = await apiJson('/api/portal/me/arena/fight', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ target_user_id: targetUid }),
+    });
+    if (!res.ok) { toast(res.error || 'Chưa thể xuất trận!', false); return; }
+    burst(btn, '⚔️', 10);
+    toast(res.message, res.won);
+    openBattleReplayModal(res.replay, 'Đấu Trường 3v3', res.message);
+    await Promise.all([loadPortalCombat(), typeof loadMe === 'function' ? loadMe() : Promise.resolve()]);
+  };
+
+  window.refillArenaPortal = async function (btn) {
+    const res = await apiJson('/api/portal/me/arena/refill', { method: 'POST' });
+    if (!res.ok) { toast(res.error || 'Nạp thể lực thất bại!', false); return; }
+    burst(btn, '⚡', 10);
+    toast(res.message, true);
+    await Promise.all([loadPortalCombat(), typeof loadMe === 'function' ? loadMe() : Promise.resolve()]);
+  };
+
+  window.autoFixArenaTeam = async function (btn) {
+    const res = await apiJson('/api/portal/me/arena/auto_fix_team', { method: 'POST' });
+    if (!res.ok) { toast(res.error || 'Không thể xếp tự động!', false); return; }
+    burst(btn, '🛡️', 10);
+    toast(res.message, true);
+    await Promise.all([loadPortalCombat(), typeof loadMe === 'function' ? loadMe() : Promise.resolve()]);
+  };
+
+  window.fightDungeonPortal = async function (dungeonId, btn) {
+    const res = await apiJson('/api/portal/me/dungeon/fight', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dungeon_id: dungeonId }),
+    });
+    if (!res.ok) { toast(res.error || 'Không thể khiêu chiến!', false); return; }
+    burst(btn, '🏰', 10);
+    toast(res.message, res.won);
+    openBattleReplayModal(res.replay, 'Phó Bản Tuần', res.message);
+    await Promise.all([loadPortalCombat(), typeof loadMe === 'function' ? loadMe() : Promise.resolve()]);
+  };
+
+  window.startRoguelikePortal = async function (btn) {
+    const res = await apiJson('/api/portal/me/roguelike/start', { method: 'POST' });
+    if (!res.ok) { toast(res.error || 'Không thể bắt đầu!', false); return; }
+    burst(btn, '🌀', 10);
+    toast(res.message, true);
+    await loadPortalCombat();
+  };
+
+  window.fightRoguelikePortal = async function (btn) {
+    const res = await apiJson('/api/portal/me/roguelike/fight', { method: 'POST' });
+    if (!res.ok) { toast(res.error || 'Lỗi chiến đấu!', false); return; }
+    burst(btn, '🌀', 10);
+    toast(res.message, res.won);
+    openBattleReplayModal(res.replay, `Tháp Mê Cung Tầng ${res.floor_attempted}`, res.message);
+    await Promise.all([loadPortalCombat(), typeof loadMe === 'function' ? loadMe() : Promise.resolve()]);
+  };
+
+  window.pickRoguelikeRelicPortal = async function (relicId, btn) {
+    const res = await apiJson('/api/portal/me/roguelike/pick_relic', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ relic_id: relicId }),
+    });
+    if (!res.ok) { toast(res.error || 'Không thể chọn Cổ Vật!', false); return; }
+    burst(btn, '🃏', 10);
+    toast(res.message, true);
+    await loadPortalCombat();
+  };
+
+  window.attackBossPortal = async function (btn) {
+    const res = await apiJson('/api/portal/me/boss/attack', { method: 'POST' });
+    if (!res.ok) { toast(res.error || 'Không thể đánh Boss!', false); return; }
+    burst(btn, '🔥', 12);
+    toast(res.message, true);
+    openBattleReplayModal(res.replay, 'Boss Thế Giới Co-op', res.message);
+    await Promise.all([loadPortalCombat(), typeof loadMe === 'function' ? loadMe() : Promise.resolve()]);
+  };
+
+  window.claimBossClearPortal = async function (btn) {
+    const res = await apiJson('/api/portal/me/boss/claim_clear', { method: 'POST' });
+    if (!res.ok) { toast(res.error || 'Chưa thể nhận quà!', false); return; }
+    burst(btn, '🎁', 14);
+    toast(res.message, true);
+    await Promise.all([loadPortalCombat(), typeof loadMe === 'function' ? loadMe() : Promise.resolve()]);
+  };
+})();

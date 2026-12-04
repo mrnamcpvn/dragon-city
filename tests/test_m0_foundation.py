@@ -56,8 +56,8 @@ def test_stat_curve_and_anti_saturation_cap():
     assert get_evolution_stage(25) == "lord"
     assert get_evolution_stage(40) == "lord"
 
-    # Level > 40 clamps strictly at 40 (hard cap!)
-    assert calc_stats(heroic, 40, 5) == calc_stats(heroic, 999, 99)
+    # Level > 50 clamps strictly at 50 (Limit Break hard cap!)
+    assert calc_stats(heroic, 50, 5) == calc_stats(heroic, 999, 99)
 
     epic_5s = calc_stats(epic, 40, 5)
     heroic_5s = calc_stats(heroic, 40, 5)

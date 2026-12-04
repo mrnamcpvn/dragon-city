@@ -8,6 +8,7 @@ import aiosqlite
 
 from bot.engine.catalog import ElementCode, GameCatalog, calc_gold_per_min
 from bot.engine.economy import mutate_currency_in_tx
+from bot.engine.endgame_engine import calc_shrine_gold_bonus_pct, get_active_gold_buffs, get_player_shrines
 from bot.engine.vip_engine import apply_vip_time, get_player_vip_level, get_vip_spec
 
 ISLAND_UNLOCK_COSTS: dict[int, dict[str, Any]] = {
@@ -31,6 +32,24 @@ FARM_SLOT_COSTS_GEMS: dict[int, int] = {
     4: 55,
     5: 90,
     6: 140,
+}
+
+# VIP Crystal Farm (Nông Trại Pha Lê VIP): unlocks 6 high-speed plots (#7..#12) with +25% faster growth!
+VIP_FARM_UNLOCK_GEMS = 350
+VIP_FARM_SPEED_BONUS = 0.25  # 25% shorter grow duration!
+VIP_FARM_SLOT_COSTS_GOLD: dict[int, int] = {
+    8: 25_000,
+    9: 60_000,
+    10: 150_000,
+    11: 350_000,
+    12: 750_000,
+}
+VIP_FARM_SLOT_COSTS_GEMS: dict[int, int] = {
+    8: 30,
+    9: 50,
+    10: 80,
+    11: 120,
+    12: 160,
 }
 
 FARM_CROPS: dict[str, dict[str, Any]] = {
@@ -57,6 +76,24 @@ FARM_CROPS: dict[str, dict[str, Any]] = {
         "cost_gold": 25_000,
         "duration_sec": 86_400,
         "yield_food": 13_500,
+    },
+    "bloodfruit_4h": {
+        "name_vi": "Huyết Long Quả (4 giờ)",
+        "cost_gold": 60_000,
+        "duration_sec": 14_400,
+        "yield_food": 18_000,
+    },
+    "galaxy_12h": {
+        "name_vi": "Trái Thiên Hà (12 giờ)",
+        "cost_gold": 250_000,
+        "duration_sec": 43_200,
+        "yield_food": 70_000,
+    },
+    "eternal_24h": {
+        "name_vi": "Thần Quả Vĩnh Hằng (24 giờ)",
+        "cost_gold": 1_000_000,
+        "duration_sec": 86_400,
+        "yield_food": 260_000,
     },
 }
 
@@ -108,6 +145,7 @@ async def get_island_snapshot(
         (user_id, island_slot),
     )
     hab_rows = await h_cur.fetchall()
+    shrines = await get_player_shrines(db, user_id)
 
     habitats_out: list[dict[str, Any]] = []
     total_collectable = 0
@@ -129,7 +167,9 @@ async def get_island_snapshot(
         dragons_list = []
         for d in d_rows:
             sp = catalog.dragons[d["species_id"]]
-            gpm = calc_gold_per_min(sp, int(d["level"]), int(d["stars"]))
+            base_gpm = calc_gold_per_min(sp, int(d["level"]), int(d["stars"]))
+            shrine_g = calc_shrine_gold_bonus_pct(sp.primary_element, shrines)
+            gpm = int(round(base_gpm * (1.0 + shrine_g)))
             gpm_sum += gpm
             dragons_list.append(
                 {
@@ -193,10 +233,13 @@ async def collect_all_gold(
         vip_lv = int(prow["vip_level"])
         vip_spec = get_vip_spec(vip_lv)
         pass_bonus = 0.20 if int(prow["monthly_pass_until"]) > ts else 0.0
-        vip_mult = 1.0 + pass_bonus + vip_spec.resource_bonus
+        gold_buffs = await get_active_gold_buffs(db, user_id, now=ts)
+        prosperity_bonus = 0.15 if "blessing_prosperity" in gold_buffs else 0.0
+        vip_mult = 1.0 + pass_bonus + vip_spec.resource_bonus + prosperity_bonus
 
         h_cur = await db.execute("SELECT * FROM habitats WHERE user_id = ?", (user_id,))
         hab_rows = await h_cur.fetchall()
+        shrines = await get_player_shrines(db, user_id)
 
         total_gold = 0
         habitats_collected = 0
@@ -211,10 +254,11 @@ async def collect_all_gold(
                 (hab_id,),
             )
             d_rows = await d_cur.fetchall()
-            gpm_sum = sum(
-                calc_gold_per_min(catalog.dragons[d["species_id"]], int(d["level"]), int(d["stars"]))
-                for d in d_rows
-            )
+            gpm_sum = 0
+            for d in d_rows:
+                sp = catalog.dragons[d["species_id"]]
+                base_gpm = calc_gold_per_min(sp, int(d["level"]), int(d["stars"]))
+                gpm_sum += int(round(base_gpm * (1.0 + calc_shrine_gold_bonus_pct(sp.primary_element, shrines))))
             elapsed_sec = max(0, ts - int(h["last_collected_at"]))
             earned = min(cap, int(gpm_sum * elapsed_sec / 60))
             if earned > 0:
@@ -642,10 +686,15 @@ async def get_farms_status(
         finish_at = int(r["finish_at"])
         remaining = max(0, finish_at - ts) if (not claimed and crop) else 0
         state = "EMPTY" if claimed or not crop else ("READY" if remaining == 0 else "GROWING")
+        s_idx = int(r["slot_index"])
+        is_vip_plot = s_idx >= 7
         out.append(
             {
                 "farm_id": int(r["farm_id"]),
-                "slot_index": int(r["slot_index"]),
+                "slot_index": s_idx,
+                "local_index": s_idx - 6 if is_vip_plot else s_idx,
+                "garden": "vip" if is_vip_plot else "normal",
+                "speed_bonus_pct": int(round(VIP_FARM_SPEED_BONUS * 100)) if is_vip_plot else 0,
                 "crop_type": crop,
                 "crop_name": FARM_CROPS[crop]["name_vi"] if crop in FARM_CROPS else None,
                 "yield_food": FARM_CROPS[crop]["yield_food"] if crop in FARM_CROPS else 0,
@@ -696,29 +745,99 @@ async def speedup_growing_farms(
         raise
 
 
+async def unlock_vip_farm(
+    db: aiosqlite.Connection,
+    user_id: int,
+    now: int | None = None,
+) -> dict[str, Any]:
+    """Unlock the permanent VIP Crystal Farm (350 Gems) granting 6 high-speed plots (#7..#12, +25% faster growth)."""
+    ts = int(now if now is not None else time.time())
+    await db.execute("BEGIN IMMEDIATE")
+    try:
+        cur = await db.execute("SELECT vip_farm_unlocked FROM players WHERE user_id = ?", (user_id,))
+        row = await cur.fetchone()
+        if row is None:
+            raise ValueError(f"Player {user_id} not found")
+        if int(row["vip_farm_unlocked"] or 0) >= 1:
+            raise ValueError("Bạn đã mở khóa Nông Trại Pha Lê VIP rồi!")
+
+        new_gems = await mutate_currency_in_tx(
+            db,
+            user_id,
+            "gems",
+            -VIP_FARM_UNLOCK_GEMS,
+            reason="unlock_vip_farm",
+            ref_id=f"vip_farm:{user_id}",
+            ts=ts,
+        )
+        await db.execute(
+            "UPDATE players SET vip_farm_unlocked = 1, updated_at = ? WHERE user_id = ?",
+            (ts, user_id),
+        )
+        await db.execute(
+            "INSERT OR IGNORE INTO farms (user_id, slot_index, claimed) VALUES (?, 7, 1)",
+            (user_id,),
+        )
+        await db.execute("COMMIT")
+        return {
+            "vip_farm_unlocked": True,
+            "cost_gems": VIP_FARM_UNLOCK_GEMS,
+            "speed_bonus_pct": int(round(VIP_FARM_SPEED_BONUS * 100)),
+            "starter_slot_index": 7,
+            "new_gems_balance": new_gems,
+        }
+    except Exception:
+        if db.in_transaction:
+            await db.execute("ROLLBACK")
+        raise
+
+
 async def unlock_farm_slot(
     db: aiosqlite.Connection,
     user_id: int,
     currency: str = "gold",
+    garden: str = "normal",
     now: int | None = None,
 ) -> dict[str, Any]:
     if currency not in ("gold", "gems"):
         raise ValueError("Chỉ hỗ trợ mở ô trại bằng Vàng (gold) hoặc Gems (gems).")
+    g = garden.strip().lower()
+    if g not in ("normal", "vip"):
+        raise ValueError("Khu vườn không hợp lệ (chỉ hỗ trợ normal hoặc vip).")
     ts = int(now if now is not None else time.time())
     await db.execute("BEGIN IMMEDIATE")
     try:
-        cur = await db.execute("SELECT COUNT(*) FROM farms WHERE user_id = ?", (user_id,))
-        next_idx = int((await cur.fetchone())[0]) + 1
-        cost_table = FARM_SLOT_COSTS_GEMS if currency == "gems" else FARM_SLOT_COSTS_GOLD
-        if next_idx not in cost_table:
-            raise ValueError("Bạn đã mở tối đa 6 ô Trang Trại!")
+        if g == "vip":
+            pcur = await db.execute("SELECT vip_farm_unlocked FROM players WHERE user_id = ?", (user_id,))
+            prow = await pcur.fetchone()
+            if prow is None or int(prow["vip_farm_unlocked"] or 0) < 1:
+                raise ValueError("Bạn cần mở khóa Nông Trại Pha Lê VIP (350 💎) trước khi mở thêm luống VIP!")
+            cur = await db.execute(
+                "SELECT MAX(slot_index) FROM farms WHERE user_id = ? AND slot_index >= 7",
+                (user_id,),
+            )
+            max_slot = (await cur.fetchone())[0]
+            next_idx = int(max_slot) + 1 if max_slot is not None else 7
+            cost_table = VIP_FARM_SLOT_COSTS_GEMS if currency == "gems" else VIP_FARM_SLOT_COSTS_GOLD
+            if next_idx not in cost_table:
+                raise ValueError("Bạn đã mở tối đa 6 luống của Nông Trại Pha Lê VIP!")
+        else:
+            cur = await db.execute(
+                "SELECT COUNT(*) FROM farms WHERE user_id = ? AND slot_index <= 6",
+                (user_id,),
+            )
+            next_idx = int((await cur.fetchone())[0]) + 1
+            cost_table = FARM_SLOT_COSTS_GEMS if currency == "gems" else FARM_SLOT_COSTS_GOLD
+            if next_idx not in cost_table:
+                raise ValueError("Bạn đã mở tối đa 6 ô Trang Trại Thường!")
+
         cost = cost_table[next_idx]
         new_bal = await mutate_currency_in_tx(
             db,
             user_id,
             currency,
             -cost,
-            reason=f"unlock_farm_{currency}:{next_idx}",
+            reason=f"unlock_farm_{g}_{currency}:{next_idx}",
             ref_id=f"farm:{user_id}:{next_idx}",
             ts=ts,
         )
@@ -726,6 +845,8 @@ async def unlock_farm_slot(
         await db.execute("COMMIT")
         out: dict[str, Any] = {
             "slot_index": next_idx,
+            "local_index": next_idx - 6 if g == "vip" else next_idx,
+            "garden": g,
             "currency": currency,
             "cost": cost,
             "new_balance": new_bal,
@@ -748,9 +869,10 @@ async def plant_crop(
     user_id: int,
     crop_type: str,
     slot_index: int | None = None,
+    garden: str | None = None,
     now: int | None = None,
 ) -> dict[str, Any]:
-    """Plant a crop in the specified empty farm slot (or ALL empty slots if slot_index is None)."""
+    """Plant a crop in the specified empty farm slot (or ALL empty slots in the selected garden)."""
     if crop_type not in FARM_CROPS:
         raise ValueError(f"Loại hạt giống không hợp lệ: {crop_type}")
     spec = FARM_CROPS[crop_type]
@@ -770,10 +892,21 @@ async def plant_crop(
                 raise ValueError(f"Ô trang trại #{slot_index} đang có cây trồng.")
             targets = [row]
         else:
-            cur = await db.execute(
-                "SELECT * FROM farms WHERE user_id = ? AND claimed = 1 ORDER BY slot_index ASC",
-                (user_id,),
-            )
+            if garden == "vip":
+                cur = await db.execute(
+                    "SELECT * FROM farms WHERE user_id = ? AND claimed = 1 AND slot_index >= 7 ORDER BY slot_index ASC",
+                    (user_id,),
+                )
+            elif garden == "normal":
+                cur = await db.execute(
+                    "SELECT * FROM farms WHERE user_id = ? AND claimed = 1 AND slot_index <= 6 ORDER BY slot_index ASC",
+                    (user_id,),
+                )
+            else:
+                cur = await db.execute(
+                    "SELECT * FROM farms WHERE user_id = ? AND claimed = 1 ORDER BY slot_index ASC",
+                    (user_id,),
+                )
             targets = list(await cur.fetchall())
             if not targets:
                 raise ValueError("Không còn ô trang trại trống nào.")
@@ -783,16 +916,21 @@ async def plant_crop(
         new_gold = await mutate_currency_in_tx(
             db, user_id, "gold", -total_cost, reason=f"plant_crop:{crop_type}x{len(targets)}", ts=ts
         )
-        duration_sec = apply_vip_time(spec["duration_sec"], vip_lv)
-        finish_at = ts + duration_sec
+        base_dur_sec = apply_vip_time(spec["duration_sec"], vip_lv)
+        vip_dur_sec = max(60, int(round(base_dur_sec * (1.0 - VIP_FARM_SPEED_BONUS))))
+        last_finish = ts + base_dur_sec
         for row in targets:
             fid = int(row["farm_id"])
+            s_idx = int(row["slot_index"])
+            dur = vip_dur_sec if s_idx >= 7 else base_dur_sec
+            fin = ts + dur
+            last_finish = fin
             await db.execute(
                 """
                 UPDATE farms SET crop_type = ?, started_at = ?, finish_at = ?, claimed = 0
                 WHERE farm_id = ?
                 """,
-                (crop_type, ts, finish_at, fid),
+                (crop_type, ts, fin, fid),
             )
             await db.execute("DELETE FROM farm_stolen_pool WHERE farm_id = ?", (fid,))
         await db.execute("COMMIT")
@@ -801,7 +939,8 @@ async def plant_crop(
             "crop_type": crop_type,
             "crop_name": spec["name_vi"],
             "total_cost_gold": total_cost,
-            "finish_at": finish_at,
+            "finish_at": last_finish,
+            "vip_speed_applied": any(int(r["slot_index"]) >= 7 for r in targets),
             "new_gold_balance": new_gold,
         }
     except Exception:
@@ -825,7 +964,9 @@ async def harvest_ready_farms(
         vip_lv = int(prow["vip_level"])
         vip_spec = get_vip_spec(vip_lv)
         pass_bonus = 0.20 if int(prow["monthly_pass_until"]) > ts else 0.0
-        vip_mult = 1.0 + pass_bonus + vip_spec.resource_bonus
+        gold_buffs = await get_active_gold_buffs(db, user_id, now=ts)
+        prosperity_bonus = 0.15 if "blessing_prosperity" in gold_buffs else 0.0
+        vip_mult = 1.0 + pass_bonus + vip_spec.resource_bonus + prosperity_bonus
 
         cur = await db.execute(
             "SELECT * FROM farms WHERE user_id = ? AND claimed = 0 AND finish_at <= ?",

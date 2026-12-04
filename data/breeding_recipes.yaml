@@ -123,3 +123,55 @@ signature_recipes:
     outcomes: [{species_id: "123", weight: 20}, {species_id: "032", weight: 35}, {species_id: "022", weight: 30}, {species_id: "006", weight: 15}]
   - parents: ["121", "008"]
     outcomes: [{species_id: "124", weight: 20}, {species_id: "035", weight: 35}, {species_id: "029", weight: 30}, {species_id: "008", weight: 15}]
+  # ==================== GIAI ĐOẠN 2 (PHASE 2: #057 -> #073) ====================
+  - phase: 2
+    parents: ["010", "013"]
+    outcomes: [{species_id: "057", weight: 65}, {species_id: "010", weight: 18}, {species_id: "013", weight: 17}]
+  - phase: 2
+    parents: ["012", "019"]
+    outcomes: [{species_id: "058", weight: 65}, {species_id: "019", weight: 20}, {species_id: "012", weight: 15}]
+  - phase: 2
+    parents: ["013", "021"]
+    outcomes: [{species_id: "059", weight: 65}, {species_id: "013", weight: 18}, {species_id: "021", weight: 17}]
+  - phase: 2
+    parents: ["033", "009"]
+    outcomes: [{species_id: "060", weight: 60}, {species_id: "033", weight: 25}, {species_id: "009", weight: 15}]
+  - phase: 2
+    parents: ["030", "010"]
+    outcomes: [{species_id: "061", weight: 60}, {species_id: "030", weight: 25}, {species_id: "010", weight: 15}]
+  - phase: 2
+    parents: ["024", "035"]
+    outcomes: [{species_id: "062", weight: 60}, {species_id: "024", weight: 20}, {species_id: "035", weight: 20}]
+  - phase: 2
+    parents: ["009", "030"]
+    outcomes: [{species_id: "063", weight: 40}, {species_id: "009", weight: 30}, {species_id: "030", weight: 30}]
+  - phase: 2
+    parents: ["018", "020"]
+    outcomes: [{species_id: "064", weight: 40}, {species_id: "018", weight: 30}, {species_id: "020", weight: 30}]
+  - phase: 2
+    parents: ["035", "022"]
+    outcomes: [{species_id: "065", weight: 40}, {species_id: "035", weight: 30}, {species_id: "022", weight: 30}]
+  - phase: 2
+    parents: ["027", "031"]
+    outcomes: [{species_id: "066", weight: 40}, {species_id: "027", weight: 30}, {species_id: "031", weight: 30}]
+  - phase: 2
+    parents: ["038", "036"]
+    outcomes: [{species_id: "067", weight: 40}, {species_id: "038", weight: 30}, {species_id: "036", weight: 30}]
+  - phase: 2
+    parents: ["014", "018"]
+    outcomes: [{species_id: "068", weight: 40}, {species_id: "014", weight: 30}, {species_id: "018", weight: 30}]
+  - phase: 2
+    parents: ["044", "067"]
+    outcomes: [{species_id: "069", weight: 28}, {species_id: "044", weight: 36}, {species_id: "067", weight: 36}]
+  - phase: 2
+    parents: ["063", "066"]
+    outcomes: [{species_id: "070", weight: 28}, {species_id: "063", weight: 36}, {species_id: "066", weight: 36}]
+  - phase: 2
+    parents: ["040", "045"]
+    outcomes: [{species_id: "071", weight: 28}, {species_id: "040", weight: 36}, {species_id: "045", weight: 36}]
+  - phase: 2
+    parents: ["041", "068"]
+    outcomes: [{species_id: "072", weight: 28}, {species_id: "041", weight: 36}, {species_id: "068", weight: 36}]
+  - phase: 2
+    parents: ["039", "046"]
+    outcomes: [{species_id: "073", weight: 28}, {species_id: "039", weight: 36}, {species_id: "046", weight: 36}]

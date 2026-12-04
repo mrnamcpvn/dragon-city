@@ -152,10 +152,10 @@ async def test_feed_dragon_evolution_milestones_and_cap(tmp_path: Path):
         assert res2["new_stage"] == "lord"
         assert res2["evolved"] is True
 
-        # Feed 15 levels: Lv 25 -> Lv 40 (hard cap!)
+        # Feed 15 levels: Lv 25 -> Lv 40 (base cap before Limit Break!)
         res3 = await feed_dragon(db, catalog, 2003, uid, levels=30, now=t0)
         assert res3["new_level"] == 40
-        assert food_cost_for_next_level(40) == 0
+        assert food_cost_for_next_level(50) == 0
 
         # Cannot exceed Lv 40
         with pytest.raises(ValueError):

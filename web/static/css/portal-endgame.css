@@ -1,0 +1,972 @@
+/* Dragon Realm Phase 2 — Arcane Shrines, 55-Tier SVG Rank Crests, Bloodline Forge & Design Spells */
+
+/* ==================== 1. CUSTOM SVG RANK CREST BADGES ==================== */
+.rank-crest-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px 2px 5px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  line-height: 1.25;
+  color: #f8fafc;
+  background: linear-gradient(135deg, rgba(18, 15, 30, 0.92), rgba(32, 24, 48, 0.85));
+  border: 1px solid var(--rk-c1, #64748b);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  white-space: nowrap;
+  position: relative;
+  overflow: hidden;
+}
+
+.rank-crest-pill.tier-high {
+  box-shadow: 0 0 14px color-mix(in srgb, var(--rk-c1, #fde047) 42%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+.rank-crest-pill.tier-mythic::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 25%, rgba(255, 255, 255, 0.28) 50%, transparent 75%);
+  transform: translateX(-120%);
+  animation: rkSheen 3.2s ease-in-out infinite;
+  pointer-events: none;
+}
+
+@keyframes rkSheen {
+  0%, 60% { transform: translateX(-120%); }
+  100% { transform: translateX(130%); }
+}
+
+.rank-crest-svg {
+  display: inline-block;
+  flex-shrink: 0;
+  filter: drop-shadow(0 1px 4px rgba(0, 0, 0, 0.65));
+}
+
+.rank-ascend-ping {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 900;
+  color: #0b0912;
+  background: linear-gradient(90deg, #fde047, #f59e0b);
+  box-shadow: 0 0 14px rgba(245, 158, 11, 0.55);
+  animation: goldPulseGlow 2s ease-in-out infinite;
+  cursor: pointer;
+  border: none;
+}
+
+/* ==================== 2. 3-TAB DRAGON POWER STUDIO MODAL ==================== */
+.modal.power-studio-modal {
+  max-width: 960px !important;
+  max-height: 90vh;
+  overflow-y: auto;
+  display: block !important;
+  padding: 20px 24px 26px !important;
+  background: linear-gradient(165deg, #161126 0%, #0d0a18 100%) !important;
+  border: 1.5px solid rgba(229, 184, 92, 0.45) !important;
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.78), 0 0 40px rgba(229, 184, 92, 0.12) !important;
+}
+
+.modal.power-studio-modal > .close-btn {
+  position: absolute;
+  top: 12px;
+  right: 14px;
+  z-index: 30;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  background: rgba(30, 24, 48, 0.92);
+  border: 1px solid rgba(229, 184, 92, 0.38);
+  color: #fef0c7;
+  cursor: pointer;
+}
+
+.modal.power-studio-modal > .close-btn:hover {
+  background: rgba(229, 184, 92, 0.24);
+  border-color: #fde047;
+}
+
+.armory-hero-banner {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  flex-wrap: wrap;
+  padding: 14px 16px;
+  margin-top: 28px;
+  border-radius: 16px;
+  background: radial-gradient(circle at 18% 50%, color-mix(in srgb, var(--rar-col, #e5b85c) 18%, transparent), rgba(14, 11, 24, 0.92) 72%);
+  border: 1px solid rgba(229, 184, 92, 0.24);
+  margin-bottom: 14px;
+  position: relative;
+}
+
+.armory-sprite-pedestal {
+  width: 104px;
+  height: 104px;
+  border-radius: 16px;
+  background: radial-gradient(circle at 50% 60%, rgba(229, 184, 92, 0.18), rgba(9, 7, 16, 0.85));
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  position: relative;
+}
+
+.armory-sprite-pedestal img {
+  width: 92px;
+  height: 92px;
+  object-fit: contain;
+  filter: drop-shadow(0 8px 14px rgba(0, 0, 0, 0.7));
+}
+
+.armory-cp-box {
+  margin-left: auto;
+  text-align: right;
+  padding: 10px 16px;
+  border-radius: 14px;
+  background: linear-gradient(145deg, rgba(229, 184, 92, 0.16), rgba(15, 11, 24, 0.88));
+  border: 1px solid rgba(246, 213, 142, 0.35);
+  min-width: 162px;
+}
+
+.armory-cp-lbl {
+  font-size: 10.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: #e5b85c;
+}
+
+.armory-cp-val {
+  font-family: var(--font-display);
+  font-size: 26px;
+  font-weight: 700;
+  color: #fef0c7;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+
+.armory-stat-chips {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+
+.armory-stat-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 9px;
+  font-size: 12px;
+  font-weight: 700;
+  background: rgba(9, 7, 16, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  color: #e2e8f0;
+  font-variant-numeric: tabular-nums;
+}
+
+.armory-tabs {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+  padding: 5px;
+  border-radius: 14px;
+  background: rgba(9, 7, 16, 0.75);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.armory-tab-btn {
+  flex: 1;
+  min-width: 150px;
+  min-height: 44px;
+  padding: 9px 14px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #b6aec4;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: background 0.18s, color 0.18s, border-color 0.18s;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+
+.armory-tab-btn:hover {
+  color: #fef0c7;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.armory-tab-btn.active {
+  background: linear-gradient(135deg, rgba(229, 184, 92, 0.24), rgba(200, 147, 50, 0.14));
+  color: #fef0c7;
+  border-color: rgba(246, 213, 142, 0.45);
+  box-shadow: 0 4px 14px rgba(200, 147, 50, 0.18);
+}
+
+/* ==================== 3. RANK PROGRESSION & 11-TIER ROADMAP ==================== */
+.rank-ascend-panel {
+  border-radius: 16px;
+  padding: 16px 18px;
+  background: linear-gradient(145deg, rgba(23, 19, 36, 0.96), rgba(14, 11, 24, 0.96));
+  border: 1px solid rgba(229, 184, 92, 0.28);
+  margin-bottom: 14px;
+}
+
+.rank-progress-track {
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+  margin: 10px 0 8px;
+}
+
+.rank-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--rk-c2, #b45309), var(--rk-c1, #fbbf24));
+  transition: width 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.rank-roadmap-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.rank-node {
+  padding: 9px 8px;
+  border-radius: 12px;
+  background: rgba(11, 9, 19, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  text-align: center;
+  transition: border-color 0.18s, transform 0.18s;
+}
+
+.rank-node.unlocked {
+  border-color: color-mix(in srgb, var(--rk-c1, #fbbf24) 45%, transparent);
+  background: linear-gradient(160deg, color-mix(in srgb, var(--rk-c1, #fbbf24) 12%, rgba(15, 11, 26, 0.95)), rgba(11, 9, 19, 0.9));
+}
+
+.rank-node.current {
+  border-color: var(--rk-c1, #fde047);
+  box-shadow: 0 0 18px color-mix(in srgb, var(--rk-c1, #fde047) 35%, transparent);
+}
+
+.rank-node.locked {
+  opacity: 0.56;
+}
+
+.rank-node-name {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #f6f2eb;
+  margin-top: 4px;
+}
+
+.rank-node-meta {
+  font-size: 10px;
+  color: #94a3b8;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ==================== 4. BLOODLINE TEMPERING & LEVEL LIMIT BREAK ==================== */
+.temper-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.temper-card {
+  border-radius: 15px;
+  padding: 14px 16px;
+  background: linear-gradient(155deg, rgba(24, 19, 38, 0.96), rgba(13, 10, 22, 0.96));
+  border: 1px solid color-mix(in srgb, var(--tm-col, #e5b85c) 28%, rgba(255, 255, 255, 0.08));
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.temper-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.temper-title {
+  font-size: 14px;
+  font-weight: 900;
+  color: #f8fafc;
+}
+
+.temper-lv-pill {
+  font-size: 11.5px;
+  font-weight: 800;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--tm-col, #e5b85c) 20%, rgba(9, 7, 16, 0.85));
+  color: var(--tm-col, #fde047);
+  border: 1px solid color-mix(in srgb, var(--tm-col, #e5b85c) 45%, transparent);
+  font-variant-numeric: tabular-nums;
+}
+
+.temper-meter {
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.temper-meter-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--tm-col, #e5b85c) 65%, #fff), var(--tm-col, #e5b85c));
+  transition: width 0.3s ease;
+}
+
+.temper-preview {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  color: #cbd5e1;
+  background: rgba(9, 7, 16, 0.65);
+  border-radius: 9px;
+  padding: 6px 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.temper-delta-tag {
+  color: #34d399;
+  font-weight: 800;
+}
+
+.temper-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: auto;
+}
+
+.btn-forge {
+  min-height: 44px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(246, 213, 142, 0.38);
+  background: linear-gradient(145deg, rgba(229, 184, 92, 0.24), rgba(154, 107, 29, 0.18));
+  color: #fef0c7;
+  font-weight: 800;
+  font-size: 12px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1.25;
+  transition: transform 0.14s, box-shadow 0.18s, border-color 0.18s;
+}
+
+.btn-forge:hover:not(:disabled) {
+  border-color: #fde047;
+  box-shadow: 0 6px 18px rgba(229, 184, 92, 0.28);
+  transform: translateY(-1px);
+}
+
+.btn-forge.batch {
+  background: linear-gradient(145deg, rgba(249, 115, 22, 0.26), rgba(194, 65, 12, 0.22));
+  border-color: rgba(251, 146, 60, 0.45);
+}
+
+.btn-forge:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.btn-forge small {
+  font-size: 10.5px;
+  color: #f6d58e;
+  font-weight: 700;
+}
+
+.limit-break-card {
+  border-radius: 16px;
+  padding: 16px 18px;
+  background: linear-gradient(135deg, rgba(124, 58, 237, 0.20), rgba(15, 11, 26, 0.94));
+  border: 1px solid rgba(192, 132, 252, 0.42);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+/* ==================== 5. 2.5D CELESTIAL SHRINE TEMPLE & IMPERIAL TREASURY STAGE ==================== */
+.shrine-stage-viewport {
+  position: relative;
+  width: 100%;
+  max-width: 1120px;
+  margin: 0 auto;
+  aspect-ratio: 1376 / 768;
+  border-radius: 22px;
+  overflow: hidden;
+  border: 2px solid color-mix(in srgb, var(--sel-col, #e5b85c) 55%, rgba(229, 184, 92, 0.45));
+  box-shadow:
+    0 26px 68px rgba(0, 0, 0, 0.72),
+    0 0 46px color-mix(in srgb, var(--sel-col, #e5b85c) 22%, transparent),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+  background: #080612;
+  user-select: none;
+  transition: border-color 0.35s ease, box-shadow 0.35s ease;
+}
+
+.shrine-stage-bg {
+  position: absolute;
+  inset: 0;
+  background-size: 100% 100%;
+  background-position: center;
+  background-repeat: no-repeat;
+  transition: background-image 0.4s ease;
+}
+
+.shrine-stage-scrim {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(180deg, rgba(7, 6, 15, 0.68) 0%, rgba(7, 6, 15, 0.08) 22%, rgba(7, 6, 15, 0.16) 76%, rgba(7, 6, 15, 0.74) 100%),
+    radial-gradient(ellipse 46% 52% at 34% 53%, color-mix(in srgb, var(--sel-col, #e5b85c) 22%, transparent), transparent 72%);
+  transition: background 0.35s ease;
+}
+
+/* Celestial Astrolabe Altar Ring (Left 60% of 16:9 Temple Stage) */
+.shrine-altar-arena {
+  position: absolute;
+  left: 0;
+  top: 66px;
+  bottom: 18px;
+  width: 63%;
+  z-index: 12;
+}
+
+.shrine-altar-core {
+  position: absolute;
+  left: 53%;
+  top: 52%;
+  transform: translate(-50%, -50%);
+  width: 148px;
+  height: 148px;
+  border-radius: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  background: radial-gradient(circle at 50% 42%, color-mix(in srgb, var(--sel-col, #f59e0b) 42%, rgba(16, 12, 30, 0.92)), rgba(9, 7, 18, 0.94) 76%);
+  border: 2px solid color-mix(in srgb, var(--sel-col, #f59e0b) 82%, #fff);
+  box-shadow:
+    0 0 42px color-mix(in srgb, var(--sel-col, #f59e0b) 55%, transparent),
+    0 12px 32px rgba(0, 0, 0, 0.72),
+    inset 0 0 22px color-mix(in srgb, var(--sel-col, #f59e0b) 35%, transparent);
+  pointer-events: none;
+  z-index: 14;
+}
+
+.shrine-altar-core::before {
+  content: "";
+  position: absolute;
+  inset: -14px;
+  border-radius: 50%;
+  border: 1.5px dashed color-mix(in srgb, var(--sel-col, #fde047) 65%, transparent);
+  animation: shrineOrbitSpin 22s linear infinite;
+}
+
+@keyframes shrineOrbitSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.shrine-core-emoji {
+  font-size: 38px;
+  line-height: 1;
+  filter: drop-shadow(0 4px 12px color-mix(in srgb, var(--sel-col, #f59e0b) 75%, #000));
+}
+
+.shrine-core-title {
+  font-family: var(--font-display);
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #fef0c7;
+  margin-top: 4px;
+}
+
+.shrine-core-lv {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--sel-col, #fde047);
+}
+
+/* 3 Counter-Rotating Ancient SVG Magic Rune Circles centered behind the Astrolabe Core */
+.shrine-magic-circle-svg {
+  position: absolute;
+  left: 53%;
+  top: 52%;
+  width: 390px;
+  height: 390px;
+  transform: translate(-50%, -50%);
+  color: var(--sel-col, #fbbf24);
+  pointer-events: none;
+  z-index: 12;
+  filter: drop-shadow(0 0 12px color-mix(in srgb, var(--sel-col, #fbbf24) 65%, transparent));
+}
+
+.shrine-magic-circle-svg .mc-ring-outer {
+  transform-origin: 160px 160px;
+  animation: shrineOrbitSpin 38s linear infinite;
+}
+
+.shrine-magic-circle-svg .mc-ring-mid {
+  transform-origin: 160px 160px;
+  animation: shrineOrbitSpinRev 24s linear infinite;
+}
+
+.shrine-magic-circle-svg .mc-ring-inner {
+  transform-origin: 160px 160px;
+  animation: shrineOrbitSpin 15s linear infinite;
+}
+
+@keyframes shrineOrbitSpinRev {
+  from { transform: rotate(360deg); }
+  to { transform: rotate(0deg); }
+}
+
+@keyframes shrinePedestalBob {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-3px); }
+}
+
+@keyframes shrineCoreBreathe {
+  0%, 100% { box-shadow: 0 0 36px color-mix(in srgb, var(--sel-col, #fbbf24) 45%, transparent), inset 0 0 24px color-mix(in srgb, var(--sel-col, #fbbf24) 30%, transparent); }
+  50% { box-shadow: 0 0 58px color-mix(in srgb, var(--sel-col, #fbbf24) 75%, transparent), inset 0 0 34px color-mix(in srgb, var(--sel-col, #fbbf24) 48%, transparent); }
+}
+
+.shrine-altar-core {
+  animation: shrineCoreBreathe 3.2s ease-in-out infinite;
+}
+
+.shrine-node-em {
+  display: inline-block;
+  animation: shrinePedestalBob 3.2s ease-in-out var(--bob-delay, 0s) infinite;
+}
+
+/* Ornate Fantasy RPG Corner Filigree Brackets for Inspector & Relic Panels */
+.rpg-corner {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  pointer-events: none;
+  border-color: color-mix(in srgb, var(--sel-col, #f5c666) 80%, #fef0c7);
+  border-style: solid;
+  border-width: 0;
+  opacity: 0.9;
+}
+.rpg-corner.tl { top: 8px; left: 8px; border-top-width: 2.5px; border-left-width: 2.5px; border-top-left-radius: 5px; }
+.rpg-corner.tr { top: 8px; right: 8px; border-top-width: 2.5px; border-right-width: 2.5px; border-top-right-radius: 5px; }
+.rpg-corner.bl { bottom: 8px; left: 8px; border-bottom-width: 2.5px; border-left-width: 2.5px; border-bottom-left-radius: 5px; }
+.rpg-corner.br { bottom: 8px; right: 8px; border-bottom-width: 2.5px; border-right-width: 2.5px; border-bottom-right-radius: 5px; }
+
+/* 12 Interactive Runic Elemental Pedestals orbiting the Temple Astrolabe */
+.shrine-node-pedestal {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  z-index: 16;
+  width: 66px;
+  height: 66px;
+  border-radius: 50%;
+  border: 2px solid color-mix(in srgb, var(--el-col, #e5b85c) 52%, rgba(255, 255, 255, 0.22));
+  background: radial-gradient(circle at 50% 32%, color-mix(in srgb, var(--el-col, #e5b85c) 34%, rgba(22, 18, 40, 0.94)), rgba(9, 7, 18, 0.97) 80%);
+  box-shadow: 0 10px 22px rgba(0, 0, 0, 0.68), inset 0 2px 6px rgba(255, 255, 255, 0.18);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: border-color 0.2s, box-shadow 0.2s, transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1);
+  padding: 0;
+}
+
+.shrine-node-pedestal:hover {
+  transform: translate(-50%, -54%) scale(1.14);
+  border-color: var(--el-col, #fde047);
+  box-shadow: 0 12px 26px rgba(0, 0, 0, 0.72), 0 0 26px color-mix(in srgb, var(--el-col, #fde047) 75%, transparent);
+  z-index: 22;
+}
+
+.shrine-node-pedestal.lit {
+  border-color: color-mix(in srgb, var(--el-col, #fde047) 75%, #fff);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.65), 0 0 16px color-mix(in srgb, var(--el-col, #fde047) 42%, transparent);
+}
+
+.shrine-node-pedestal.selected {
+  transform: translate(-50%, -54%) scale(1.18);
+  border: 2.5px solid #fef08a;
+  box-shadow: 0 0 28px color-mix(in srgb, var(--el-col, #fde047) 85%, transparent), 0 10px 26px rgba(0, 0, 0, 0.75);
+  z-index: 24;
+}
+
+.shrine-node-em {
+  font-size: 22px;
+  line-height: 1;
+}
+
+.shrine-node-lv {
+  position: absolute;
+  bottom: -9px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 900;
+  background: rgba(9, 7, 18, 0.94);
+  border: 1px solid color-mix(in srgb, var(--el-col, #e5b85c) 65%, rgba(255,255,255,0.2));
+  color: #fef0c7;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.shrine-node-dot {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #34d399;
+  border: 1.5px solid #09070f;
+  box-shadow: 0 0 8px #34d399;
+}
+
+/* Floating Arcane Grimoire Inspector on Right Side of Temple Stage */
+.shrine-inspector-hud {
+  position: absolute;
+  top: 78px;
+  right: 20px;
+  bottom: 20px;
+  width: 365px;
+  z-index: 20;
+  border-radius: 20px;
+  padding: 18px 20px;
+  background: linear-gradient(165deg, rgba(18, 13, 32, 0.90), rgba(10, 8, 20, 0.94));
+  backdrop-filter: blur(16px);
+  border: 1.5px solid color-mix(in srgb, var(--sel-col, #e5b85c) 52%, rgba(246, 213, 142, 0.3));
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.68), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow-y: auto;
+}
+
+.shrine-insp-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.shrine-ring-wrap {
+  width: 64px;
+  height: 64px;
+  position: relative;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.shrine-ring-svg {
+  position: absolute;
+  inset: 0;
+  width: 64px;
+  height: 64px;
+  transform: rotate(-90deg);
+}
+
+.shrine-ring-icon {
+  font-size: 26px;
+  z-index: 1;
+}
+
+.shrine-stat-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.shrine-stat-tile {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(8, 6, 16, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+.shrine-stat-tile span {
+  display: block;
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #94a3b8;
+  font-weight: 700;
+}
+
+.shrine-stat-tile strong {
+  display: block;
+  font-family: var(--font-display);
+  font-size: 19px;
+  color: #fef0c7;
+  margin-top: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+.shrine-seal-row {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+}
+
+.shrine-seal {
+  padding: 6px 4px;
+  border-radius: 10px;
+  text-align: center;
+  background: rgba(9, 7, 18, 0.7);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  font-size: 10px;
+  color: #78708a;
+  font-weight: 800;
+}
+
+.shrine-seal.lit {
+  background: color-mix(in srgb, var(--sel-col, #f59e0b) 20%, rgba(14, 11, 26, 0.9));
+  border-color: color-mix(in srgb, var(--sel-col, #fde047) 68%, #fff);
+  color: #fef0c7;
+  box-shadow: 0 0 12px color-mix(in srgb, var(--sel-col, #fde047) 30%, transparent);
+}
+
+.shrine-quick-strip {
+  margin-top: 12px;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.shrine-mini-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: rgba(15, 12, 26, 0.9);
+  border: 1px solid color-mix(in srgb, var(--el-col, #e5b85c) 26%, rgba(255, 255, 255, 0.08));
+  color: #e2e8f0;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.16s;
+}
+
+.shrine-mini-chip:hover,
+.shrine-mini-chip.active {
+  border-color: var(--el-col, #fde047);
+  background: color-mix(in srgb, var(--el-col, #e5b85c) 18%, rgba(16, 12, 28, 0.95));
+  color: #fef0c7;
+}
+
+/* Imperial Dragon Treasury Stage (Gold Vault 2.5D Stall Grid inside Treasury Hall) */
+.vault-stage-grid {
+  position: absolute;
+  top: 84px;
+  left: 22px;
+  right: 22px;
+  bottom: 22px;
+  z-index: 16;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  align-content: center;
+  overflow-y: auto;
+}
+
+.vault-relic-stall {
+  border-radius: 18px;
+  padding: 15px 16px;
+  background: linear-gradient(160deg, rgba(22, 16, 36, 0.88), rgba(11, 8, 20, 0.92));
+  backdrop-filter: blur(12px);
+  border: 1.5px solid color-mix(in srgb, var(--vt-col, #e5b85c) 40%, rgba(246, 213, 142, 0.18));
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  transition: transform 0.2s, border-color 0.2s, box-shadow 0.2s;
+}
+
+.vault-relic-stall:hover {
+  transform: translateY(-3px);
+  border-color: var(--vt-col, #fde047);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.68), 0 0 24px color-mix(in srgb, var(--vt-col, #fde047) 24%, transparent);
+}
+
+.vault-relic-top {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+
+.vault-relic-icon {
+  width: 46px;
+  height: 46px;
+  border-radius: 13px;
+  background: radial-gradient(circle at 40% 35%, color-mix(in srgb, var(--vt-col, #fbbf24) 36%, rgba(20, 14, 34, 0.9)), rgba(10, 8, 19, 0.95));
+  border: 1px solid color-mix(in srgb, var(--vt-col, #fbbf24) 55%, rgba(255,255,255,0.2));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.45);
+}
+
+.vault-quota-pips {
+  display: flex;
+  gap: 4px;
+}
+
+.vault-q-pip {
+  width: 14px;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.vault-q-pip.avail {
+  background: var(--vt-col, #fde047);
+}
+
+@media (max-width: 1080px) {
+  .shrine-stage-viewport { aspect-ratio: auto; min-height: 0; max-height: none; padding: 14px; }
+  .shrine-altar-arena { position: relative; top: auto; bottom: auto; width: 100%; height: 340px; margin-top: 10px; }
+  .shrine-inspector-hud { position: relative; top: auto; right: auto; bottom: auto; width: 100%; margin-top: 12px; }
+  .shrine-quick-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .vault-stage-grid { position: relative; top: auto; left: auto; right: auto; bottom: auto; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 14px; }
+}
+
+@media (max-width: 820px) {
+  .shrine-stage-viewport { aspect-ratio: auto; min-height: 0; padding: 12px; }
+  .shrine-stage-bg { background-size: cover; }
+  .shrine-altar-arena { position: relative; left: auto; top: auto; bottom: auto; width: 100%; height: 320px; }
+  .shrine-magic-circle-svg { width: 260px; height: 260px; left: 50%; top: 50%; }
+  .shrine-altar-core { width: 88px; height: 88px; left: 50%; top: 50%; }
+  .shrine-core-emoji { font-size: 26px; }
+  .shrine-node-pedestal { width: 46px; height: 46px; }
+  .shrine-node-em { font-size: 16px; }
+  .shrine-node-lv { font-size: 9px; }
+  .shrine-inspector-hud { position: relative; top: auto; right: auto; bottom: auto; width: 100%; margin-top: 12px; }
+  .vault-stage-grid { position: relative; inset: auto; padding: 8px 0 4px; grid-template-columns: 1fr; }
+}
+
+@media (max-width: 720px) {
+  .vault-stage-grid { grid-template-columns: 1fr; }
+  .shrine-quick-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* ==================== 6. DESIGN SPELLS: FLOATING DELTA & SKELETONS ==================== */
+.dr-float-delta {
+  position: fixed;
+  z-index: 9999;
+  pointer-events: none;
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 700;
+  color: #34d399;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.85), 0 0 16px rgba(52, 211, 153, 0.65);
+  animation: drFloatDeltaAnim 1.15s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes drFloatDeltaAnim {
+  0% { opacity: 0; transform: translate(-50%, 6px) scale(0.85); }
+  18% { opacity: 1; transform: translate(-50%, -8px) scale(1.08); }
+  100% { opacity: 0; transform: translate(-50%, -44px) scale(1); }
+}
+
+.dr-skeleton-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 14px;
+}
+
+.dr-skeleton-card {
+  height: 150px;
+  border-radius: 16px;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.04) 25%, rgba(229, 184, 92, 0.09) 50%, rgba(255, 255, 255, 0.04) 75%);
+  background-size: 200% 100%;
+  animation: drShimmer 1.35s linear infinite;
+}
+
+@keyframes drShimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+/* Focus visibility & reduced motion accessibility */
+.dc-util-strip {
+  grid-template-columns: repeat(2, 1fr) !important;
+}
+
+button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible {
+  outline: 2px solid #fde047;
+  outline-offset: 2px;
+}
+
+@media (max-width: 820px) {
+  .shrine-stage-viewport { aspect-ratio: auto; min-height: 0; padding: 12px; }
+  .shrine-stage-bg { background-size: cover; }
+  .shrine-altar-arena { position: relative; left: auto; top: auto; bottom: auto; width: 100%; height: 320px; }
+  .shrine-magic-circle-svg { width: 260px; height: 260px; left: 50%; top: 50%; }
+  .shrine-altar-core { width: 88px; height: 88px; left: 50%; top: 50%; }
+  .shrine-core-emoji { font-size: 26px; }
+  .shrine-node-pedestal { width: 46px; height: 46px; }
+  .shrine-node-em { font-size: 16px; }
+  .shrine-node-lv { font-size: 9px; }
+  .shrine-inspector-hud { position: relative; top: auto; right: auto; bottom: auto; width: 100%; margin-top: 12px; }
+  .vault-stage-grid { position: relative; inset: auto; padding: 8px 0 4px; grid-template-columns: 1fr; }
+}
+
+@media (max-width: 720px) {
+  .temper-grid { grid-template-columns: 1fr; }
+  .armory-cp-box { margin-left: 0; width: 100%; text-align: left; }
+  .rank-roadmap-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rank-crest-pill.tier-mythic::after,
+  .rank-ascend-ping,
+  .dr-skeleton-card,
+  .dr-float-delta {
+    animation: none !important;
+  }
+}
