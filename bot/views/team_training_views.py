@@ -436,8 +436,8 @@ class TeamBuilderView(_OwnerGuardView):
                     count=len(squads_info["squads"][sq_idx]["dragons"]),
                 )
             )
-        self.add_item(_TeamActionButton("swap_1_2", "Trước↔Giữa", "⇄", discord.ButtonStyle.secondary, row=0))
-        self.add_item(_TeamActionButton("swap_2_3", "Giữa↔Sau", "⇄", discord.ButtonStyle.secondary, row=0))
+        self.add_item(_TeamActionButton("swap_1_2", "Trước↔Giữa", "🔀", discord.ButtonStyle.secondary, row=0))
+        self.add_item(_TeamActionButton("swap_2_3", "Giữa↔Sau", "🔀", discord.ButtonStyle.secondary, row=0))
 
         # Row 1: Slot switcher + filter + Auto 3-squad fill (5 buttons total)
         for idx in (1, 2, 3):

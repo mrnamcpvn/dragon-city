@@ -134,3 +134,33 @@ async def test_web_portal_bo3_squads_and_fight_endpoints(tmp_path: Path):
         assert ft["replay"]["rounds"][0]["replay"]["p1_team"][0]["uid"] == first_uid
     finally:
         app.state.db_path = old_db
+
+
+@pytest.mark.asyncio
+async def test_team_builder_view_uses_valid_discord_emojis(tmp_path: Path):
+    from types import SimpleNamespace
+    import discord
+    from bot.engine.arena_rules import RULES_BY_ID
+    from bot.engine.dragon_engine import list_player_dragons
+    from bot.engine.team_engine import get_player_squads, get_player_team
+    from bot.views.team_training_views import TeamBuilderView
+
+    catalog = load_catalog(ROOT / "data", active_phase=1)
+    rule = RULES_BY_ID["open_masters"]
+    db = await open_db(tmp_path / "team_view.db")
+    try:
+        uid = 99901
+        await ensure_player(db, uid, "ViewTester")
+        dragons = await list_player_dragons(db, catalog, uid)
+        team_info = await get_player_team(db, catalog, uid)
+        squads_info = await get_player_squads(db, catalog, uid)
+        fake_bot = SimpleNamespace(db=db, catalog=catalog)
+        view = TeamBuilderView(fake_bot, uid, "ViewTester", dragons, team_info, rule, squads_info=squads_info)
+        for item in view.children:
+            if isinstance(item, discord.ui.Button) and item.emoji is not None:
+                # Reject non-emoji BMP arrows like '⇄' (U+21C4) that Discord rejects with 50035 Invalid emoji
+                name = str(item.emoji.name or "")
+                assert name != "⇄", f"Invalid Discord button emoji: {name!r}"
+                assert ord(name[0]) >= 0x2600, f"Suspicious non-emoji symbol on button: {name!r}"
+    finally:
+        await db.close()
