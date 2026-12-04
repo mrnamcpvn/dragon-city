@@ -78,7 +78,9 @@ async def get_dragons_skills_map(
     result: dict[str, tuple[list[str], list[int]]] = {}
     for r in dragon_rows:
         duid = str(r["dragon_uid"])
-        sp = catalog.dragons[str(r["species_id"])]
+        sp = catalog.dragons.get(str(r["species_id"]))
+        if sp is None:
+            continue
         ov = overrides.get(duid, {})
         skills_out: list[str] = []
         levels_out: list[int] = []

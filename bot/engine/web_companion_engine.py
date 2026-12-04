@@ -132,14 +132,16 @@ async def compute_smart_breeding_plan(
     user_id: int,
     *,
     limit: int = 24,
+    dragons: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """
     Scan ALL owned dragons (including Lv < 4 so players never miss upgradeable parents!),
     compute exact breeding odds for missing catalog species, and include live readiness flags
     for 1-click Web Breeding on /portal.
     """
-    dragons = await list_player_dragons(db, catalog, user_id)
-    owned_species = {str(d["species_id"]) for d in dragons}
+    if dragons is None:
+        dragons = await list_player_dragons(db, catalog, user_id)
+    owned_species = {str(d["species_id"]) for d in dragons if str(d["species_id"]) in catalog.dragons}
     min_lv = int(catalog.breeding_config.get("min_parent_level", 4))
 
     # Batch-check busy states & free breeding slots (zero N+1 queries)

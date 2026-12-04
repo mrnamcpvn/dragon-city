@@ -31,23 +31,182 @@
   50% { box-shadow: 0 0 0 8px rgba(251, 191, 36, 0), 0 10px 28px rgba(251, 191, 36, 0.45); }
 }
 
-/* Main 1376:768 Exact-Lock Full-Bleed Webgame Viewport (Zero Aspect-Ratio Drift Across Any Monitor!) */
+/* Main Unified Kingdom Territory Viewport (Pannable & Zoomable Interactive Sky Archipelago) */
 .wg-viewport {
   position: relative;
   width: 100%;
-  max-width: 1120px;
+  max-width: 1180px;
+  height: min(76vh, 680px);
+  min-height: 480px;
   margin: 0 auto;
-  aspect-ratio: 1376 / 768;
   border-radius: 22px;
   overflow: hidden;
-  border: 2px solid rgba(229, 184, 92, 0.42);
+  border: 2px solid rgba(229, 184, 92, 0.45);
   box-shadow:
-    0 24px 64px rgba(0, 0, 0, 0.65),
-    0 0 40px rgba(229, 184, 92, 0.12),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.12);
-  background-color: #0b1020;
+    0 24px 64px rgba(0, 0, 0, 0.68),
+    0 0 42px rgba(229, 184, 92, 0.16),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+  background:
+    radial-gradient(ellipse 90% 55% at 50% 88%, rgba(245, 168, 96, 0.18), transparent 68%),
+    radial-gradient(ellipse 75% 60% at 22% 18%, rgba(86, 152, 240, 0.24), transparent 65%),
+    radial-gradient(ellipse 70% 55% at 80% 22%, rgba(139, 92, 246, 0.18), transparent 65%),
+    linear-gradient(180deg, #0e1a3a 0%, #183063 48%, #263b72 82%, #313b6e 100%);
   user-select: none;
+  touch-action: none;
+  cursor: grab;
 }
+
+.wg-viewport.is-dragging {
+  cursor: grabbing;
+}
+
+.wg-vfx-canvas,
+#world-vfx-canvas.wg-vfx-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 2;
+}
+
+/* Interactive Pan/Zoom Plane inside Viewport */
+.wg-realm-plane {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 3960px;
+  height: 2340px;
+  transform-origin: 0 0;
+  will-change: transform;
+  z-index: 5;
+}
+
+.wg-realm-plane.is-animating {
+  transition: transform 0.48s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Individual Floating Island Node inside the Unified Archipelago */
+.wg-realm-node {
+  position: absolute;
+  width: 1120px;
+  height: 625px;
+  transition: filter 0.25s ease;
+}
+
+.wg-realm-node .wg-node-backdrop {
+  position: absolute;
+  inset: 0;
+  background-size: 100% 100%;
+  background-position: center;
+  background-repeat: no-repeat;
+  filter: saturate(1.06) contrast(1.03) drop-shadow(0 28px 34px rgba(5, 10, 28, 0.62));
+  transition: filter 0.28s ease;
+}
+
+.wg-realm-node.is-focused .wg-node-backdrop {
+  filter: saturate(1.1) contrast(1.04) drop-shadow(0 0 24px rgba(251, 191, 36, 0.24)) drop-shadow(0 28px 34px rgba(5, 10, 28, 0.65));
+}
+
+.wg-realm-node.is-locked {
+  cursor: pointer;
+}
+
+.wg-realm-node.is-locked .wg-node-backdrop {
+  filter: grayscale(0.72) brightness(0.48) blur(1.5px) drop-shadow(0 22px 28px rgba(5, 10, 28, 0.62));
+  opacity: 0.78;
+}
+
+.wg-node-banner {
+  position: absolute;
+  left: 50%;
+  top: 12px;
+  transform: translateX(-50%) scale(var(--banner-inv-scale, 1));
+  transform-origin: center top;
+  z-index: 25;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 16px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgba(14, 18, 38, 0.92), rgba(9, 12, 26, 0.92));
+  border: 1px solid rgba(229, 184, 92, 0.55);
+  color: #fef0c7;
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.55);
+  cursor: pointer;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.wg-node-banner:hover {
+  border-color: #fde047;
+  box-shadow: 0 8px 24px rgba(245, 158, 11, 0.35);
+}
+
+.wg-node-unlock-card {
+  position: absolute;
+  left: 50%;
+  top: 52%;
+  transform: translate(-50%, -50%) scale(var(--banner-inv-scale, 1));
+  z-index: 26;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 16px 22px;
+  border-radius: 18px;
+  background: rgba(10, 14, 30, 0.86);
+  backdrop-filter: blur(10px);
+  border: 1.5px dashed rgba(246, 213, 142, 0.65);
+  text-align: center;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.65);
+  white-space: nowrap;
+}
+
+/* Clean Overview LOD: hide tiny unreadable sub-widgets when zoomed way out */
+.wg-viewport.is-overview .wg-hab-mini-bar,
+.wg-viewport.is-overview .wg-hab-upg-chip,
+.wg-viewport.is-overview .wg-empty-tag,
+.wg-viewport.is-overview .wg-farm-tag,
+.wg-viewport.is-overview .wg-hab-plate {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.wg-viewport.is-overview .wg-coin-bubble {
+  transform: translate(-50%, 0) scale(1.25);
+}
+
+/* Zoom Controls Overlay inside Bottom-Right Viewport */
+.wg-zoom-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  background: rgba(10, 8, 18, 0.84);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(229, 184, 92, 0.35);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+}
+
+.wg-zoom-btn {
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  color: #f1f5f9;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.wg-zoom-btn:hover { background: rgba(255, 255, 255, 0.12); color: #fde047; }
+.wg-zoom-readout { font-size: 11.5px; font-weight: 800; color: #f6d58e; padding: 0 6px; min-width: 44px; text-align: center; }
 
 .wg-backdrop {
   position: absolute;
@@ -59,14 +218,15 @@
   filter: saturate(1.06) contrast(1.03);
 }
 
-/* Soft edge vignette so floating HUD pills always stay 100% legible */
+/* Soft edge vignette so floating HUD pills stay legible without darkening the sky */
 .wg-vignette {
   position: absolute;
   inset: 0;
+  z-index: 6;
   pointer-events: none;
   background:
-    linear-gradient(180deg, rgba(8, 7, 15, 0.56) 0%, transparent 24%, transparent 76%, rgba(8, 7, 15, 0.68) 100%),
-    radial-gradient(ellipse at center, transparent 58%, rgba(8, 7, 15, 0.35) 100%);
+    linear-gradient(180deg, rgba(8, 12, 28, 0.42) 0%, transparent 18%, transparent 82%, rgba(8, 12, 28, 0.50) 100%),
+    radial-gradient(ellipse at center, transparent 68%, rgba(6, 10, 24, 0.24) 100%);
 }
 
 /* Drifting atmospheric sky mist */
@@ -157,21 +317,29 @@
 .wg-island-strip {
   display: flex;
   gap: 6px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  max-width: 100%;
+  scrollbar-width: none;
+  padding-bottom: 2px;
 }
+
+.wg-island-strip::-webkit-scrollbar { display: none; }
 
 .wg-isl-chip {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
+  gap: 5px;
+  padding: 5px 10px;
   border-radius: 999px;
-  background: rgba(11, 9, 19, 0.76);
+  background: rgba(11, 9, 19, 0.78);
   backdrop-filter: blur(10px);
   border: 1px solid rgba(255, 255, 255, 0.18);
   color: #e2e8f0;
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
   transition: all 0.16s;
 }
@@ -288,32 +456,32 @@
 .wg-plot-anchor.slot-5 { left: 51%; top: 59%; }
 .wg-plot-anchor.slot-6 { left: 65%; top: 59%; }
 
-.wg-viewport.theme-volcanic .wg-plot-anchor.slot-1 { left: 33%; top: 41%; }
-.wg-viewport.theme-volcanic .wg-plot-anchor.slot-2 { left: 50%; top: 38%; }
-.wg-viewport.theme-volcanic .wg-plot-anchor.slot-3 { left: 67%; top: 41%; }
-.wg-viewport.theme-volcanic .wg-plot-anchor.slot-4 { left: 34%; top: 56%; }
-.wg-viewport.theme-volcanic .wg-plot-anchor.slot-5 { left: 50%; top: 57%; }
-.wg-viewport.theme-volcanic .wg-plot-anchor.slot-6 { left: 66%; top: 56%; }
+.wg-realm-node.theme-volcanic .wg-plot-anchor.slot-1 { left: 33%; top: 41%; }
+.wg-realm-node.theme-volcanic .wg-plot-anchor.slot-2 { left: 50%; top: 38%; }
+.wg-realm-node.theme-volcanic .wg-plot-anchor.slot-3 { left: 67%; top: 41%; }
+.wg-realm-node.theme-volcanic .wg-plot-anchor.slot-4 { left: 34%; top: 56%; }
+.wg-realm-node.theme-volcanic .wg-plot-anchor.slot-5 { left: 50%; top: 57%; }
+.wg-realm-node.theme-volcanic .wg-plot-anchor.slot-6 { left: 66%; top: 56%; }
 
-.wg-viewport.theme-frost .wg-plot-anchor.slot-1 { left: 31%; top: 46%; }
-.wg-viewport.theme-frost .wg-plot-anchor.slot-2 { left: 50%; top: 36%; }
-.wg-viewport.theme-frost .wg-plot-anchor.slot-3 { left: 69%; top: 46%; }
-.wg-viewport.theme-frost .wg-plot-anchor.slot-4 { left: 36%; top: 58%; }
-.wg-viewport.theme-frost .wg-plot-anchor.slot-5 { left: 51%; top: 62%; }
-.wg-viewport.theme-frost .wg-plot-anchor.slot-6 { left: 65%; top: 58%; }
+.wg-realm-node.theme-frost .wg-plot-anchor.slot-1 { left: 31%; top: 46%; }
+.wg-realm-node.theme-frost .wg-plot-anchor.slot-2 { left: 50%; top: 36%; }
+.wg-realm-node.theme-frost .wg-plot-anchor.slot-3 { left: 69%; top: 46%; }
+.wg-realm-node.theme-frost .wg-plot-anchor.slot-4 { left: 36%; top: 58%; }
+.wg-realm-node.theme-frost .wg-plot-anchor.slot-5 { left: 51%; top: 62%; }
+.wg-realm-node.theme-frost .wg-plot-anchor.slot-6 { left: 65%; top: 58%; }
 
-.wg-viewport.theme-eclipse .wg-plot-anchor.slot-1,
-.wg-viewport.theme-crystal_vip .wg-plot-anchor.slot-1 { left: 30%; top: 42%; }
-.wg-viewport.theme-eclipse .wg-plot-anchor.slot-2,
-.wg-viewport.theme-crystal_vip .wg-plot-anchor.slot-2 { left: 49%; top: 32%; }
-.wg-viewport.theme-eclipse .wg-plot-anchor.slot-3,
-.wg-viewport.theme-crystal_vip .wg-plot-anchor.slot-3 { left: 70%; top: 42%; }
-.wg-viewport.theme-eclipse .wg-plot-anchor.slot-4,
-.wg-viewport.theme-crystal_vip .wg-plot-anchor.slot-4 { left: 37%; top: 57%; }
-.wg-viewport.theme-eclipse .wg-plot-anchor.slot-5,
-.wg-viewport.theme-crystal_vip .wg-plot-anchor.slot-5 { left: 50%; top: 47%; }
-.wg-viewport.theme-eclipse .wg-plot-anchor.slot-6,
-.wg-viewport.theme-crystal_vip .wg-plot-anchor.slot-6 { left: 58%; top: 61%; }
+.wg-realm-node.theme-eclipse .wg-plot-anchor.slot-1,
+.wg-realm-node.theme-crystal_vip .wg-plot-anchor.slot-1 { left: 30%; top: 42%; }
+.wg-realm-node.theme-eclipse .wg-plot-anchor.slot-2,
+.wg-realm-node.theme-crystal_vip .wg-plot-anchor.slot-2 { left: 49%; top: 32%; }
+.wg-realm-node.theme-eclipse .wg-plot-anchor.slot-3,
+.wg-realm-node.theme-crystal_vip .wg-plot-anchor.slot-3 { left: 70%; top: 42%; }
+.wg-realm-node.theme-eclipse .wg-plot-anchor.slot-4,
+.wg-realm-node.theme-crystal_vip .wg-plot-anchor.slot-4 { left: 37%; top: 57%; }
+.wg-realm-node.theme-eclipse .wg-plot-anchor.slot-5,
+.wg-realm-node.theme-crystal_vip .wg-plot-anchor.slot-5 { left: 50%; top: 47%; }
+.wg-realm-node.theme-eclipse .wg-plot-anchor.slot-6,
+.wg-realm-node.theme-crystal_vip .wg-plot-anchor.slot-6 { left: 58%; top: 61%; }
 
 /* Luxury VIP Crystal Island prismatic aurora & border glow */
 .wg-viewport.theme-crystal_vip {
@@ -615,11 +783,11 @@
   z-index: 16;
 }
 
-.wg-viewport.theme-farm_vip .wg-farm-anchor {
+.wg-realm-node.theme-farm_vip .wg-farm-anchor {
   width: 16.8%;
 }
 
-.wg-viewport.theme-farm_vip .wg-farm-anchor:hover {
+.wg-realm-node.theme-farm_vip .wg-farm-anchor:hover {
   filter: brightness(1.1) drop-shadow(0 0 18px rgba(56, 189, 248, 0.55));
 }
 
@@ -632,12 +800,12 @@
 .wg-farm-anchor.fslot-6 { left: 52.3%; top: 59.2%; z-index: 11; }
 
 /* Mathematically exact 2x3 isometric courtyard lattice matching island_farm_vip.webp inner marble fence corners */
-.wg-viewport.theme-farm_vip .wg-farm-anchor.fslot-1 { left: 48.3%; top: 37.6%; z-index: 6; }
-.wg-viewport.theme-farm_vip .wg-farm-anchor.fslot-2 { left: 57.0%; top: 45.3%; z-index: 8; }
-.wg-viewport.theme-farm_vip .wg-farm-anchor.fslot-3 { left: 65.6%; top: 52.9%; z-index: 10; }
-.wg-viewport.theme-farm_vip .wg-farm-anchor.fslot-4 { left: 35.2%; top: 48.6%; z-index: 7; }
-.wg-viewport.theme-farm_vip .wg-farm-anchor.fslot-5 { left: 43.9%; top: 56.3%; z-index: 9; }
-.wg-viewport.theme-farm_vip .wg-farm-anchor.fslot-6 { left: 52.5%; top: 63.9%; z-index: 11; }
+.wg-realm-node.theme-farm_vip .wg-farm-anchor.fslot-1 { left: 48.3%; top: 37.6%; z-index: 6; }
+.wg-realm-node.theme-farm_vip .wg-farm-anchor.fslot-2 { left: 57.0%; top: 45.3%; z-index: 8; }
+.wg-realm-node.theme-farm_vip .wg-farm-anchor.fslot-3 { left: 65.6%; top: 52.9%; z-index: 10; }
+.wg-realm-node.theme-farm_vip .wg-farm-anchor.fslot-4 { left: 35.2%; top: 48.6%; z-index: 7; }
+.wg-realm-node.theme-farm_vip .wg-farm-anchor.fslot-5 { left: 43.9%; top: 56.3%; z-index: 9; }
+.wg-realm-node.theme-farm_vip .wg-farm-anchor.fslot-6 { left: 52.5%; top: 63.9%; z-index: 11; }
 
 .wg-viewport.theme-farm_vip {
   border-color: rgba(56, 189, 248, 0.72);
@@ -720,22 +888,17 @@
   flex-wrap: wrap;
 }
 
-/* Responsive fallback for narrow mobile screens */
+/* Responsive adjustments for mobile unified canvas realm (keeps interactive pan & zoom!) */
 @media (max-width: 820px) {
-  .wg-viewport { aspect-ratio: auto; min-height: 0; max-height: none; padding: 12px; }
-  .wg-backdrop { background-size: cover; }
-  .wg-hud-top, .wg-hud-bottom { position: relative; top: auto; bottom: auto; left: auto; right: auto; margin-bottom: 10px; flex-wrap: wrap; }
+  .wg-viewport { height: 64vh; min-height: 400px; border-radius: 16px; }
+  .wg-hud-top { top: 8px; left: 8px; right: 8px; flex-wrap: wrap; gap: 6px; }
+  .wg-hud-bottom { bottom: 8px; left: 8px; right: 8px; gap: 6px; }
+  .wg-status-pill { font-size: 11px; padding: 5px 10px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
   .wg-hud-left { width: 100%; }
-  .wg-island-strip { width: 100%; flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; }
+  .wg-island-strip { width: 100%; flex-wrap: nowrap; overflow-x: auto; padding-bottom: 2px; scrollbar-width: none; }
   .wg-island-strip::-webkit-scrollbar { display: none; }
-  .wg-isl-chip { flex-shrink: 0; white-space: nowrap; }
+  .wg-isl-chip { flex-shrink: 0; white-space: nowrap; font-size: 11px; padding: 5px 10px; }
   .wg-hud-actions { width: 100%; flex-wrap: wrap; justify-content: flex-start; }
-  .wg-world-layer { position: relative; display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; padding: 14px 2px 10px; }
-  .wg-plot-anchor, .wg-farm-anchor { position: relative; left: auto !important; top: auto !important; width: 100% !important; transform: none !important; }
-  .wg-habitat { width: 100%; }
-  .wg-hab-dragons.count-4 .wg-hab-dragon-sprite { margin: 0 -10px; }
-  .wg-hab-dragons.count-4 .wg-hab-dragon-sprite:nth-child(1) { width: 58px; height: 58px; }
-  .wg-hab-dragons.count-4 .wg-hab-dragon-sprite:nth-child(2) { width: 54px; height: 54px; }
-  .wg-hab-dragons.count-4 .wg-hab-dragon-sprite:nth-child(3) { width: 50px; height: 50px; }
-  .wg-hab-dragons.count-4 .wg-hab-dragon-sprite:nth-child(4) { width: 48px; height: 48px; }
+  .wg-cta-collect { padding: 7px 12px; font-size: 11.5px; }
+  .wg-cta-glass { padding: 7px 10px; font-size: 11px; }
 }

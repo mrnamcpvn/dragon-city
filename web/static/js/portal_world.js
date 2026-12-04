@@ -21,14 +21,45 @@
   let DRAGON_SUBTAB = 'roster';
   let WORLD_TICK_ID = null;
 
+  // Unified Archipelago Realm (3960 x 2340 world space) Camera & Canvas State
+  const WORLD_W = 3960;
+  const WORLD_H = 2340;
+  const NODE_W = 1120;
+  const NODE_H = 625;
+  const REALM_MIN_ZOOM = 0.24;
+  const REALM_MAX_ZOOM = 1.45;
+  const REALM_CAM = { x: 0, y: 0, zoom: 0.88, initialized: false, focusedId: 'island_1' };
+  let REALM_RAF_ID = null;
+  let REALM_BIND_AC = null;
+
+  const REALM_LAYOUT = {
+    farm_vip: { id: 'farm_vip', left: 190, top: 135, label: '💎 Nông Trại Pha Lê VIP', aura: 'rgba(56, 189, 248, 0.20)' },
+    island_3: { id: 'island_3', slot: 3, left: 1420, top: 80, theme: 'frost', defaultName: 'Đảo Băng Tâm', unlockCost: '65K 🪙', reqSlot: 2, aura: 'rgba(125, 211, 252, 0.18)' },
+    island_4: { id: 'island_4', slot: 4, left: 2660, top: 135, theme: 'eclipse', defaultName: 'Đảo Quang Ám', unlockCost: '220K 🪙', reqSlot: 3, aura: 'rgba(192, 132, 252, 0.18)' },
+    farm_normal: { id: 'farm_normal', left: 190, top: 880, label: '🌾 Nông Trại Trên Mây', aura: 'rgba(74, 222, 128, 0.16)' },
+    island_1: { id: 'island_1', slot: 1, left: 1420, top: 840, theme: 'meadow', defaultName: 'Đảo Thảo Nguyên', aura: 'rgba(250, 204, 21, 0.18)' },
+    island_2: { id: 'island_2', slot: 2, left: 2660, top: 880, theme: 'volcanic', defaultName: 'Đảo Dung Nham', unlockCost: '15K 🪙', reqSlot: 1, aura: 'rgba(251, 146, 60, 0.20)' },
+    island_5: { id: 'island_5', slot: 5, left: 1420, top: 1600, theme: 'crystal_vip', defaultName: 'Đảo Pha Lê VIP', unlockCost: '400 💎', reqSlot: 4, aura: 'rgba(244, 114, 182, 0.20)' },
+  };
+
+  const REALM_BRIDGES = [
+    ['farm_normal', 'island_1', '#4ade80', -45],
+    ['farm_vip', 'farm_normal', '#38bdf8', 0],
+    ['farm_vip', 'island_1', '#7dd3fc', -35],
+    ['island_1', 'island_2', '#fb923c', -45],
+    ['island_1', 'island_3', '#60a5fa', 0],
+    ['island_1', 'island_4', '#c084fc', -35],
+    ['island_1', 'island_5', '#f472b6', 0],
+  ];
+
   const WORLD_ART = {
-    meadow: '/static/img/world/island_meadow.webp',
-    volcanic: '/static/img/world/island_volcanic.webp',
-    frost: '/static/img/world/island_frost.webp',
-    eclipse: '/static/img/world/island_eclipse.webp',
-    crystal_vip: '/static/img/world/island_crystal_vip.webp?v=2',
-    farm: '/static/img/world/island_farm.webp',
-    farm_vip: '/static/img/world/island_farm_vip.webp?v=2',
+    meadow: '/static/img/world/cutout_meadow.webp',
+    volcanic: '/static/img/world/cutout_volcanic.webp',
+    frost: '/static/img/world/cutout_frost.webp',
+    eclipse: '/static/img/world/cutout_eclipse.webp',
+    crystal_vip: '/static/img/world/cutout_crystal_vip.webp',
+    farm: '/static/img/world/cutout_farm.webp',
+    farm_vip: '/static/img/world/cutout_farm_vip.webp',
   };
 
   const CROP_SVG = {
@@ -273,271 +304,680 @@
     }, 1000);
   }
 
+  function _nodeCenter(nodeId) {
+    const cfg = REALM_LAYOUT[nodeId] || REALM_LAYOUT.island_1;
+    return { cx: cfg.left + NODE_W / 2, cy: cfg.top + NODE_H / 2 };
+  }
+
+  function _clampCamera(vpW, vpH) {
+    const z = Math.max(REALM_MIN_ZOOM, Math.min(REALM_MAX_ZOOM, REALM_CAM.zoom));
+    REALM_CAM.zoom = z;
+    const scaledW = WORLD_W * z;
+    const scaledH = WORLD_H * z;
+    const padX = Math.max(120, vpW * 0.25);
+    const padY = Math.max(100, vpH * 0.25);
+    if (scaledW <= vpW) {
+      REALM_CAM.x = (vpW - scaledW) / 2;
+    } else {
+      REALM_CAM.x = Math.max(vpW - scaledW - padX, Math.min(padX, REALM_CAM.x));
+    }
+    if (scaledH <= vpH) {
+      REALM_CAM.y = (vpH - scaledH) / 2;
+    } else {
+      REALM_CAM.y = Math.max(vpH - scaledH - padY, Math.min(padY, REALM_CAM.y));
+    }
+  }
+
+  function _applyRealmTransform(animate = false) {
+    const vp = document.getElementById('wg-realm-viewport');
+    const plane = document.getElementById('wg-realm-plane');
+    if (!vp || !plane) return;
+    _clampCamera(vp.clientWidth || 1000, vp.clientHeight || 600);
+    plane.classList.toggle('is-animating', Boolean(animate));
+    plane.style.transform = `translate3d(${REALM_CAM.x.toFixed(1)}px, ${REALM_CAM.y.toFixed(1)}px, 0) scale(${REALM_CAM.zoom.toFixed(4)})`;
+    const isOverview = REALM_CAM.zoom < 0.56;
+    vp.classList.toggle('is-overview', isOverview);
+    const invScale = isOverview ? Math.min(2.25, Math.max(1.0, 0.86 / REALM_CAM.zoom)) : 1.0;
+    plane.style.setProperty('--banner-inv-scale', invScale.toFixed(3));
+    const readout = document.getElementById('wg-zoom-readout');
+    if (readout) readout.textContent = `${Math.round(REALM_CAM.zoom * 100)}%`;
+  }
+
+  function _focusPoint(cx, cy, zoomTarget, animate = true) {
+    const vp = document.getElementById('wg-realm-viewport');
+    const vpW = (vp && vp.clientWidth) || 1000;
+    const vpH = (vp && vp.clientHeight) || 600;
+    REALM_CAM.zoom = Math.max(REALM_MIN_ZOOM, Math.min(REALM_MAX_ZOOM, zoomTarget));
+    REALM_CAM.x = vpW / 2 - cx * REALM_CAM.zoom;
+    REALM_CAM.y = vpH / 2 - cy * REALM_CAM.zoom;
+    _applyRealmTransform(animate);
+  }
+
+  function _overviewZoomForViewport(vpW, vpH) {
+    return Math.max(REALM_MIN_ZOOM, Math.min(0.46, Math.min((vpW - 40) / WORLD_W, (vpH - 40) / WORLD_H)));
+  }
+
+  function _isNodeUnlocked(nodeId) {
+    if (!WORLD_DATA) return nodeId === 'island_1' || nodeId === 'farm_normal';
+    if (nodeId === 'farm_normal') return true;
+    if (nodeId === 'farm_vip') return Boolean(WORLD_DATA.vip_farm && WORLD_DATA.vip_farm.unlocked);
+    const slot = REALM_LAYOUT[nodeId]?.slot;
+    if (!slot) return false;
+    return (WORLD_DATA.islands || []).some(i => Number(i.slot) === Number(slot));
+  }
+
+  function _rimPoint(fromCenter, toCenter) {
+    const dx = toCenter.cx - fromCenter.cx;
+    const dy = toCenter.cy - fromCenter.cy;
+    const rx = NODE_W * 0.36;
+    const ry = NODE_H * 0.34;
+    const angle = Math.atan2(dy, dx);
+    return {
+      x: fromCenter.cx + Math.cos(angle) * rx,
+      y: fromCenter.cy + Math.sin(angle) * ry,
+    };
+  }
+
+  function _mountRealmSkyCanvas() {
+    if (REALM_RAF_ID) { cancelAnimationFrame(REALM_RAF_ID); REALM_RAF_ID = null; }
+    const canvas = document.getElementById('world-vfx-canvas');
+    const vp = document.getElementById('wg-realm-viewport');
+    if (!canvas || !vp) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const stars = Array.from({ length: 110 }, (_, idx) => ({
+      x: ((idx * 397) % WORLD_W),
+      y: ((idx * 241) % (WORLD_H * 0.72)),
+      r: 0.7 + (idx % 3) * 0.45,
+      phase: idx * 0.7,
+      spd: 0.015 + (idx % 5) * 0.006,
+    }));
+
+    // Fluffy multi-puff cumulus sky clouds (warm cream & lavender tint)
+    const skyClouds = Array.from({ length: 12 }, (_, i) => ({
+      x: (i * 390) % WORLD_W,
+      y: 140 + ((i * 310) % (WORLD_H - 220)),
+      scale: 0.85 + (i % 4) * 0.25,
+      vx: 0.14 + (i % 3) * 0.06,
+      alpha: 0.10 + (i % 3) * 0.035,
+    }));
+
+    function drawCloudBank(cx, cy, s, alpha, tint = '245, 240, 255') {
+      const puffs = [
+        [0, 0, 145 * s],
+        [-105 * s, 18 * s, 98 * s],
+        [108 * s, 16 * s, 102 * s],
+        [-52 * s, -28 * s, 88 * s],
+        [54 * s, -22 * s, 92 * s],
+      ];
+      for (const [ox, oy, rad] of puffs) {
+        const g = ctx.createRadialGradient(cx + ox, cy + oy, rad * 0.08, cx + ox, cy + oy, rad);
+        g.addColorStop(0, `rgba(${tint}, ${alpha})`);
+        g.addColorStop(0.55, `rgba(${tint}, ${(alpha * 0.52).toFixed(3)})`);
+        g.addColorStop(1, `rgba(${tint}, 0)`);
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(cx + ox, cy + oy, rad, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    function syncSize() {
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const w = Math.max(300, vp.clientWidth);
+      const h = Math.max(240, vp.clientHeight);
+      if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+        canvas.width = Math.round(w * dpr);
+        canvas.height = Math.round(h * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+      return { w, h };
+    }
+
+    let t = 0;
+    function frame() {
+      if (!document.body.contains(canvas)) { REALM_RAF_ID = null; return; }
+      t += 1;
+      const { w, h } = syncSize();
+      ctx.clearRect(0, 0, w, h);
+
+      ctx.save();
+      ctx.translate(REALM_CAM.x, REALM_CAM.y);
+      ctx.scale(REALM_CAM.zoom, REALM_CAM.zoom);
+
+      // 1. Soft twinkling zenith stars
+      for (const s of stars) {
+        const a = 0.20 + 0.50 * (0.5 + 0.5 * Math.sin(t * s.spd + s.phase));
+        ctx.fillStyle = `rgba(254, 243, 199, ${a.toFixed(2)})`;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.r / Math.max(0.45, REALM_CAM.zoom * 0.85), 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // 2. Drifting layered sky cloud banks
+      for (const c of skyClouds) {
+        c.x += c.vx;
+        if (c.x - 280 > WORLD_W) c.x = -280;
+        drawCloudBank(c.x, c.y, c.scale, c.alpha, '228, 232, 255');
+      }
+
+      // 3. Soft sunlit cloud cradles & elemental glow beneath each floating island
+      for (const cfg of Object.values(REALM_LAYOUT)) {
+        const c = _nodeCenter(cfg.id);
+        const aura = cfg.aura || 'rgba(250, 204, 21, 0.16)';
+        const ag = ctx.createRadialGradient(c.cx, c.cy + 40, 40, c.cx, c.cy + 40, NODE_W * 0.50);
+        ag.addColorStop(0, aura);
+        ag.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = ag;
+        ctx.beginPath();
+        ctx.ellipse(c.cx, c.cy + 40, NODE_W * 0.50, NODE_H * 0.44, 0, 0, Math.PI * 2);
+        ctx.fill();
+        drawCloudBank(c.cx, cfg.top + NODE_H - 35, 1.45, 0.16, '255, 244, 224');
+      }
+
+      // 4. Illustrated Sky Bridges connecting island outer rims (never passing under island centers!)
+      for (let idx = 0; idx < REALM_BRIDGES.length; idx++) {
+        const [aId, bId, col, arcLift] = REALM_BRIDGES[idx];
+        const ac = _nodeCenter(aId);
+        const bc = _nodeCenter(bId);
+        const pA = _rimPoint(ac, bc);
+        const pB = _rimPoint(bc, ac);
+        const mx = (pA.x + pB.x) / 2;
+        const my = (pA.y + pB.y) / 2 + (arcLift || -35);
+        const bothUnlocked = _isNodeUnlocked(aId) && _isNodeUnlocked(bId);
+
+        ctx.save();
+        if (bothUnlocked) {
+          // Outer golden energy glow ribbon
+          ctx.strokeStyle = col;
+          ctx.globalAlpha = 0.24;
+          ctx.lineWidth = 22;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(pA.x, pA.y);
+          ctx.quadraticCurveTo(mx, my, pB.x, pB.y);
+          ctx.stroke();
+
+          // Carved floating stepping-stone slabs along the bridge curve
+          const steps = 11;
+          for (let s = 1; s < steps; s++) {
+            const u = s / steps;
+            const inv = 1 - u;
+            const bx = inv * inv * pA.x + 2 * inv * u * mx + u * u * pB.x;
+            const by = inv * inv * pA.y + 2 * inv * u * my + u * u * pB.y + Math.sin(t * 0.04 + s) * 2.5;
+            ctx.globalAlpha = 0.86;
+            ctx.fillStyle = '#334155';
+            ctx.strokeStyle = '#f6d58e';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.ellipse(bx, by, 14, 7.5, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+          }
+
+          // Traveling spirit mote along active bridge
+          const prog = ((t * 0.006 + idx * 0.21) % 1);
+          const invP = 1 - prog;
+          const ox = invP * invP * pA.x + 2 * invP * prog * mx + prog * prog * pB.x;
+          const oy = invP * invP * pA.y + 2 * invP * prog * my + prog * prog * pB.y;
+          ctx.globalAlpha = 0.95;
+          ctx.fillStyle = '#fef08a';
+          ctx.beginPath();
+          ctx.arc(ox, oy, 6.5, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          // Faint misty guide trail to unexplored island
+          ctx.strokeStyle = col;
+          ctx.globalAlpha = 0.18;
+          ctx.lineWidth = 4;
+          ctx.setLineDash([10, 14]);
+          ctx.lineDashOffset = -(t * 0.5);
+          ctx.beginPath();
+          ctx.moveTo(pA.x, pA.y);
+          ctx.quadraticCurveTo(mx, my, pB.x, pB.y);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      ctx.restore();
+      REALM_RAF_ID = requestAnimationFrame(frame);
+    }
+
+    REALM_RAF_ID = requestAnimationFrame(frame);
+  }
+
+  function _bindRealmInteractions() {
+    const vp = document.getElementById('wg-realm-viewport');
+    if (!vp) return;
+    if (REALM_BIND_AC) REALM_BIND_AC.abort();
+    REALM_BIND_AC = new AbortController();
+    const sig = REALM_BIND_AC.signal;
+
+    const pointers = new Map();
+    let dragState = null;
+    let pinchState = null;
+    let suppressClickUntil = 0;
+
+    vp.addEventListener('click', (e) => {
+      if (Date.now() < suppressClickUntil) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    }, { capture: true, signal: sig });
+
+    vp.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('.wg-hud-top, .wg-hud-bottom')) return;
+      if (e.button !== 0 && e.pointerType === 'mouse') return;
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      if (pointers.size === 1) {
+        dragState = {
+          pointerId: e.pointerId,
+          startX: e.clientX,
+          startY: e.clientY,
+          origCamX: REALM_CAM.x,
+          origCamY: REALM_CAM.y,
+          moved: false,
+        };
+        pinchState = null;
+      } else if (pointers.size === 2) {
+        const pts = Array.from(pointers.values());
+        const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+        pinchState = { dist: Math.max(10, dist), origZoom: REALM_CAM.zoom };
+        dragState = null;
+      }
+    }, { signal: sig });
+
+    window.addEventListener('pointermove', (e) => {
+      if (!document.body.contains(vp) || !pointers.has(e.pointerId)) return;
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      if (pointers.size === 2 && pinchState) {
+        const pts = Array.from(pointers.values());
+        const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+        const midX = (pts[0].x + pts[1].x) / 2;
+        const midY = (pts[0].y + pts[1].y) / 2;
+        const rect = vp.getBoundingClientRect();
+        const vx = midX - rect.left;
+        const vy = midY - rect.top;
+        const oldZ = REALM_CAM.zoom;
+        const newZ = Math.max(REALM_MIN_ZOOM, Math.min(REALM_MAX_ZOOM, pinchState.origZoom * (dist / pinchState.dist)));
+        const wx = (vx - REALM_CAM.x) / oldZ;
+        const wy = (vy - REALM_CAM.y) / oldZ;
+        REALM_CAM.zoom = newZ;
+        REALM_CAM.x = vx - wx * newZ;
+        REALM_CAM.y = vy - wy * newZ;
+        suppressClickUntil = Date.now() + 120;
+        _applyRealmTransform(false);
+        return;
+      }
+
+      if (dragState && dragState.pointerId === e.pointerId) {
+        const dx = e.clientX - dragState.startX;
+        const dy = e.clientY - dragState.startY;
+        if (!dragState.moved && Math.hypot(dx, dy) > 6) {
+          dragState.moved = true;
+          vp.classList.add('is-dragging');
+        }
+        if (dragState.moved) {
+          REALM_CAM.x = dragState.origCamX + dx;
+          REALM_CAM.y = dragState.origCamY + dy;
+          _applyRealmTransform(false);
+        }
+      }
+    }, { signal: sig });
+
+    function endPointer(e) {
+      if (!pointers.has(e.pointerId)) return;
+      if (dragState && dragState.pointerId === e.pointerId && dragState.moved) {
+        suppressClickUntil = Date.now() + 90;
+      }
+      pointers.delete(e.pointerId);
+      if (pointers.size < 2) pinchState = null;
+      if (pointers.size === 0) {
+        dragState = null;
+        vp.classList.remove('is-dragging');
+      }
+    }
+    window.addEventListener('pointerup', endPointer, { signal: sig });
+    window.addEventListener('pointercancel', endPointer, { signal: sig });
+
+    vp.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const rect = vp.getBoundingClientRect();
+      const vx = e.clientX - rect.left;
+      const vy = e.clientY - rect.top;
+      const factor = e.deltaY < 0 ? 1.12 : 0.89;
+      const oldZ = REALM_CAM.zoom;
+      const newZ = Math.max(REALM_MIN_ZOOM, Math.min(REALM_MAX_ZOOM, oldZ * factor));
+      const wx = (vx - REALM_CAM.x) / oldZ;
+      const wy = (vy - REALM_CAM.y) / oldZ;
+      REALM_CAM.zoom = newZ;
+      REALM_CAM.x = vx - wx * newZ;
+      REALM_CAM.y = vy - wy * newZ;
+      _applyRealmTransform(false);
+    }, { passive: false, signal: sig });
+  }
+
+  function _renderIslandPlotsHtml(isl) {
+    const habByGrid = {};
+    (isl.habitats || []).forEach(h => { habByGrid[Number(h.grid_slot)] = h; });
+    return Array.from({ length: 6 }, (_, idx) => {
+      const gslot = idx + 1;
+      const h = habByGrid[gslot];
+      if (!h) {
+        return `
+          <div class="wg-plot-anchor slot-${gslot}">
+            <div class="wg-empty-plot" title="Xây chuồng mới tại Ô #${gslot}" onclick="openBuildHabitatModal(${isl.slot}, ${gslot})">
+              ${renderIsoEmptyIslandPadSvg(isl.theme)}
+              <span class="wg-empty-tag">+ Xây Chuồng #${gslot}</span>
+            </div>
+          </div>`;
+      }
+      const pct = h.capacity_gold > 0 ? Math.min(100, Math.round((h.stored_gold / h.capacity_gold) * 100)) : 0;
+      const visibleDragons = (h.dragons || []).slice(0, 4);
+      const dragonsOnPad = visibleDragons.map(d =>
+        `<img class="wg-hab-dragon-sprite ${d.is_shiny ? 'shiny-img' : ''}" src="${esc(d.sprite)}" alt="${esc(d.name_vi)}">`
+      ).join('');
+      const dragonCountClass = visibleDragons.length >= 4 ? ' count-4' : '';
+      const coinBubble = h.stored_gold > 0
+        ? `<button type="button" class="wg-coin-bubble ${pct >= 80 ? 'full' : ''}" title="Bấm để thu vàng ngay!" onclick="event.stopPropagation(); collectPortalGoldOnly(this)">
+             ${SVG.coin} ${fmtNum(h.stored_gold)}
+           </button>`
+        : '';
+      const upgChip = h.upgrade_cost
+        ? `<button type="button" class="wg-hab-upg-chip" onclick="event.stopPropagation(); upgradePortalHabitat(${h.habitat_id}, this)">⬆ Lv.${h.level + 1} · ${fmtCompact(h.upgrade_cost)}</button>`
+        : '';
+      return `
+        <div class="wg-plot-anchor slot-${gslot}">
+          <div class="wg-habitat" style="--hab-col:${esc(h.element_color)};" onclick="openHabitatDetailModal(${h.habitat_id})">
+            ${coinBubble}
+            <div class="wg-hab-dragons${dragonCountClass}">${dragonsOnPad}</div>
+            <div class="wg-hab-iso-wrap">${renderIsoHabitatBaseSvg(h.element, h.element_color, h.level)}</div>
+            <div class="wg-hab-plate">
+              <span class="wg-hab-plate-title">${esc(h.element_emoji)} ${esc(h.element_name)}</span>
+              <span class="wg-hab-plate-lv">Lv.${h.level}</span>
+            </div>
+            <div class="wg-hab-mini-bar" title="Tích lũy ${fmtNum(h.stored_gold)} / ${fmtNum(h.capacity_gold)} Vàng (${pct}%)">
+              <div class="wg-hab-mini-fill" style="width:${pct}%"></div>
+            </div>
+            ${upgChip}
+          </div>
+        </div>`;
+    }).join('');
+  }
+
+  function _renderFarmPlotsHtml(isVipGarden, farmBySlot) {
+    const slotOffset = isVipGarden ? 6 : 0;
+    const gardenKey = isVipGarden ? 'vip' : 'normal';
+    return Array.from({ length: 6 }, (_, idx) => {
+      const localNo = idx + 1;
+      const sno = slotOffset + localNo;
+      const f = farmBySlot[sno];
+      if (!f) {
+        const nf = isVipGarden ? WORLD_DATA.next_vip_farm : WORLD_DATA.next_farm;
+        const canUnlock = nf && nf.slot_index === sno;
+        return `
+          <div class="wg-farm-anchor fslot-${localNo}" onclick="${canUnlock ? `openUnlockFarmModal('${gardenKey}')` : ''}">
+            <div class="wg-iso-bed-wrap locked">
+              ${renderIsoFarmBedSvg(isVipGarden, 'LOCKED', canUnlock)}
+            </div>
+            <span class="wg-farm-tag" style="color:${canUnlock ? '#f6d58e' : '#94a3b8'};">
+              ${canUnlock ? `Mở Luống #${localNo} (${fmtCompact(nf.cost_gold)})` : `Luống Khóa #${localNo}`}
+            </span>
+          </div>`;
+      }
+      if (f.state === 'READY') {
+        return `
+          <div class="wg-farm-anchor fslot-${localNo}" onclick="harvestPortalFarms(this)">
+            <button type="button" class="wg-coin-bubble full" style="top:-36px;" onclick="event.stopPropagation(); harvestPortalFarms(this)">
+              +${fmtCompact(f.yield_food)} Trái Cây
+            </button>
+            <div class="wg-iso-bed-wrap ready">
+              ${renderIsoFarmBedSvg(isVipGarden, 'READY', false)}
+              ${CROP_SVG.ripe}
+            </div>
+            <span class="wg-farm-tag" style="border-color:#fde047;color:#fef08a;">Thu hoạch #${localNo}</span>
+          </div>`;
+      }
+      if (f.state === 'GROWING') {
+        return `
+          <div class="wg-farm-anchor fslot-${localNo}" title="${esc(f.crop_name)} (+${fmtNum(f.yield_food)} Trái Cây)">
+            <div class="wg-iso-bed-wrap growing">
+              ${renderIsoFarmBedSvg(isVipGarden, 'GROWING', false)}
+              ${CROP_SVG.sprout}
+            </div>
+            <span class="wg-farm-tag" style="color:${isVipGarden ? '#38bdf8' : '#7dd3fc'};" data-world-cd="${f.remaining_sec}">⏳ ${fmtCountdown(f.remaining_sec)}</span>
+          </div>`;
+      }
+      return `
+        <div class="wg-farm-anchor fslot-${localNo}" onclick="openPlantCropModal(${sno}, ${isVipGarden})">
+          <div class="wg-iso-bed-wrap empty">
+            ${renderIsoFarmBedSvg(isVipGarden, 'EMPTY', false)}
+          </div>
+          <span class="wg-farm-tag" style="border-color:${isVipGarden ? 'rgba(56,189,248,0.65)' : 'rgba(52,211,153,0.55)'};color:${isVipGarden ? '#7dd3fc' : '#6ee7b7'};">
+            ${isVipGarden ? `⚡ Luống VIP #${localNo}` : `Gieo Hạt #${localNo}`}
+          </span>
+        </div>`;
+    }).join('');
+  }
+
   function renderWorldView() {
     const root = document.getElementById('island-world-root');
     if (!root || !WORLD_DATA) return;
     const fs = WORLD_DATA.farms_summary;
-    const isl = WORLD_DATA.islands.find(i => i.slot === ACTIVE_ISLAND_SLOT) || WORLD_DATA.islands[0];
+    const vf = WORLD_DATA.vip_farm || { unlocked: false, cost_gems: 350, speed_bonus_pct: 25 };
+    const farmBySlot = {};
+    (WORLD_DATA.farms || []).forEach(f => { farmBySlot[Number(f.slot_index)] = f; });
+    const unlockedBySlot = {};
+    WORLD_DATA.islands.forEach(i => { unlockedBySlot[Number(i.slot)] = i; });
 
-    const farmBadgeNum = fs.ready > 0 ? fs.ready : fs.empty;
-    const farmBadgeStyle = fs.ready > 0 ? 'background:#f59e0b;color:#161005;' : 'background:#10b981;color:#fff;';
-
-    // Floating Island selector chips (shown when in Island camera)
-    const islChips = WORLD_DATA.islands.map(i => `
-      <button class="wg-isl-chip ${i.slot === isl.slot ? 'active' : ''}" onclick="selectPortalIsland(${i.slot})">
-        <span>${esc(i.name_vi)}</span>
-        <span style="color:#f6d58e;">${fmtCompact(i.total_collectable)}</span>
-      </button>`).join('');
-
-    const unlockIslChip = WORLD_DATA.next_island
-      ? `<button class="wg-isl-chip unlock" onclick="unlockPortalIsland(this)">
-          + Mở ${esc(WORLD_DATA.next_island.name_vi)} (${fmtCompact(WORLD_DATA.next_island.cost)} ${WORLD_DATA.next_island.currency === 'gems' ? '💎' : '🪙'})
-        </button>`
-      : '';
-
-    let sceneHtml = '';
-    let backdropUrl = WORLD_ART[isl.theme] || WORLD_ART.meadow;
-    let bottomStatusHtml = '';
-    let quickDockHtml = '';
-
-    if (WORLD_CAMERA === 'island') {
-      const habByGrid = {};
-      (isl.habitats || []).forEach(h => { habByGrid[Number(h.grid_slot)] = h; });
-
-      const plotsHtml = Array.from({ length: 6 }, (_, idx) => {
-        const gslot = idx + 1;
-        const h = habByGrid[gslot];
-        if (!h) {
-          return `
-            <div class="wg-plot-anchor slot-${gslot}">
-              <div class="wg-empty-plot" title="Xây chuồng mới tại Ô #${gslot}" onclick="openBuildHabitatModal(${isl.slot}, ${gslot})">
-                ${renderIsoEmptyIslandPadSvg(isl.theme)}
-                <span class="wg-empty-tag">+ Xây Chuồng #${gslot}</span>
-              </div>
-            </div>`;
-        }
-        const pct = h.capacity_gold > 0 ? Math.min(100, Math.round((h.stored_gold / h.capacity_gold) * 100)) : 0;
-        const visibleDragons = (h.dragons || []).slice(0, 4);
-        const dragonsOnPad = visibleDragons.map(d =>
-          `<img class="wg-hab-dragon-sprite ${d.is_shiny ? 'shiny-img' : ''}" src="${esc(d.sprite)}" alt="${esc(d.name_vi)}">`
-        ).join('');
-        const dragonCountClass = visibleDragons.length >= 4 ? ' count-4' : '';
-        const coinBubble = h.stored_gold > 0
-          ? `<button type="button" class="wg-coin-bubble ${pct >= 80 ? 'full' : ''}" title="Bấm để thu vàng ngay!" onclick="event.stopPropagation(); collectPortalGoldOnly(this)">
-               ${SVG.coin} ${fmtNum(h.stored_gold)}
-             </button>`
-          : '';
-        const upgChip = h.upgrade_cost
-          ? `<button type="button" class="wg-hab-upg-chip" onclick="event.stopPropagation(); upgradePortalHabitat(${h.habitat_id}, this)">⬆ Lv.${h.level + 1} · ${fmtCompact(h.upgrade_cost)}</button>`
-          : '';
-
+    // Build all 7 floating archipelago nodes on the single unified plane
+    const islandNodesHtml = [1, 2, 3, 4, 5].map(slot => {
+      const cfg = REALM_LAYOUT[`island_${slot}`];
+      const isl = unlockedBySlot[slot];
+      const isFocused = REALM_CAM.focusedId === cfg.id;
+      const theme = isl ? isl.theme : cfg.theme;
+      const art = WORLD_ART[theme] || WORLD_ART.meadow;
+      if (isl) {
         return `
-          <div class="wg-plot-anchor slot-${gslot}">
-            <div class="wg-habitat" style="--hab-col:${esc(h.element_color)};" onclick="openHabitatDetailModal(${h.habitat_id})">
-              ${coinBubble}
-              <div class="wg-hab-dragons${dragonCountClass}">${dragonsOnPad}</div>
-              <div class="wg-hab-iso-wrap">${renderIsoHabitatBaseSvg(h.element, h.element_color, h.level)}</div>
-              <div class="wg-hab-plate">
-                <span class="wg-hab-plate-title">${esc(h.element_emoji)} ${esc(h.element_name)}</span>
-                <span class="wg-hab-plate-lv">Lv.${h.level}</span>
-              </div>
-              <div class="wg-hab-mini-bar" title="Tích lũy ${fmtNum(h.stored_gold)} / ${fmtNum(h.capacity_gold)} Vàng (${pct}%)">
-                <div class="wg-hab-mini-fill" style="width:${pct}%"></div>
-              </div>
-              ${upgChip}
-            </div>
+          <div class="wg-realm-node theme-${esc(theme)} ${isFocused ? 'is-focused' : ''}" id="node-${cfg.id}" style="left:${cfg.left}px;top:${cfg.top}px;">
+            <div class="wg-node-backdrop" style="background-image:url('${esc(art)}');"></div>
+            <div class="wg-node-banner" onclick="focusRealmNode('${cfg.id}')">🏝️ ${esc(isl.name_vi)} • <span style="color:#f6d58e;">${fmtCompact(isl.total_collectable)} 🪙</span></div>
+            <div class="wg-world-layer">${_renderIslandPlotsHtml(isl)}</div>
           </div>`;
-      }).join('');
-
-      sceneHtml = `<div class="wg-world-layer habitat-grid">${plotsHtml}</div>`;
-      bottomStatusHtml = `
-        <div class="wg-status-pill">
-          <strong>${esc(isl.name_vi)}</strong>
-          <span>Chờ thu: <b style="color:#f6d58e;">${fmtNum(isl.total_collectable)}</b> Vàng</span>
-          <span>• Rồng trong kho: <b style="color:#7dd3fc;">${WORLD_DATA.storage_dragons}</b></span>
-          <span>• Mẹo: Bấm vào bong bóng vàng để thu nhanh hoặc bấm vào chuồng để xem chi tiết</span>
-        </div>`;
-
-      quickDockHtml = `
-        <div class="wg-quick-dock">
-          <div style="font-size:12.5px;color:#b6aec4;">
-            <strong style="color:#fef0c7;">Lối tắt nhanh:</strong>
-            Tổng vàng chờ thu toàn bộ đảo: <b style="color:#f6d58e;">${fmtNum(WORLD_DATA.total_collectable_gold)}</b> •
-            Nông trại: <b style="color:#6ee7b7;">${fs.ready} chín / ${fs.growing} đang mọc / ${fs.empty} trống</b>
-          </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button class="btn-sm" onclick="collectPortalGoldOnly(this)">Thu Toàn Bộ Vàng (${fmtCompact(WORLD_DATA.total_collectable_gold)})</button>
-            <button class="btn-rpg hab" onclick="setWorldCamera('farm')">Sang Nông Trại Trên Mây</button>
+      }
+      const isNext = WORLD_DATA.next_island && Number(WORLD_DATA.next_island.slot) === slot;
+      const unlockAction = isNext
+        ? `<button type="button" class="wg-cta-collect" onclick="event.stopPropagation(); unlockPortalIsland(this)">🔓 Mở ${esc(WORLD_DATA.next_island.name_vi)} (${fmtCompact(WORLD_DATA.next_island.cost)} ${WORLD_DATA.next_island.currency === 'gems' ? '💎' : '🪙'})</button>`
+        : `<span style="font-size:12px;color:#94a3b8;">🔒 Mở Đảo #${cfg.reqSlot} trước</span>`;
+      return `
+        <div class="wg-realm-node theme-${esc(theme)} is-locked" id="node-${cfg.id}" style="left:${cfg.left}px;top:${cfg.top}px;" onclick="focusRealmNode('${cfg.id}')">
+          <div class="wg-node-backdrop" style="background-image:url('${esc(art)}');"></div>
+          <div class="wg-node-banner" style="opacity:0.86;" onclick="event.stopPropagation(); focusRealmNode('${cfg.id}')">🌫️ Đảo #${slot} • ${esc(cfg.defaultName)}</div>
+          <div class="wg-node-unlock-card">
+            <div style="font-family:var(--font-display);font-size:16px;color:#fef0c7;">Lãnh Địa Chưa Khai Phá</div>
+            ${unlockAction}
           </div>
         </div>`;
-    } else {
-      // SKY FARM CAMERA (Normal Farm #1..#6 OR VIP Crystal Farm #7..#12 with +25% faster growth!)
-      const vf = WORLD_DATA.vip_farm || { unlocked: false, cost_gems: 350, speed_bonus_pct: 25, slots_count: 0 };
-      if (ACTIVE_FARM_GARDEN === 'vip' && !vf.unlocked) ACTIVE_FARM_GARDEN = 'normal';
-      const isVipGarden = ACTIVE_FARM_GARDEN === 'vip';
-      backdropUrl = isVipGarden ? WORLD_ART.farm_vip : WORLD_ART.farm;
+    }).join('');
 
-      const farmBySlot = {};
-      (WORLD_DATA.farms || []).forEach(f => { farmBySlot[Number(f.slot_index)] = f; });
-      const slotOffset = isVipGarden ? 6 : 0;
-      const gardenFarms = (WORLD_DATA.farms || []).filter(f => isVipGarden ? f.slot_index >= 7 : f.slot_index <= 6);
-      const gReady = gardenFarms.filter(f => f.state === 'READY').length;
-      const gGrowing = gardenFarms.filter(f => f.state === 'GROWING').length;
-      const gEmpty = gardenFarms.filter(f => f.state === 'EMPTY').length;
-
-      const farmPlotsHtml = Array.from({ length: 6 }, (_, idx) => {
-        const localNo = idx + 1;
-        const sno = slotOffset + localNo;
-        const f = farmBySlot[sno];
-        if (!f) {
-          const nf = isVipGarden ? WORLD_DATA.next_vip_farm : WORLD_DATA.next_farm;
-          const canUnlock = nf && nf.slot_index === sno;
-          return `
-            <div class="wg-farm-anchor fslot-${localNo}" onclick="${canUnlock ? `openUnlockFarmModal('${ACTIVE_FARM_GARDEN}')` : ''}">
-              <div class="wg-iso-bed-wrap locked">
-                ${renderIsoFarmBedSvg(isVipGarden, 'LOCKED', canUnlock)}
-              </div>
-              <span class="wg-farm-tag" style="color:${canUnlock ? '#f6d58e' : '#94a3b8'};">
-                ${canUnlock ? `Mở Luống #${localNo} (${fmtCompact(nf.cost_gold)})` : `Luống Khóa #${localNo}`}
-              </span>
-            </div>`;
-        }
-        if (f.state === 'READY') {
-          return `
-            <div class="wg-farm-anchor fslot-${localNo}" onclick="harvestPortalFarms(this)">
-              <button type="button" class="wg-coin-bubble full" style="top:-36px;" onclick="event.stopPropagation(); harvestPortalFarms(this)">
-                +${fmtCompact(f.yield_food)} Trái Cây
-              </button>
-              <div class="wg-iso-bed-wrap ready">
-                ${renderIsoFarmBedSvg(isVipGarden, 'READY', false)}
-                ${CROP_SVG.ripe}
-              </div>
-              <span class="wg-farm-tag" style="border-color:#fde047;color:#fef08a;">Thu hoạch #${localNo}</span>
-            </div>`;
-        }
-        if (f.state === 'GROWING') {
-          return `
-            <div class="wg-farm-anchor fslot-${localNo}" title="${esc(f.crop_name)} (+${fmtNum(f.yield_food)} Trái Cây)">
-              <div class="wg-iso-bed-wrap growing">
-                ${renderIsoFarmBedSvg(isVipGarden, 'GROWING', false)}
-                ${CROP_SVG.sprout}
-              </div>
-              <span class="wg-farm-tag" style="color:${isVipGarden ? '#38bdf8' : '#7dd3fc'};" data-world-cd="${f.remaining_sec}">⏳ ${fmtCountdown(f.remaining_sec)}</span>
-            </div>`;
-        }
-        return `
-          <div class="wg-farm-anchor fslot-${localNo}" onclick="openPlantCropModal(${sno}, ${isVipGarden})">
-            <div class="wg-iso-bed-wrap empty">
-              ${renderIsoFarmBedSvg(isVipGarden, 'EMPTY', false)}
-            </div>
-            <span class="wg-farm-tag" style="border-color:${isVipGarden ? 'rgba(56,189,248,0.65)' : 'rgba(52,211,153,0.55)'};color:${isVipGarden ? '#7dd3fc' : '#6ee7b7'};">
-              ${isVipGarden ? `⚡ Luống VIP #${localNo}` : `Gieo Hạt #${localNo}`}
-            </span>
-          </div>`;
-      }).join('');
-
-      sceneHtml = `<div class="wg-world-layer habitat-grid">${farmPlotsHtml}</div>`;
-      bottomStatusHtml = `
-        <div class="wg-status-pill">
-          <strong>${isVipGarden ? '💎 Nông Trại Pha Lê VIP (+25% Tốc Độ)' : '🌾 Nông Trại Trên Mây'}</strong>
-          <span>Chín: <b style="color:#f6d58e;">${gReady}</b> • Đang mọc: <b style="color:#7dd3fc;">${gGrowing}</b> • Trống: <b style="color:#6ee7b7;">${gEmpty}</b></span>
-          <span>• ${isVipGarden ? 'Cây trồng lớn nhanh hơn 25% so với trại thường!' : 'Bấm vào từng luống đất để gieo hạt hoặc mở thêm ô'}</span>
-        </div>`;
-
-      const quickPlantBtns = gEmpty > 0
-        ? WORLD_DATA.crops.map(c => `
-            <button class="btn-rpg feed" onclick="plantPortalCrop('${esc(c.key)}', null, this, '${ACTIVE_FARM_GARDEN}')">
-              ${esc(c.name_vi.split(' (')[0])} (${fmtCompact(c.cost_gold * gEmpty)})
-            </button>`).join('')
-        : `<span style="font-size:12.5px;color:#94a3b8;">Tất cả luống vườn này đã được gieo trồng.</span>`;
-
-      quickDockHtml = `
-        <div class="wg-quick-dock">
-          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-            <strong style="font-size:12.5px;color:#fef0c7;">Gieo nhanh ${gEmpty} luống trống${isVipGarden ? ' (VIP -25% thời gian)' : ''}:</strong>
-            ${quickPlantBtns}
-          </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            ${fs.ready > 0 ? `<button class="btn-sm" onclick="harvestPortalFarms(this)">Thu Hoạch ${fs.ready} Ô Chín</button>` : ''}
-            ${fs.growing > 0 ? `<button class="btn-rpg empower" onclick="speedupPortalFarms(this)">Chín Tức Thì (${fs.total_speedup_gems} Gems)</button>` : ''}
-          </div>
-        </div>`;
-    }
-
-    const vfInfo = WORLD_DATA.vip_farm || { unlocked: false, cost_gems: 350, speed_bonus_pct: 25 };
-    const farmSubStrip = `
-      <div class="wg-island-strip">
-        <button class="wg-isl-chip ${ACTIVE_FARM_GARDEN === 'normal' ? 'active' : ''}" onclick="selectPortalFarmGarden('normal')">
-          <span>🌾 Nông Trại Thường</span>
-        </button>
-        ${vfInfo.unlocked
-          ? `<button class="wg-isl-chip ${ACTIVE_FARM_GARDEN === 'vip' ? 'active' : ''}" style="border-color:rgba(56,189,248,0.75);" onclick="selectPortalFarmGarden('vip')">
-               <span>💎 Nông Trại Pha Lê VIP</span>
-               <span style="background:rgba(12,18,34,0.86);color:#7dd3fc;padding:1px 7px;border-radius:99px;font-size:11px;border:1px solid rgba(56,189,248,0.45);">+${vfInfo.speed_bonus_pct}% Nhanh</span>
-             </button>`
-          : `<button class="wg-isl-chip unlock" style="border-color:rgba(56,189,248,0.7);color:#7dd3fc;" onclick="unlockPortalVipFarm(this)">
-               + Mở Nông Trại Pha Lê VIP (${vfInfo.cost_gems} 💎 • +${vfInfo.speed_bonus_pct}% Nhanh)
-             </button>`}
+    // Normal Sky Farm Node
+    const farmCfg = REALM_LAYOUT.farm_normal;
+    const farmNodeHtml = `
+      <div class="wg-realm-node theme-farm ${REALM_CAM.focusedId === 'farm_normal' ? 'is-focused' : ''}" id="node-farm_normal" style="left:${farmCfg.left}px;top:${farmCfg.top}px;">
+        <div class="wg-node-backdrop" style="background-image:url('${esc(WORLD_ART.farm)}');"></div>
+        <div class="wg-node-banner" onclick="focusRealmNode('farm_normal')">🌾 Nông Trại Trên Mây • <span style="color:#6ee7b7;">${fs.ready} chín / ${fs.empty} trống</span></div>
+        <div class="wg-world-layer">${_renderFarmPlotsHtml(false, farmBySlot)}</div>
       </div>`;
 
-    const vpThemeKey = WORLD_CAMERA === 'island'
-      ? (isl.theme || 'meadow')
-      : (ACTIVE_FARM_GARDEN === 'vip' ? 'farm_vip' : 'farm');
-    const vpThemeCls = `theme-${esc(vpThemeKey)}`;
+    // VIP Crystal Farm Node (Active or Misty Locked Unlock Card)
+    const vipCfg = REALM_LAYOUT.farm_vip;
+    const vipFarmNodeHtml = vf.unlocked
+      ? `<div class="wg-realm-node theme-farm_vip ${REALM_CAM.focusedId === 'farm_vip' ? 'is-focused' : ''}" id="node-farm_vip" style="left:${vipCfg.left}px;top:${vipCfg.top}px;">
+           <div class="wg-node-backdrop" style="background-image:url('${esc(WORLD_ART.farm_vip)}');"></div>
+           <div class="wg-node-banner" style="border-color:rgba(56,189,248,0.65);color:#bae6fd;" onclick="focusRealmNode('farm_vip')">💎 Nông Trại Pha Lê VIP (+${vf.speed_bonus_pct}% Nhanh)</div>
+           <div class="wg-world-layer">${_renderFarmPlotsHtml(true, farmBySlot)}</div>
+         </div>`
+      : `<div class="wg-realm-node theme-farm_vip is-locked" id="node-farm_vip" style="left:${vipCfg.left}px;top:${vipCfg.top}px;" onclick="focusRealmNode('farm_vip')">
+           <div class="wg-node-backdrop" style="background-image:url('${esc(WORLD_ART.farm_vip)}');"></div>
+           <div class="wg-node-banner" style="opacity:0.86;" onclick="event.stopPropagation(); focusRealmNode('farm_vip')">💎 Nông Trại Pha Lê VIP</div>
+           <div class="wg-node-unlock-card" style="border-color:rgba(56,189,248,0.65);">
+             <div style="font-family:var(--font-display);font-size:16px;color:#bae6fd;">Vườn Pha Lê Tăng +${vf.speed_bonus_pct}% Tốc Độ</div>
+             <button type="button" class="wg-cta-collect" onclick="event.stopPropagation(); unlockPortalVipFarm(this)">💎 Mở Khóa VIP (${vf.cost_gems} Gems)</button>
+           </div>
+         </div>`;
+
+    // Quick Camera Jump Chips in HUD
+    const jumpChips = [
+      `<button class="wg-isl-chip ${REALM_CAM.focusedId === 'overview' ? 'active' : ''}" onclick="focusRealmNode('overview')">🗺️ Toàn Cảnh</button>`,
+      ...WORLD_DATA.islands.map(i => `
+        <button class="wg-isl-chip ${REALM_CAM.focusedId === `island_${i.slot}` ? 'active' : ''}" onclick="focusRealmNode('island_${i.slot}')">
+          <span>${esc(i.name_vi.replace(/^Đảo\s+/i, ''))}</span>
+          <span style="color:#f6d58e;">${fmtCompact(i.total_collectable)} 🪙</span>
+        </button>`),
+      `<button class="wg-isl-chip ${REALM_CAM.focusedId === 'farm_normal' ? 'active' : ''}" onclick="focusRealmNode('farm_normal')">🌾 Nông Trại (${fs.ready})</button>`,
+      `<button class="wg-isl-chip ${REALM_CAM.focusedId === 'farm_vip' ? 'active' : ''}" style="border-color:rgba(56,189,248,0.55);" onclick="focusRealmNode('farm_vip')">💎 Trại VIP</button>`,
+    ].join('');
+
+    const allNormalFarms = (WORLD_DATA.farms || []).filter(f => f.slot_index <= 6);
+    const nEmpty = allNormalFarms.filter(f => f.state === 'EMPTY').length;
+    const vFarms = (WORLD_DATA.farms || []).filter(f => f.slot_index >= 7);
+    const vEmpty = vFarms.filter(f => f.state === 'EMPTY').length;
+    const quickPlantNormal = nEmpty > 0
+      ? WORLD_DATA.crops.map(c => `<button class="btn-rpg feed" onclick="plantPortalCrop('${esc(c.key)}', null, this, 'normal')">🌾 ${esc(c.name_vi.split(' (')[0])} (${fmtCompact(c.cost_gold * nEmpty)})</button>`).join('')
+      : '';
+    const quickPlantVip = (vf.unlocked && vEmpty > 0)
+      ? WORLD_DATA.crops.map(c => `<button class="btn-rpg hab" onclick="plantPortalCrop('${esc(c.key)}', null, this, 'vip')">💎 ${esc(c.name_vi.split(' (')[0])} VIP (${fmtCompact(c.cost_gold * vEmpty)})</button>`).join('')
+      : '';
+
+    const quickDockHtml = `
+      <div class="wg-quick-dock">
+        <div style="font-size:12.5px;color:#b6aec4;">
+          <strong style="color:#fef0c7;">Lãnh Địa Rồng:</strong>
+          Vàng chờ thu: <b style="color:#f6d58e;">${fmtNum(WORLD_DATA.total_collectable_gold)} 🪙</b> •
+          Nông trại: <b style="color:#6ee7b7;">${fs.ready} chín / ${fs.growing} đang mọc / ${fs.empty} trống</b> •
+          Kho rồng: <b style="color:#7dd3fc;">${WORLD_DATA.storage_dragons}</b>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          ${quickPlantNormal}
+          ${quickPlantVip}
+          ${fs.ready > 0 ? `<button class="btn-sm" onclick="harvestPortalFarms(this)">Thu Hoạch ${fs.ready} Ô Chín</button>` : ''}
+          ${fs.growing > 0 ? `<button class="btn-rpg empower" onclick="speedupPortalFarms(this)">Chín Tức Thì (${fs.total_speedup_gems} Gems)</button>` : ''}
+        </div>
+      </div>`;
 
     root.innerHTML = `
-      <div class="wg-viewport ${vpThemeCls}">
-        <div class="wg-backdrop" style="background-image:url('${esc(backdropUrl)}');"></div>
-        <div class="wg-vignette"></div>
-        <div class="wg-mist"></div>
+      <div class="wg-viewport" id="wg-realm-viewport">
         <canvas id="world-vfx-canvas" class="wg-vfx-canvas"></canvas>
+        <div class="wg-vignette"></div>
+
+        <div class="wg-realm-plane" id="wg-realm-plane">
+          ${islandNodesHtml}
+          ${farmNodeHtml}
+          ${vipFarmNodeHtml}
+        </div>
 
         <div class="wg-hud-top">
           <div class="wg-hud-left">
-            <div class="wg-camera-switch">
-              <button class="wg-cam-btn ${WORLD_CAMERA === 'island' ? 'active' : ''}" onclick="setWorldCamera('island')">
-                Đảo Bay (${WORLD_DATA.islands.length})
-              </button>
-              <button class="wg-cam-btn ${WORLD_CAMERA === 'farm' ? 'active' : ''}" onclick="setWorldCamera('farm')">
-                Nông Trại
-                ${farmBadgeNum > 0 ? `<span class="wg-cam-badge" style="${farmBadgeStyle}">${farmBadgeNum}</span>` : ''}
-              </button>
-            </div>
-            ${WORLD_CAMERA === 'island' ? `<div class="wg-island-strip">${islChips}${unlockIslChip}</div>` : farmSubStrip}
+            <div class="wg-island-strip">${jumpChips}</div>
           </div>
-
           <div class="wg-hud-actions">
-            ${WORLD_DATA.storage_dragons > 0 && WORLD_CAMERA === 'island'
-              ? `<button class="wg-cta-glass" onclick="autoPlacePortalDragons(this)">Xếp ${WORLD_DATA.storage_dragons} Rồng Lên Đảo</button>`
+            ${WORLD_DATA.storage_dragons > 0
+              ? `<button class="wg-cta-glass" onclick="autoPlacePortalDragons(this)">Xếp ${WORLD_DATA.storage_dragons} Rồng</button>`
               : ''}
             <button class="wg-cta-collect" onclick="collectAllPortalHub(this)">Thu Hoạch Tất Cả</button>
           </div>
         </div>
 
-        ${sceneHtml}
-
         <div class="wg-hud-bottom">
-          ${bottomStatusHtml}
+          <div class="wg-status-pill">
+            <strong>🗺️ Lãnh Địa Chung (${WORLD_DATA.islands.length}/5 Đảo)</strong>
+            <span>Kéo thả để di chuyển • Cuộn/Chụm để thu phóng</span>
+          </div>
+          <div class="wg-zoom-controls">
+            <button type="button" class="wg-zoom-btn" onclick="zoomRealmBy(0.82)" title="Thu nhỏ">➖</button>
+            <span class="wg-zoom-readout" id="wg-zoom-readout">${Math.round(REALM_CAM.zoom * 100)}%</span>
+            <button type="button" class="wg-zoom-btn" onclick="zoomRealmBy(1.22)" title="Phóng to">➕</button>
+            <button type="button" class="wg-zoom-btn" onclick="focusRealmNode('overview')" title="Xem Toàn Cảnh Lãnh Địa">🗺️ Toàn Cảnh</button>
+          </div>
         </div>
       </div>
       ${quickDockHtml}`;
 
+    _bindRealmInteractions();
     requestAnimationFrame(() => {
-      const cvs = document.getElementById('world-vfx-canvas');
-      if (cvs && window.DragonFX) DragonFX.mountWorldCanvas(cvs, vpThemeKey);
+      const vp = document.getElementById('wg-realm-viewport');
+      if (vp && !REALM_CAM.initialized) {
+        REALM_CAM.initialized = true;
+        REALM_CAM.focusedId = 'island_1';
+        const vpW = vp.clientWidth || 1000;
+        const vpH = vp.clientHeight || 600;
+        const { cx, cy } = _nodeCenter('island_1');
+        const startZoom = Math.max(0.45, Math.min(0.92, Math.min((vpW - 48) / NODE_W, (vpH - 92) / NODE_H)));
+        _focusPoint(cx, cy, startZoom, false);
+      } else {
+        _applyRealmTransform(false);
+      }
+      _mountRealmSkyCanvas();
     });
   }
 
-  window.setWorldCamera = function (cam) {
+  window.getRealmCameraState = function () {
+    return { ...REALM_CAM };
+  };
+
+  window.focusRealmNode = function (nodeId) {
     if (window.DragonAudio) DragonAudio.play('tab');
-    WORLD_CAMERA = cam === 'farm' ? 'farm' : 'island';
-    renderWorldView();
+    const vp = document.getElementById('wg-realm-viewport');
+    const vpW = (vp && vp.clientWidth) || 1000;
+    const vpH = (vp && vp.clientHeight) || 600;
+    REALM_CAM.focusedId = nodeId;
+    if (nodeId === 'overview') {
+      _focusPoint(WORLD_W / 2, WORLD_H / 2, _overviewZoomForViewport(vpW, vpH), true);
+    } else {
+      const { cx, cy } = _nodeCenter(nodeId);
+      const focusZoom = Math.max(0.45, Math.min(0.95, Math.min((vpW - 80) / NODE_W, (vpH - 110) / NODE_H)));
+      _focusPoint(cx, cy, focusZoom, true);
+    }
+    document.querySelectorAll('.wg-isl-chip').forEach(btn => {
+      btn.classList.toggle('active', (btn.getAttribute('onclick') || '').includes(`'${nodeId}'`));
+    });
+    document.querySelectorAll('.wg-realm-node').forEach(el => {
+      el.classList.toggle('is-focused', el.id === `node-${nodeId}`);
+    });
+  };
+
+  window.zoomRealmBy = function (factor) {
+    const vp = document.getElementById('wg-realm-viewport');
+    if (!vp) return;
+    const vpW = vp.clientWidth || 1000;
+    const vpH = vp.clientHeight || 600;
+    const vx = vpW / 2;
+    const vy = vpH / 2;
+    const oldZ = REALM_CAM.zoom;
+    const newZ = Math.max(REALM_MIN_ZOOM, Math.min(REALM_MAX_ZOOM, oldZ * factor));
+    const wx = (vx - REALM_CAM.x) / oldZ;
+    const wy = (vy - REALM_CAM.y) / oldZ;
+    REALM_CAM.zoom = newZ;
+    REALM_CAM.x = vx - wx * newZ;
+    REALM_CAM.y = vy - wy * newZ;
+    _applyRealmTransform(true);
+  };
+
+  window.setWorldCamera = function (cam) {
+    if (cam === 'farm') {
+      focusRealmNode(ACTIVE_FARM_GARDEN === 'vip' ? 'farm_vip' : 'farm_normal');
+    } else {
+      focusRealmNode(`island_${ACTIVE_ISLAND_SLOT || 1}`);
+    }
   };
 
   window.selectPortalFarmGarden = function (garden) {
-    if (window.DragonAudio) DragonAudio.play('click');
     ACTIVE_FARM_GARDEN = garden === 'vip' ? 'vip' : 'normal';
-    renderWorldView();
+    focusRealmNode(ACTIVE_FARM_GARDEN === 'vip' ? 'farm_vip' : 'farm_normal');
   };
 
   window.unlockPortalVipFarm = async function (btn) {
@@ -553,6 +993,7 @@
     toast(res.message, true);
     ACTIVE_FARM_GARDEN = 'vip';
     await Promise.all([loadPortalWorld(), typeof loadMe === 'function' ? loadMe() : Promise.resolve()]);
+    focusRealmNode('farm_vip');
   };
 
   window.openHabitatDetailModal = function (habitatId) {
@@ -614,7 +1055,7 @@
         <p style="color:#b6aec4;font-size:13px;margin-bottom:14px;">Chọn loại Trái Cây Rồng để gieo vào luống đất này:</p>
         <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px;">
           ${WORLD_DATA.crops.map(c => `
-            <button class="btn-rpg" style="padding:12px;text-align:left;border-color:${isVipGarden ? 'rgba(56,189,248,0.45)' : 'rgba(52,211,153,0.35)'};" onclick="closeModal(); plantPortalCrop('${esc(c.key)}', ${slotIndex}, this)">
+            <button class="btn-rpg" style="padding:12px;text-align:left;border-color:${isVipGarden ? 'rgba(56,189,248,0.45)' : 'rgba(52,211,153,0.35)'};" onclick="closeModal(); plantPortalCrop('${esc(c.key)}', ${slotIndex}, this, '${isVipGarden ? 'vip' : 'normal'}')">
               <div style="font-size:14px;font-weight:700;color:${isVipGarden ? '#7dd3fc' : '#6ee7b7'};margin-bottom:4px;">${esc(c.name_vi)}</div>
               <div style="font-size:12px;color:#f6d58e;">Giá gieo: <b>${fmtNum(c.cost_gold)} Vàng</b></div>
               <div style="font-size:11.5px;color:#b6aec4;">Thu hoạch: <b>+${fmtNum(c.yield_food)} Trái Cây</b>${isVipGarden ? ' • <b style="color:#38bdf8;">-25% giờ</b>' : ''}</div>
@@ -647,10 +1088,8 @@
   };
 
   window.selectPortalIsland = function (slot) {
-    if (window.DragonAudio) DragonAudio.play('click');
     ACTIVE_ISLAND_SLOT = Number(slot);
-    WORLD_CAMERA = 'island';
-    renderWorldView();
+    focusRealmNode(`island_${ACTIVE_ISLAND_SLOT}`);
   };
 
   window.collectAllPortalHub = async function (btn) {
@@ -686,6 +1125,7 @@
     toast(res.message, true);
     ACTIVE_ISLAND_SLOT = res.island_slot;
     await Promise.all([loadPortalWorld(), typeof loadMe === 'function' ? loadMe() : Promise.resolve()]);
+    focusRealmNode(`island_${ACTIVE_ISLAND_SLOT}`);
   };
 
   window.openBuildHabitatModal = function (islandSlot, gridSlot) {

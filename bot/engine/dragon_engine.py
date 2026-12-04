@@ -243,7 +243,9 @@ async def list_player_dragons(
 
     out = []
     for r in rows:
-        sp = catalog.dragons[r["species_id"]]
+        sp = catalog.dragons.get(str(r["species_id"]))
+        if sp is None:
+            continue
         lv = int(r["level"])
         lcap = max(MAX_BASE_LEVEL, int(r["level_cap"] or MAX_BASE_LEVEL))
         st = int(r["stars"])

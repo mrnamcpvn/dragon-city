@@ -306,8 +306,9 @@ async def buy_market_listing(
 
         if item_type == "DRAGON":
             duid = str(row["dragon_uid"])
-            # Remove from seller's arena team & habitat cleanly -> arrives in buyer's Storage (Kho Rồng)
+            # Remove from seller's arena team, Bo3 squads & habitat cleanly -> arrives in buyer's Storage (Kho Rồng)
             await db.execute("DELETE FROM player_arena_teams WHERE dragon_uid = ?", (duid,))
+            await db.execute("DELETE FROM player_arena_squads WHERE dragon_uid = ?", (duid,))
             await db.execute(
                 "UPDATE player_dragons SET user_id = ?, habitat_id = NULL, trade_count = trade_count + 1 WHERE dragon_uid = ?",
                 (buyer_id, duid),

@@ -59,7 +59,7 @@ def build_fast_battle_embed(catalog: Any, state: BattleState, title: str) -> dis
         act = team[active_idx]
         els = "".join(catalog.elements[e].emoji for e in act.elements)
         lines = [
-            f"{els} **{act.name_vi}** *(Lv.{act.level} • {act.stars}★ • {act.rarity})*",
+            f"{els} **{act.name_vi}** *(Lv.{act.level} • {act.stars}★ • {act.rarity} • ⚡{act.spd} SPD)*",
             f"HP: `{act.hp:,}/{act.max_hp:,}`\n{_hp_bar(act.hp, act.max_hp)}",
         ]
         tags: list[str] = []

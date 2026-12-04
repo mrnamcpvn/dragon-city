@@ -365,6 +365,12 @@ def choose_ai_action(catalog: GameCatalog, state: BattleState, side: int) -> dic
         if attacker.hp / max(1, attacker.max_hp) < 0.45:
             if any(e.get("type") in ("heal_self", "heal_team", "lifesteal") for e in sk.effects):
                 score += 45.0
+        if any(e.get("type") == "bonus_if_enemy_debuffed" for e in sk.effects):
+            eff_deb = next(e for e in sk.effects if e.get("type") == "bonus_if_enemy_debuffed")
+            if any(tag in defender.statuses for tag in eff_deb.get("tags", [])):
+                score += 25.0
+        if attacker.karma_charged and any(e.get("type") == "karma_burst" for e in sk.effects):
+            score += 150.0
         if score > best_score:
             best_score = score
             best_sk = sk_id
@@ -475,9 +481,14 @@ def _execute_single_attack(
         bloodline_crit = True
         dmg *= 1.50
 
-    # Consume Karma Charged x2.0 counter!
+    # Consume Karma Charged x2.0 counter (prioritize dedicated karma_burst skills when unlocked!)
+    has_karma_burst = any(e.get("type") == "karma_burst" for e in sk.effects)
+    has_unlocked_karma_burst = any(
+        any(e.get("type") == "karma_burst" for e in catalog.skills[s].effects)
+        for s in attacker.unlocked_skills()
+    )
     karma_fired = False
-    if attacker.karma_charged:
+    if attacker.karma_charged and (has_karma_burst or not has_unlocked_karma_burst):
         attacker.karma_charged = False
         karma_fired = True
         dmg *= 2.0
@@ -689,21 +700,46 @@ def execute_battle_turn(
     def sort_key(act: dict[str, Any], unit: CombatUnit) -> tuple[int, int, int]:
         return (1 if act.get("type") == "swap" else 0, 1 if unit.priority_next_turn else 0, _effective_spd(catalog, unit))
 
-    order = [(1, p1_action), (2, act2)] if sort_key(p1_action, u1) >= sort_key(act2, u2) else [(2, act2), (1, p1_action)]
+    k1 = sort_key(p1_action, u1)
+    k2 = sort_key(act2, u2)
+    if k1 > k2:
+        order = [(1, p1_action), (2, act2)]
+    elif k2 > k1:
+        order = [(2, act2), (1, p1_action)]
+    else:
+        order = [(1, p1_action), (2, act2)] if rand.random() < 0.5 else [(2, act2), (1, p1_action)]
+
     u1.priority_next_turn = False
     u2.priority_next_turn = False
+    actor_before = {1: state.active_unit(1), 2: state.active_unit(2)}
 
     for idx_ord, (side, act) in enumerate(order):
         if state.winner_side is not None:
             break
+        cur_actor = state.active_unit(side)
+        if not cur_actor.alive or cur_actor is not actor_before[side]:
+            continue
         _execute_single_attack(catalog, rule, state, side, act, went_first=(idx_ord == 0), rng=rand)
-        for chk in (2 if side == 1 else 1, side):
-            if not _auto_swap_if_ko(state, chk, state.logs):
-                state.winner_side = 2 if chk == 1 else 1
-                break
+        if idx_ord == 0:
+            other = 2 if side == 1 else 1
+            if not state.active_unit(side).alive and state.active_unit(other).alive:
+                if not _auto_swap_if_ko(state, side, state.logs):
+                    state.winner_side = other
+                    break
+
+    ko_swapped_sides: set[int] = set()
+    if state.winner_side is None:
+        for chk in (1, 2):
+            if not state.active_unit(chk).alive:
+                if not _auto_swap_if_ko(state, chk, state.logs):
+                    state.winner_side = 2 if chk == 1 else 1
+                    break
+                ko_swapped_sides.add(chk)
 
     if state.winner_side is None:
         for side in (1, 2):
+            if side in ko_swapped_sides:
+                continue
             opp = state.active_unit(2 if side == 1 else 1)
             _tick_end_of_turn(catalog, state.active_unit(side), rule, state.logs, opponent=opp)
             if not state.active_unit(side).alive:
@@ -731,6 +767,127 @@ def run_auto_battle(catalog: GameCatalog, state: BattleState, rng: random.Random
             catalog, state, choose_ai_action(catalog, state, 1), choose_ai_action(catalog, state, 2), rng=rand
         )
     return state
+
+
+BO3_SQUAD_LABELS: tuple[str, ...] = ("Đội Trước", "Đội Giữa", "Đội Sau")
+
+
+def run_bo3_arena_battle(
+    catalog: GameCatalog,
+    rule: ArenaRule,
+    p1_name: str,
+    p1_squads: list[list[dict[str, Any]]],
+    p2_name: str,
+    p2_squads: list[list[dict[str, Any]]],
+    match_id: str | None = None,
+    rng: random.Random | None = None,
+    round_runner: Any | None = None,
+) -> dict[str, Any]:
+    """
+    Execute a Best-of-3 Arena match across 3 squad positions (Trước / Giữa / Sau).
+    Stops early on a clean 2-0 sweep; an empty squad forfeits its round cleanly.
+    """
+    rand = rng or random.Random()
+    mid = match_id or uuid.uuid4().hex
+    p1_wins = 0
+    p2_wins = 0
+    rounds: list[dict[str, Any]] = []
+
+    for idx in range(3):
+        if p1_wins >= 2 or p2_wins >= 2:
+            break
+        sq1 = (p1_squads[idx] if idx < len(p1_squads) else [])[:3]
+        sq2 = (p2_squads[idx] if idx < len(p2_squads) else [])[:3]
+        label = BO3_SQUAD_LABELS[idx]
+
+        if not sq1 and not sq2:
+            rounds.append(
+                {
+                    "round_no": idx + 1,
+                    "label": label,
+                    "winner_side": None,
+                    "forfeit": True,
+                    "turns": 0,
+                    "state": None,
+                    "extra": None,
+                    "note": f"Ván {idx + 1} ({label}): Cả hai đội trống — bỏ qua.",
+                }
+            )
+            continue
+        if not sq1:
+            p2_wins += 1
+            rounds.append(
+                {
+                    "round_no": idx + 1,
+                    "label": label,
+                    "winner_side": 2,
+                    "forfeit": True,
+                    "turns": 0,
+                    "state": None,
+                    "extra": None,
+                    "note": f"🏳️ Ván {idx + 1} ({label}): **{p1_name}** không có rồng — **{p2_name}** thắng ván!",
+                }
+            )
+            continue
+        if not sq2:
+            p1_wins += 1
+            rounds.append(
+                {
+                    "round_no": idx + 1,
+                    "label": label,
+                    "winner_side": 1,
+                    "forfeit": True,
+                    "turns": 0,
+                    "state": None,
+                    "extra": None,
+                    "note": f"🏳️ Ván {idx + 1} ({label}): **{p2_name}** không có rồng — **{p1_name}** thắng ván!",
+                }
+            )
+            continue
+
+        st = create_battle(catalog, rule, p1_name, sq1, p2_name, sq2, match_id=f"{mid}_r{idx + 1}")
+        extra = None
+        if round_runner is not None:
+            extra = round_runner(catalog, st, rand)
+        else:
+            run_auto_battle(catalog, st, rng=rand)
+
+        rw = int(st.winner_side or 1)
+        if rw == 1:
+            p1_wins += 1
+        else:
+            p2_wins += 1
+        rounds.append(
+            {
+                "round_no": idx + 1,
+                "label": label,
+                "winner_side": rw,
+                "forfeit": False,
+                "turns": int(st.turn),
+                "state": st,
+                "extra": extra,
+                "note": f"Ván {idx + 1} ({label}): **{(p1_name if rw == 1 else p2_name)}** thắng sau {st.turn} lượt!",
+            }
+        )
+
+    if p1_wins > p2_wins:
+        overall_winner = 1
+    elif p2_wins > p1_wins:
+        overall_winner = 2
+    else:
+        overall_winner = 1 if any(p1_squads) else 2
+
+    is_sweep = (p1_wins == 2 and p2_wins == 0) or (p2_wins == 2 and p1_wins == 0)
+    return {
+        "match_id": mid,
+        "p1_name": p1_name,
+        "p2_name": p2_name,
+        "winner_side": overall_winner,
+        "p1_wins": p1_wins,
+        "p2_wins": p2_wins,
+        "is_sweep": is_sweep,
+        "rounds": rounds,
+    }
 
 
 ARENA_MAX_ENERGY = 6
@@ -945,6 +1102,7 @@ async def settle_arena_match(
     winner_side: int,
     state_summary: dict[str, Any],
     now: int | None = None,
+    sweep_bonus: bool = False,
 ) -> dict[str, Any]:
     ts = int(now if now is not None else time.time())
     winner_id = p1_id if winner_side == 1 else p2_id
@@ -970,7 +1128,8 @@ async def settle_arena_match(
         prosp_mult = await get_prosperity_combat_gold_mult(db, p1_id, now=ts)
         if winner_side == 1:
             new_p1_elo, new_p2_elo = calc_elo_change(p1_elo, p2_elo)
-            gold_reward = int(round(apply_vip_reward(600, vip_lv) * prosp_mult))
+            sweep_mult = 1.20 if sweep_bonus else 1.0
+            gold_reward = int(round(apply_vip_reward(600, vip_lv) * prosp_mult * sweep_mult))
             food_reward = apply_vip_reward(350, vip_lv)
         else:
             new_p2_elo, new_p1_elo = calc_elo_change(p2_elo, p1_elo)

@@ -6,6 +6,9 @@
   let COMBAT_SUBTAB = 'arena';
   let REPLAY_TIMER = null;
   let COMBAT_TICK_ID = null;
+  let MATCH_SQUAD_ORDER = [1, 2, 3];
+
+  const SQUAD_SHORT = { 1: 'Trước', 2: 'Giữa', 3: 'Sau' };
 
   window.stopBattleReplayTimer = function () {
     if (REPLAY_TIMER) { clearInterval(REPLAY_TIMER); REPLAY_TIMER = null; }
@@ -56,7 +59,7 @@
     renderCombatHub();
   };
 
-  // ==================== CINEMATIC ANIMATED 3v3 BATTLE REPLAY MODAL ====================
+  // ==================== CINEMATIC ANIMATED Bo3 / 3v3 BATTLE REPLAY MODAL ====================
 
   window.openBattleReplayModal = function openBattleReplayModal(replay, headline, summaryMsg) {
     if (REPLAY_TIMER) { clearInterval(REPLAY_TIMER); REPLAY_TIMER = null; }
@@ -65,23 +68,66 @@
     if (!bg || !body) return;
     body.style.gridTemplateColumns = '1fr';
 
-    const frames = replay.frames || [];
+    const isBo3 = Boolean(replay && replay.bo3 && Array.isArray(replay.rounds) && replay.rounds.length > 0);
+    const rounds = isBo3
+      ? replay.rounds
+      : [{ round_no: 1, label: headline, winner_side: replay.winner_side, forfeit: false, turns: replay.turns, note: summaryMsg, replay }];
+
+    let activeRoundIdx = 0;
     let frameIdx = 0;
     let speedMult = 1; // 1x or 2x
 
+    function curRound() { return rounds[activeRoundIdx] || rounds[0]; }
+    function curReplay() { return curRound().replay || replay; }
+    function curFrames() { return (curReplay() && curReplay().frames) || []; }
+
     function scheduleNext() {
       if (REPLAY_TIMER) { clearInterval(REPLAY_TIMER); REPLAY_TIMER = null; }
-      if (frames.length <= 1 || frameIdx >= frames.length - 1) return;
+      const frames = curFrames();
+      if (frames.length <= 1 || frameIdx >= frames.length - 1) {
+        if (isBo3 && activeRoundIdx < rounds.length - 1) {
+          REPLAY_TIMER = setTimeout(() => {
+            REPLAY_TIMER = null;
+            activeRoundIdx += 1;
+            frameIdx = 0;
+            renderFrame(0);
+            scheduleNext();
+          }, speedMult === 2 ? 700 : 1200);
+        }
+        return;
+      }
       REPLAY_TIMER = setInterval(() => {
         frameIdx += 1;
-        if (frameIdx >= frames.length - 1) {
+        const fr = curFrames();
+        if (frameIdx >= fr.length - 1) {
           clearInterval(REPLAY_TIMER);
           REPLAY_TIMER = null;
-          frameIdx = frames.length - 1;
+          frameIdx = Math.max(0, fr.length - 1);
+          renderFrame(frameIdx);
+          if (isBo3 && activeRoundIdx < rounds.length - 1) {
+            REPLAY_TIMER = setTimeout(() => {
+              REPLAY_TIMER = null;
+              activeRoundIdx += 1;
+              frameIdx = 0;
+              renderFrame(0);
+              scheduleNext();
+            }, speedMult === 2 ? 700 : 1200);
+          }
+          return;
         }
         renderFrame(frameIdx);
       }, speedMult === 2 ? 360 : 680);
     }
+
+    const bo3HeaderHtml = isBo3
+      ? `<div class="bo3-round-bar" id="bo3-round-bar">
+           <div style="font-size:13.5px;font-weight:900;color:#fef0c7;">
+             🏆 Tỉ số Bo3: <span style="color:#6ee7b7;">${esc(replay.p1_name)} ${replay.p1_wins}</span> — <span style="color:#fca5a5;">${replay.p2_wins} ${esc(replay.p2_name)}</span>
+             ${replay.is_sweep && replay.winner_side === 1 ? '<span style="margin-left:8px;font-size:11px;padding:2px 8px;border-radius:999px;background:rgba(250,204,21,0.2);color:#fde047;">🔥 Quét sạch +20% Vàng</span>' : ''}
+           </div>
+           <div style="display:flex;gap:6px;flex-wrap:wrap;" id="bo3-round-pills"></div>
+         </div>`
+      : '';
 
     body.innerHTML = `
       <button class="close-btn" onclick="closeReplayModal()">✕</button>
@@ -90,9 +136,10 @@
           <h2 style="font-family:var(--font-display);color:#fef0c7;margin:0;font-size:20px;">⚔️ ${esc(headline)}</h2>
           <div style="display:flex;align-items:center;gap:8px;">
             <button type="button" id="replay-speed-btn" class="hud-mini-btn" onclick="toggleReplaySpeed()">⚡ Tốc độ 1x</button>
-            <span id="replay-turn-chip" class="hub-chip">Hiệp 1 / ${Math.max(1, frames.length)}</span>
+            <span id="replay-turn-chip" class="hub-chip">Hiệp 1 / ${Math.max(1, curFrames().length)}</span>
           </div>
         </div>
+        ${bo3HeaderHtml}
         <div id="replay-stage-dynamic"></div>
         <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:10px;">
           <button id="replay-skip-btn" class="btn-rpg empower" onclick="jumpFinalReplay()">⏩ Bỏ Qua Đến Kết Quả</button>
@@ -100,10 +147,53 @@
         </div>
       </div>`;
 
+    function renderRoundPills() {
+      const box = document.getElementById('bo3-round-pills');
+      if (!box) return;
+      box.innerHTML = rounds.map((r, rIdx) => {
+        const resCls = r.winner_side === 1 ? 'won' : (r.winner_side === 2 ? 'lost' : '');
+        const actCls = rIdx === activeRoundIdx ? 'active' : '';
+        const badge = r.winner_side === 1 ? '✓' : (r.winner_side === 2 ? '✗' : '—');
+        return `<button type="button" class="bo3-round-pill ${actCls} ${resCls}" onclick="switchBo3Round(${rIdx})">Ván ${r.round_no}: ${esc(r.label.replace('Đội ', ''))} (${badge})</button>`;
+      }).join('');
+    }
+
     function renderFrame(idx) {
+      renderRoundPills();
+      const rnd = curRound();
+      const dyn = document.getElementById('replay-stage-dynamic');
+      const turnChip = document.getElementById('replay-turn-chip');
+      const skipBtn = document.getElementById('replay-skip-btn');
+      const spdBtn = document.getElementById('replay-speed-btn');
+      if (spdBtn) {
+        spdBtn.textContent = `⚡ Tốc độ ${speedMult}x`;
+        spdBtn.classList.toggle('active', speedMult === 2);
+      }
+
+      if (rnd.forfeit || !rnd.replay) {
+        if (turnChip) turnChip.textContent = `Ván ${rnd.round_no}`;
+        if (skipBtn) skipBtn.style.display = (isBo3 && activeRoundIdx < rounds.length - 1) ? '' : 'none';
+        const showBanner = !isBo3 || activeRoundIdx === rounds.length - 1;
+        const wonBanner = showBanner
+          ? `<div class="combat-victory-banner ${replay.winner_side === 1 ? 'won' : 'lost'}">
+               <div class="cvb-title">${replay.winner_side === 1 ? '🏆 CHIẾN THẮNG HUY HOÀNG!' : '💀 THẤT BẠI TRONG DANH DỰ'}</div>
+               <div class="cvb-sub">${esc(summaryMsg)}</div>
+             </div>`
+          : '';
+        if (dyn) {
+          dyn.innerHTML = `<div class="replay-arena-backdrop" style="padding:28px;text-align:center;">
+            <div style="font-size:15px;font-weight:800;color:#fde047;">${esc(rnd.note || 'Ván đấu kết thúc tự động')}</div>
+          </div>${wonBanner}`;
+        }
+        return;
+      }
+
+      const rplay = rnd.replay;
+      const frames = rplay.frames || [];
       const f = frames[idx] || null;
       const prevF = idx > 0 ? frames[idx - 1] : null;
-      const isFinal = !f || idx >= frames.length - 1;
+      const isFinalRoundFrame = !f || idx >= frames.length - 1;
+      const isOverallFinal = isFinalRoundFrame && (!isBo3 || activeRoundIdx === rounds.length - 1);
       const p1Active = f ? f.p1_active : 0;
       const p2Active = f ? f.p2_active : 0;
 
@@ -113,13 +203,12 @@
         return idx > 0 ? Math.max(0, oldHp - curHp) : 0;
       });
 
-      const p1Deltas = calcDeltas(replay.p1_team, f ? f.p1 : null, prevF ? prevF.p1 : null);
-      const p2Deltas = calcDeltas(replay.p2_team, f ? f.p2 : null, prevF ? prevF.p2 : null);
+      const p1Deltas = calcDeltas(rplay.p1_team, f ? f.p1 : null, prevF ? prevF.p1 : null);
+      const p2Deltas = calcDeltas(rplay.p2_team, f ? f.p2 : null, prevF ? prevF.p2 : null);
       const p1TookDmg = p1Deltas.some(d => d > 0);
       const p2TookDmg = p2Deltas.some(d => d > 0);
       const stageShakeCls = (p1TookDmg || p2TookDmg) ? 'is-shaking' : '';
 
-      // Detect active elemental beam direction & color + crit sound!
       const turnLogs = (f && f.logs) ? f.logs.join(' ') : '';
       const isCritTurn = /CHÍ MẠNG|CRIT|x1\.5|x2\.0/i.test(turnLogs);
       let beamHtml = '';
@@ -154,7 +243,7 @@
             <div style="flex:1;min-width:0;">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:4px;">
                 <span style="font-weight:900;font-size:12.5px;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(u.name_vi)}</span>
-                <span style="font-size:11px;color:#fde047;">${snap.titan_shield ? '🛡️ ' : ''}Lv.${u.level}</span>
+                <span style="font-size:11px;color:#fde047;">${snap.titan_shield ? '🛡️ ' : ''}Lv.${u.level} • ⚡${u.spd || 0}</span>
               </div>
               <div class="hp-track">
                 <div class="hp-trail" style="width:${trailPct}%"></div>
@@ -165,48 +254,44 @@
           </div>`;
       }).join('');
 
-      const p1Html = renderSide(replay.p1_team, f ? f.p1 : null, prevF ? prevF.p1 : null, p1Active, p1Deltas, p2TookDmg, 'right');
-      const p2Html = renderSide(replay.p2_team, f ? f.p2 : null, prevF ? prevF.p2 : null, p2Active, p2Deltas, p1TookDmg, 'left');
+      const p1Html = renderSide(rplay.p1_team, f ? f.p1 : null, prevF ? prevF.p1 : null, p1Active, p1Deltas, p2TookDmg, 'right');
+      const p2Html = renderSide(rplay.p2_team, f ? f.p2 : null, prevF ? prevF.p2 : null, p2Active, p2Deltas, p1TookDmg, 'left');
 
       const shownLogs = [];
       for (let k = 0; k <= idx && k < frames.length; k++) {
         (frames[k].logs || []).forEach(l => shownLogs.push(l));
       }
-      const logsText = shownLogs.length ? shownLogs : (replay.logs || []);
-      const wonBanner = isFinal
+      const logsText = shownLogs.length ? shownLogs : (rplay.logs || []);
+      const wonBanner = isOverallFinal
         ? `<div class="combat-victory-banner ${replay.winner_side === 1 ? 'won' : 'lost'}">
              <div class="cvb-title">
                ${replay.winner_side === 1 ? '🏆 CHIẾN THẮNG HUY HOÀNG!' : '💀 THẤT BẠI TRONG DANH DỰ'}
              </div>
-             <div class="cvb-sub">${esc(summaryMsg)} • Tổng ${replay.turns} hiệp giao tranh</div>
+             <div class="cvb-sub">${esc(summaryMsg)}${isBo3 ? '' : ` • Tổng ${rplay.turns} hiệp giao tranh`}</div>
            </div>`
-        : '';
+        : (isFinalRoundFrame && isBo3
+            ? `<div class="combat-victory-banner ${rnd.winner_side === 1 ? 'won' : 'lost'}" style="padding:8px 12px;">
+                 <div class="cvb-sub">${esc(rnd.note)}</div>
+               </div>`
+            : '');
 
-      const turnChip = document.getElementById('replay-turn-chip');
-      if (turnChip) turnChip.textContent = `Hiệp ${Math.min(idx + 1, Math.max(1, frames.length))} / ${Math.max(1, frames.length)}`;
-      const skipBtn = document.getElementById('replay-skip-btn');
-      if (skipBtn) skipBtn.style.display = isFinal ? 'none' : '';
-      const spdBtn = document.getElementById('replay-speed-btn');
-      if (spdBtn) {
-        spdBtn.textContent = `⚡ Tốc độ ${speedMult}x`;
-        spdBtn.classList.toggle('active', speedMult === 2);
-      }
+      if (turnChip) turnChip.textContent = `${isBo3 ? `Ván ${rnd.round_no} • ` : ''}Hiệp ${Math.min(idx + 1, Math.max(1, frames.length))} / ${Math.max(1, frames.length)}`;
+      if (skipBtn) skipBtn.style.display = isOverallFinal ? 'none' : '';
 
-      const dyn = document.getElementById('replay-stage-dynamic');
       if (dyn) {
         dyn.innerHTML = `
           <div class="replay-arena-backdrop ${stageShakeCls}">
             ${beamHtml}
             <div class="replay-vs-grid" style="margin:0;position:relative;z-index:2;">
               <div>
-                <div style="font-size:12px;font-weight:800;color:#6ee7b7;margin-bottom:6px;">🛡️ ${esc(replay.p1_name)}</div>
+                <div style="font-size:12px;font-weight:800;color:#6ee7b7;margin-bottom:6px;">🛡️ ${esc(rplay.p1_name)}</div>
                 <div class="replay-side">${p1Html}</div>
               </div>
               <div style="display:flex;align-items:center;justify-content:center;">
                 <div class="arena-vs-badge" style="width:54px;height:54px;font-size:20px;">VS</div>
               </div>
               <div>
-                <div style="font-size:12px;font-weight:800;color:#fca5a5;margin-bottom:6px;">⚔️ ${esc(replay.p2_name)}</div>
+                <div style="font-size:12px;font-weight:800;color:#fca5a5;margin-bottom:6px;">⚔️ ${esc(rplay.p2_name)}</div>
                 <div class="replay-side">${p2Html}</div>
               </div>
             </div>
@@ -218,11 +303,19 @@
       const logBox = document.getElementById('replay-log-scroll');
       if (logBox) logBox.scrollTop = logBox.scrollHeight;
 
-      if (isFinal && idx > 0 && replay.winner_side === 1) {
+      if (isOverallFinal && replay.winner_side === 1) {
         if (window.DragonAudio) DragonAudio.play('ascend');
         if (window.DragonFX) DragonFX.burst(body.querySelector('.combat-victory-banner') || body, '#fde047', 30);
       }
     }
+
+    window.switchBo3Round = function (rIdx) {
+      if (REPLAY_TIMER) { clearTimeout(REPLAY_TIMER); clearInterval(REPLAY_TIMER); REPLAY_TIMER = null; }
+      activeRoundIdx = Math.max(0, Math.min(rounds.length - 1, Number(rIdx) || 0));
+      frameIdx = 0;
+      renderFrame(0);
+      scheduleNext();
+    };
 
     window.toggleReplaySpeed = function () {
       speedMult = speedMult === 1 ? 2 : 1;
@@ -232,13 +325,14 @@
     };
 
     window.jumpFinalReplay = function () {
-      if (REPLAY_TIMER) { clearInterval(REPLAY_TIMER); REPLAY_TIMER = null; }
-      frameIdx = Math.max(0, frames.length - 1);
+      if (REPLAY_TIMER) { clearTimeout(REPLAY_TIMER); clearInterval(REPLAY_TIMER); REPLAY_TIMER = null; }
+      activeRoundIdx = Math.max(0, rounds.length - 1);
+      frameIdx = Math.max(0, curFrames().length - 1);
       renderFrame(frameIdx);
     };
 
     window.closeReplayModal = function () {
-      if (REPLAY_TIMER) { clearInterval(REPLAY_TIMER); REPLAY_TIMER = null; }
+      if (REPLAY_TIMER) { clearTimeout(REPLAY_TIMER); clearInterval(REPLAY_TIMER); REPLAY_TIMER = null; }
       closeModal();
     };
 
@@ -259,7 +353,7 @@
     const topHtml = `
       <div class="sanctuary-subtabs" style="align-items:center;justify-content:space-between;">
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <button class="island-pill ${COMBAT_SUBTAB === 'arena' ? 'active' : ''}" onclick="setCombatSubtab('arena')">Đấu Trường 3v3</button>
+          <button class="island-pill ${COMBAT_SUBTAB === 'arena' ? 'active' : ''}" onclick="setCombatSubtab('arena')">Đấu Trường Bo3</button>
           <button class="island-pill ${COMBAT_SUBTAB === 'boss' ? 'active' : ''}" onclick="setCombatSubtab('boss')">Boss Thế Giới (${wb.hp_pct}%)</button>
           <button class="island-pill ${COMBAT_SUBTAB === 'dungeon' ? 'active' : ''}" onclick="setCombatSubtab('dungeon')">Phó Bản Tuần</button>
           <button class="island-pill ${COMBAT_SUBTAB === 'roguelike' ? 'active' : ''}" onclick="setCombatSubtab('roguelike')">Tháp Mê Cung</button>
@@ -276,9 +370,15 @@
         ? `<span data-combat-cd="${ar.energy.next_regen_in_sec}">${fmtCountdown(ar.energy.next_regen_in_sec)}</span>`
         : 'Đầy';
 
+      const squads = Array.isArray(ar.squads) ? ar.squads : [];
+      const squadDragons = Array.isArray(ar.squad_dragons) ? ar.squad_dragons : [];
+      const orderStr = MATCH_SQUAD_ORDER.map((sqId, pos) => `Ván ${pos + 1}: <b>${SQUAD_SHORT[sqId]}</b>`).join(' → ');
+      const leadSq = squads.find(s => s.squad_index === MATCH_SQUAD_ORDER[0]);
+      const leadPreview = (leadSq && leadSq.slots) ? leadSq.slots.filter(Boolean) : (ar.team_preview || []);
+
       const teamPedestals = ar.team_ok
         ? `<div class="arena-formation-pedestals">
-             ${ar.team_preview.map(d => `
+             ${leadPreview.map(d => `
                <div class="arena-unit-pedestal">
                  <img src="${esc(d.sprite)}" alt="${esc(d.name_vi)}" class="${d.is_shiny ? 'shiny-img' : ''}">
                  <div class="arena-pad-ring"></div>
@@ -300,6 +400,60 @@
           <button class="btn-rpg empower" onclick="fightArenaPortal('${esc(o.user_id_str || String(o.user_id))}', this)">Thách Đấu</button>
         </div>`).join('');
 
+      const slotSelectOpts = (selectedUid) => {
+        const emptyOpt = `<option value="">-- Trống --</option>`;
+        return emptyOpt + squadDragons.map(d => {
+          const banMark = d.banned ? '🚫 ' : '';
+          const starTxt = d.stars ? ` ${d.stars}★` : '';
+          return `<option value="${esc(d.dragon_uid)}" ${d.dragon_uid === selectedUid ? 'selected' : ''}>${banMark}#${d.species_id} ${esc(d.name_vi)} (Lv.${d.level}${starTxt} • ⚡${d.spd} • ${fmtNum(d.cp)} CP)</option>`;
+        }).join('');
+      };
+
+      const squadsBuilderHtml = `
+        <div style="margin-top:16px;padding:16px;background:rgba(15,23,42,0.78);border:1px solid rgba(229,184,92,0.28);border-radius:16px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+            <div>
+              <h3 style="font-family:var(--font-display);font-size:17.5px;color:#fef0c7;margin:0;">🛡️ Bố Trí 3 Đội Bo3 (Trước / Giữa / Sau • Tối Đa 9 Rồng)</h3>
+              <div style="font-size:12px;color:#cbd5e1;margin-top:2px;">Thắng 2/3 ván sẽ thắng trận • Quét sạch 2-0 nhận <b style="color:#fde047;">+20% Vàng</b> • Thứ tự trận này: <span style="color:#6ee7b7;">${orderStr}</span></div>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button type="button" class="btn-sm sec" onclick="swapMatchOrder(0, 1)" title="Đảo vị trí Ván 1 và Ván 2 trước khi đánh">⇄ Đảo Trước↔Giữa</button>
+              <button type="button" class="btn-sm sec" onclick="swapMatchOrder(1, 2)" title="Đảo vị trí Ván 2 và Ván 3 trước khi đánh">⇄ Đảo Giữa↔Sau</button>
+              <button type="button" class="btn-sm sec" onclick="swapMatchOrder(0, 2)" title="Đảo vị trí Ván 1 và Ván 3 trước khi đánh">⇄ Đảo Trước↔Sau</button>
+              <button type="button" class="btn-sm" onclick="autoFillBo3Squads(this)">⚡ Auto Xếp 9 Rồng</button>
+              <button type="button" class="btn-rpg empower" onclick="saveBo3Squads(this)">💾 Lưu 3 Đội</button>
+            </div>
+          </div>
+          <div class="bo3-squads-grid">
+            ${[0, 1, 2].map(roundPos => {
+              const sqIdx = MATCH_SQUAD_ORDER[roundPos];
+              const sq = squads.find(s => s.squad_index === sqIdx) || { squad_index: sqIdx, name_vi: 'Đội ' + SQUAD_SHORT[sqIdx], total_power: 0, valid: true, error: '', slots: [null, null, null] };
+              const roundTitles = ['Ván 1 · Tiên Phong', 'Ván 2 · Trung Quân', 'Ván 3 · Hậu Vệ'];
+              return `
+                <div class="bo3-squad-card ${sq.valid ? '' : 'invalid'}" data-sq-card="${sq.squad_index}">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                    <div>
+                      <div style="font-size:11px;font-weight:800;color:#e5b85c;text-transform:uppercase;">${roundTitles[roundPos]}</div>
+                      <div style="font-family:var(--font-display);font-size:15px;color:#fff;font-weight:700;">${esc(sq.name_vi)}</div>
+                    </div>
+                    <span class="hub-chip">${fmtNum(sq.total_power)} CP</span>
+                  </div>
+                  ${[1, 2, 3].map(slIdx => {
+                    const sl = (sq.slots && sq.slots[slIdx - 1]) || null;
+                    return `
+                      <div class="bo3-slot-row">
+                        ${sl ? `<img src="${esc(sl.sprite)}" alt="${esc(sl.name_vi)}">` : '<span style="width:38px;text-align:center;color:#64748b;font-size:11px;">S' + slIdx + '</span>'}
+                        <select class="bo3-slot-select" data-squad="${sq.squad_index}" data-slot="${slIdx}" onchange="onBo3SlotChange(this)">
+                          ${slotSelectOpts(sl ? sl.dragon_uid : '')}
+                        </select>
+                      </div>`;
+                  }).join('')}
+                  ${sq.error ? `<div style="font-size:11px;color:#f87171;">⚠️ ${esc(sq.error)}</div>` : ''}
+                </div>`;
+            }).join('')}
+          </div>
+        </div>`;
+
       root.innerHTML = `
         ${topHtml}
         <div class="wg-stage-scene">
@@ -308,35 +462,36 @@
           <div class="wg-stage-inner">
             <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:8px;">
               <div>
-                <h2 style="font-family:var(--font-display);font-size:23px;color:#fef0c7;margin:0;">Đấu Trường 3v3 — Luật Tuần ${esc(ar.week_id)}: ${esc(ar.rule_name)}</h2>
-                <div style="font-size:12.5px;color:#d6d0e3;margin-top:3px;">${esc(ar.rule_desc)} • Hồi lượt: <b style="color:#f6d58e;">${enRegen}</b></div>
+                <h2 style="font-family:var(--font-display);font-size:23px;color:#fef0c7;margin:0;">Đấu Trường Bo3 — Luật Tuần ${esc(ar.week_id)}: ${esc(ar.rule_name)}</h2>
+                <div style="font-size:12.5px;color:#d6d0e3;margin-top:3px;">${esc(ar.rule_desc)} • Đánh theo lượt SPD • Hồi lượt: <b style="color:#f6d58e;">${enRegen}</b></div>
               </div>
               ${ar.energy.energy < ar.energy.max_energy ? `<button class="wg-cta-glass" onclick="refillArenaPortal(this)">Nạp Đầy Thể Lực (${ar.refill_gems} Gems)</button>` : ''}
             </div>
 
             <div class="arena-versus-stage">
               <div>
-                <div style="text-align:center;font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#6ee7b7;margin-bottom:6px;">Đội Hình Của Bạn</div>
+                <div style="text-align:center;font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#6ee7b7;margin-bottom:6px;">Đội Tiên Phong (Ván 1: ${SQUAD_SHORT[MATCH_SQUAD_ORDER[0]]})</div>
                 ${teamPedestals}
               </div>
 
               <div class="arena-vs-emblem">
-                <div class="arena-vs-badge">VS</div>
+                <div class="arena-vs-badge">Bo3</div>
               </div>
 
               <div class="arena-bot-silhouette">
-                <div style="font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#fca5a5;">Đấu Tập Tức Thì</div>
+                <div style="font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#fca5a5;">Đấu Tập Bo3 Tức Thì</div>
                 <div style="font-family:var(--font-display);font-size:18px;color:#fef0c7;">Vệ Binh Đấu Trường</div>
                 <div class="arena-pad-ring enemy" style="margin:2px auto;"></div>
-                <div style="font-size:12px;color:#b6aec4;text-align:center;">Đấu 3v3 ngay với Bot ngang ELO kèm Battle Replay từng hiệp</div>
-                <button class="wg-cta-collect" onclick="fightArenaPortal(null, this)">Đánh Nhanh Bot Arena</button>
+                <div style="font-size:12px;color:#b6aec4;text-align:center;">Thắng 2/3 ván trước Bot ngang cấp • Quét sạch 2-0 thưởng +20% Vàng</div>
+                <button class="wg-cta-collect" onclick="fightArenaPortal(null, this)">Đấu Bo3 Bot Arena</button>
               </div>
             </div>
+            ${squadsBuilderHtml}
           </div>
         </div>
 
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-          <h3 style="font-family:var(--font-display);font-size:18px;color:#fef0c7;margin:0;">Khiêu Chiến Đội Hình Người Chơi</h3>
+          <h3 style="font-family:var(--font-display);font-size:18px;color:#fef0c7;margin:0;">Khiêu Chiến Bo3 Người Chơi</h3>
           <span style="font-size:12px;color:#94a3b8;">Hồi chiêu 30 phút/lần cùng 1 đối thủ</span>
         </div>
         <div class="bag-grid">${oppCards || '<div class="live-card">Chưa có đối thủ PvP khác.</div>'}</div>`;
@@ -481,16 +636,67 @@
       </div>`;
   }
 
+  window.onBo3SlotChange = function (sel) {
+    const val = sel.value;
+    if (!val) return;
+    document.querySelectorAll('.bo3-slot-select').forEach(other => {
+      if (other !== sel && other.value === val) {
+        other.value = '';
+      }
+    });
+  };
+
+  window.swapMatchOrder = function (posA, posB) {
+    const tmp = MATCH_SQUAD_ORDER[posA];
+    MATCH_SQUAD_ORDER[posA] = MATCH_SQUAD_ORDER[posB];
+    MATCH_SQUAD_ORDER[posB] = tmp;
+    toast(`⇄ Thứ tự trận này: ${MATCH_SQUAD_ORDER.map(i => SQUAD_SHORT[i]).join(' → ')}`, true);
+    renderCombatHub();
+  };
+
+  window.saveBo3Squads = async function (btn) {
+    const payload = { 1: {}, 2: {}, 3: {} };
+    document.querySelectorAll('.bo3-slot-select').forEach(sel => {
+      const sq = sel.getAttribute('data-squad');
+      const sl = sel.getAttribute('data-slot');
+      if (sq && sl && payload[sq]) payload[sq][sl] = sel.value || '';
+    });
+    const res = await apiJson('/api/portal/me/arena/squads', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'save', squads: payload }),
+    });
+    if (!res.ok) { toast(res.error || 'Không thể lưu 3 đội hình!', false); return; }
+    burst(btn, '🛡️', 10);
+    toast(res.message, true);
+    await Promise.all([loadPortalCombat(), typeof loadMe === 'function' ? loadMe() : Promise.resolve()]);
+  };
+
+  window.autoFillBo3Squads = async function (btn) {
+    const res = await apiJson('/api/portal/me/arena/squads', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'auto_fill' }),
+    });
+    if (!res.ok) { toast(res.error || 'Không thể tự xếp 3 đội!', false); return; }
+    burst(btn, '⚡', 10);
+    toast(res.message, true);
+    await Promise.all([loadPortalCombat(), typeof loadMe === 'function' ? loadMe() : Promise.resolve()]);
+  };
+
   window.fightArenaPortal = async function (targetUid, btn) {
     const res = await apiJson('/api/portal/me/arena/fight', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ target_user_id: targetUid ? String(targetUid) : null }),
+      body: JSON.stringify({
+        target_user_id: targetUid ? String(targetUid) : null,
+        squad_order: MATCH_SQUAD_ORDER,
+      }),
     });
     if (!res.ok) { toast(res.error || 'Chưa thể xuất trận!', false); return; }
     burst(btn, '⚔️', 10);
     toast(res.message, res.won);
-    openBattleReplayModal(res.replay, 'Đấu Trường 3v3', res.message);
+    openBattleReplayModal(res.replay, 'Đấu Trường Bo3 (Trước / Giữa / Sau)', res.message);
     await Promise.all([loadPortalCombat(), typeof loadMe === 'function' ? loadMe() : Promise.resolve()]);
   };
 

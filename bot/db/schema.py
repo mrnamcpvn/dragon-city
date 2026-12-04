@@ -215,6 +215,17 @@ CREATE TABLE IF NOT EXISTS player_arena_teams (
 );
 CREATE INDEX IF NOT EXISTS idx_arena_teams_user ON player_arena_teams(user_id, slot_index);
 
+CREATE TABLE IF NOT EXISTS player_arena_squads (
+    user_id     INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
+    squad_index INTEGER NOT NULL CHECK (squad_index BETWEEN 1 AND 3),
+    slot_index  INTEGER NOT NULL CHECK (slot_index BETWEEN 1 AND 3),
+    dragon_uid  TEXT    NOT NULL REFERENCES player_dragons(dragon_uid) ON DELETE CASCADE,
+    updated_at  INTEGER NOT NULL,
+    PRIMARY KEY (user_id, squad_index, slot_index),
+    UNIQUE (user_id, dragon_uid)
+);
+CREATE INDEX IF NOT EXISTS idx_arena_squads_user ON player_arena_squads(user_id, squad_index, slot_index);
+
 CREATE TABLE IF NOT EXISTS dragon_custom_skills (
     dragon_uid  TEXT    NOT NULL REFERENCES player_dragons(dragon_uid) ON DELETE CASCADE,
     slot_index  INTEGER NOT NULL CHECK (slot_index BETWEEN 0 AND 3),

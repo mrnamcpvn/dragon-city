@@ -23,6 +23,7 @@ from bot.engine.battle_engine import (
     create_battle,
     get_arena_energy,
     run_auto_battle,
+    run_bo3_arena_battle,
     settle_arena_match,
 )
 from bot.engine.catalog import RARITY_META
@@ -35,8 +36,11 @@ from bot.engine.quest_engine import format_quest_credit_note, record_quest_actio
 from bot.engine.race_engine import format_race_credit_note, record_race_action
 from bot.engine.roguelike_engine import get_roguelike_leaderboard, get_roguelike_state
 from bot.engine.team_engine import (
+    SQUAD_NAMES_VI,
+    get_player_squads,
     get_player_team,
     pick_auto_team_for_rule,
+    resolve_arena_bo3_squads,
     resolve_battle_team,
     set_team_slot,
 )
@@ -94,7 +98,8 @@ class CombatWildCog(commands.Cog):
                 break
         return choices
 
-    def _generate_bot_opponent(self, avg_level: int, rule) -> list[dict]:
+    def _generate_bot_opponent(self, avg_level: int, rule, count: int = 3) -> list[dict]:
+        k = max(1, min(3, int(count)))
         pool = [
             sp
             for sp in self.bot.catalog.dragons.values()
@@ -102,11 +107,28 @@ class CombatWildCog(commands.Cog):
             and not any(el in rule.banned_elements for el in sp.elements)
             and sp.rarity in ("C", "R", "VR", "E")
         ]
-        picks = random.sample(pool, k=min(3, len(pool)))
+        picks = random.sample(pool, k=min(k, len(pool)))
+        if k == 3 and rule.require_min_common_or_rare > 0:
+            low_pool = [sp for sp in pool if sp.rarity in ("C", "R")]
+            lows = sum(1 for sp in picks if sp.rarity in ("C", "R"))
+            if lows < rule.require_min_common_or_rare and low_pool:
+                picks[-1] = random.choice(low_pool)
         return [
             {"species_id": sp.id, "level": max(1, min(40, avg_level + random.randint(-2, 2))), "stars": 0}
             for sp in picks
         ]
+
+    def _generate_bot_bo3_squads(self, p1_squads: list[list[dict]], rule) -> list[list[dict]]:
+        all_p1 = [d for sq in p1_squads for d in sq]
+        fallback_lv = int(sum(d["level"] for d in all_p1) / max(1, len(all_p1))) if all_p1 else 10
+        out: list[list[dict]] = []
+        for sq in p1_squads:
+            if not sq:
+                out.append(self._generate_bot_opponent(fallback_lv, rule, count=1))
+            else:
+                sq_lv = int(sum(d["level"] for d in sq) / max(1, len(sq)))
+                out.append(self._generate_bot_opponent(sq_lv, rule, count=len(sq)))
+        return out
 
     async def _handle_wild_channel_activity(self, channel: discord.abc.Messageable) -> None:
         channel_id = getattr(channel, "id", 0)
@@ -307,7 +329,16 @@ class CombatWildCog(commands.Cog):
 
         week_id, rule = get_current_week_info()
         team_info = await get_player_team(self.bot.db, self.bot.catalog, interaction.user.id)
-        view = TeamBuilderView(self.bot, interaction.user.id, interaction.user.display_name, dragons, team_info, rule)
+        squads_info = await get_player_squads(self.bot.db, self.bot.catalog, interaction.user.id)
+        view = TeamBuilderView(
+            self.bot,
+            interaction.user.id,
+            interaction.user.display_name,
+            dragons,
+            team_info,
+            rule,
+            squads_info=squads_info,
+        )
         emb = build_team_embed(
             self.bot.catalog,
             interaction.user.display_name,
@@ -315,6 +346,8 @@ class CombatWildCog(commands.Cog):
             week_id,
             rule,
             active_slot=view.active_slot,
+            squads_info=squads_info,
+            active_squad=view.active_squad,
         )
         if notes:
             await interaction.followup.send(
@@ -323,31 +356,49 @@ class CombatWildCog(commands.Cog):
         else:
             await interaction.followup.send(embed=emb, view=view)
 
-    @app_commands.command(name="dau", description="Đấu Trường 3v3 theo Luật Tuần (tốn 1 Thể Lực Đấu Trường, tối đa 6/6, hồi 1 lượt/30p).")
-    @app_commands.describe(doi_thu="Thách đấu đồng đội trong team (bỏ trống để đánh Bot Arena)", danh_nhanh="Bật True để Auto đánh xong ngay trong 1 giây")
+    @app_commands.command(name="dau", description="Đấu Trường Bo3 (3 Đội: Trước/Giữa/Sau, thắng 2 ván thắng trận • tốn 1 Thể Lực).")
+    @app_commands.describe(
+        doi_thu="Thách đấu đồng đội trong team (bỏ trống để đánh Bot Arena)",
+        vi_tri="Đảo thứ tự 3 đội cho trận này (tùy chọn, mặc định Trước-Giữa-Sau)",
+        danh_nhanh="Bật True để Auto đánh xong ngay",
+    )
+    @app_commands.choices(
+        vi_tri=[
+            app_commands.Choice(name="1-2-3: Trước • Giữa • Sau (Mặc định)", value="1-2-3"),
+            app_commands.Choice(name="2-1-3: Giữa • Trước • Sau", value="2-1-3"),
+            app_commands.Choice(name="3-2-1: Sau • Giữa • Trước", value="3-2-1"),
+            app_commands.Choice(name="2-3-1: Giữa • Sau • Trước", value="2-3-1"),
+            app_commands.Choice(name="3-1-2: Sau • Trước • Giữa", value="3-1-2"),
+            app_commands.Choice(name="1-3-2: Trước • Sau • Giữa", value="1-3-2"),
+        ]
+    )
     async def cmd_battle(
         self,
         interaction: discord.Interaction,
         doi_thu: discord.Member | None = None,
+        vi_tri: str | None = None,
         danh_nhanh: bool = False,
     ) -> None:
         await interaction.response.defer()
         await ensure_player(self.bot.db, interaction.user.id, interaction.user.display_name)
         week_id, rule = get_current_week_info()
-        p1_res = await resolve_battle_team(self.bot.db, self.bot.catalog, interaction.user.id, rule, for_defense=False)
+        sq_order = [int(x) for x in vi_tri.split("-")] if vi_tri else None
+        p1_res = await resolve_arena_bo3_squads(
+            self.bot.db, self.bot.catalog, interaction.user.id, rule, for_defense=False, squad_order=sq_order
+        )
         if not p1_res["ok"]:
             if p1_res["source"] == "CUSTOM":
                 await interaction.followup.send(
-                    f"⚠️ **Đội hình tự chọn của bạn chưa hợp lệ cho Luật Tuần `{week_id}` ({rule.name_vi}):**\n"
+                    f"⚠️ **Đội hình Bo3 của bạn chưa hợp lệ cho Luật Tuần `{week_id}` ({rule.name_vi}):**\n"
                     f"👉 {p1_res['error']}\n"
-                    "Bấm nút bên dưới để **Auto Xếp Hợp Luật 1 Click** hoặc mở `/doihinh` chỉnh lại nhé!",
+                    "Bấm nút bên dưới để **Auto Xếp 3 Đội Hợp Luật** hoặc mở `/doihinh` chỉnh lại nhé!",
                     view=TeamQuickFixView(self.bot, interaction.user.id, interaction.user.display_name),
                     ephemeral=True,
                 )
             else:
                 await interaction.followup.send(f"⚠️ Đội hình của bạn chưa hợp lệ cho luật tuần này: {p1_res['error']}", ephemeral=True)
             return
-        p1_team = p1_res["team"]
+        p1_squads = p1_res["squads"]
 
         target_pvp_id = doi_thu.id if (doi_thu and not doi_thu.bot and doi_thu.id != interaction.user.id) else None
         energy_res = await consume_arena_energy(self.bot.db, interaction.user.id, target_user_id=target_pvp_id)
@@ -366,66 +417,68 @@ class CombatWildCog(commands.Cog):
         p2_id: int | None = None
         if doi_thu and not doi_thu.bot and doi_thu.id != interaction.user.id:
             await ensure_player(self.bot.db, doi_thu.id, doi_thu.display_name)
-            p2_res = await resolve_battle_team(self.bot.db, self.bot.catalog, doi_thu.id, rule, for_defense=True)
-            p2_team = p2_res["team"] if p2_res["ok"] else []
+            p2_res = await resolve_arena_bo3_squads(self.bot.db, self.bot.catalog, doi_thu.id, rule, for_defense=True)
+            p2_squads = p2_res["squads"] if p2_res["ok"] else []
             p2_name = doi_thu.display_name
             p2_id = doi_thu.id
-            if not p2_team:
-                p2_team = self._generate_bot_opponent(int(sum(d["level"] for d in p1_team) / len(p1_team)), rule)
+            if not any(p2_squads):
+                p2_squads = self._generate_bot_bo3_squads(p1_squads, rule)
                 p2_name = "Đội Hộ Vệ Arena"
                 p2_id = None
         else:
-            avg_lv = int(sum(d["level"] for d in p1_team) / len(p1_team))
-            p2_team = self._generate_bot_opponent(avg_lv, rule)
+            p2_squads = self._generate_bot_bo3_squads(p1_squads, rule)
             p2_name = "Đội Hộ Vệ Arena"
 
-        state = create_battle(
-            self.bot.catalog, rule, interaction.user.display_name, p1_team, p2_name, p2_team
+        bo3 = run_bo3_arena_battle(
+            self.bot.catalog, rule, interaction.user.display_name, p1_squads, p2_name, p2_squads
         )
-        if danh_nhanh:
-            run_auto_battle(self.bot.catalog, state)
-            settled = await settle_arena_match(
-                self.bot.db,
-                match_id=state.match_id,
-                week_id=week_id,
-                rule_id=rule.rule_id,
-                p1_id=interaction.user.id,
-                p2_id=p2_id,
-                winner_side=state.winner_side,
-                state_summary={"turns": state.turn, "winner_side": state.winner_side},
+        sweep_win = bool(bo3["winner_side"] == 1 and bo3["is_sweep"])
+        settled = await settle_arena_match(
+            self.bot.db,
+            match_id=bo3["match_id"],
+            week_id=week_id,
+            rule_id=rule.rule_id,
+            p1_id=interaction.user.id,
+            p2_id=p2_id,
+            winner_side=bo3["winner_side"],
+            state_summary={"bo3": True, "score": f"{bo3['p1_wins']}-{bo3['p2_wins']}", "winner_side": bo3["winner_side"]},
+            sweep_bonus=sweep_win,
+        )
+        race_note = ""
+        if bo3["winner_side"] == 1 and not settled.get("already_settled"):
+            r_res = await record_race_action(self.bot.db, interaction.user.id, "win_arena", amount=1)
+            a_res = await record_alliance_action(
+                self.bot.db, interaction.user.id, "arena_win", amount=1, opponent_user_id=p2_id
             )
-            race_note = ""
-            if state.winner_side == 1 and not settled.get("already_settled"):
-                r_res = await record_race_action(self.bot.db, interaction.user.id, "win_arena", amount=1)
-                a_res = await record_alliance_action(
-                    self.bot.db, interaction.user.id, "arena_win", amount=1, opponent_user_id=p2_id
-                )
-                rk_ups = await record_dragon_kills(self.bot.db, [u.uid for u in state.p1_team], kills_delta=1)
-                rk_note = (
-                    " • 🏅 **Thăng Hạng Chiến Đấu!**" if rk_ups else ""
-                )
-                q_res = await record_quest_action(self.bot.db, interaction.user.id, "win_arena", amount=1)
-                race_note = (
-                    format_race_credit_note(r_res)
-                    + format_alliance_credit_note(a_res)
-                    + format_quest_credit_note(q_res)
-                    + rk_note
-                )
-            png = await self.bot.renderer.render_battle_3v3(state, rule.name_vi)
-            note = (
-                f"{state.logs[-1]}\n🎖️ ELO: **{settled['p1_elo_before']} → {settled['p1_elo_after']}** | "
-                f"Thưởng: **+{settled['gold_reward']:,} 🪙**, **+{settled['food_reward']:,} 🍖** | {energy_tag}{race_note}"
+            played_uids = list(dict.fromkeys(u.uid for rnd in bo3["rounds"] if rnd.get("state") for u in rnd["state"].p1_team))
+            rk_ups = await record_dragon_kills(self.bot.db, played_uids, kills_delta=1) if played_uids else []
+            rk_note = " • 🏅 **Thăng Hạng Chiến Đấu!**" if rk_ups else ""
+            q_res = await record_quest_action(self.bot.db, interaction.user.id, "win_arena", amount=1)
+            race_note = (
+                format_race_credit_note(r_res)
+                + format_alliance_credit_note(a_res)
+                + format_quest_credit_note(q_res)
+                + rk_note
             )
-            await interaction.followup.send(content=note, file=self.bot.renderer.discord_file(png, "battle"))
-            return
 
-        png = await self.bot.renderer.render_battle_3v3(state, rule.name_vi)
-        view = Battle3v3View(self.bot, interaction.user.id, p2_id, week_id, state)
-        await interaction.followup.send(
-            content=f"⚔️ **Trận 3v3 ({rule.name_vi})** • {energy_tag} — Chọn chiêu thức bên dưới hoặc bấm **⚡ Tự Đánh Nốt**!",
-            file=self.bot.renderer.discord_file(png, "battle"),
-            view=view,
+        last_state = next((rnd["state"] for rnd in reversed(bo3["rounds"]) if rnd.get("state") is not None), None)
+        round_lines = "\n".join(rnd["note"] for rnd in bo3["rounds"])
+        sweep_tag = "\n🔥 **THƯỞNG QUÉT SẠCH 2-0:** +20% Vàng!" if sweep_win else ""
+        emb = discord.Embed(
+            title=f"⚔️ Kết Quả Đấu Trường Bo3: {interaction.user.display_name} ({bo3['p1_wins']} - {bo3['p2_wins']}) {p2_name}",
+            description=(
+                f"{round_lines}{sweep_tag}\n\n"
+                f"🎖️ ELO: **{settled['p1_elo_before']} → {settled['p1_elo_after']}** | "
+                f"Thưởng: **+{settled['gold_reward']:,} 🪙**, **+{settled['food_reward']:,} 🍖** | {energy_tag}{race_note}"
+            ),
+            color=discord.Color.green() if bo3["winner_side"] == 1 else discord.Color.red(),
         )
+        if last_state is not None:
+            png = await self.bot.renderer.render_battle_3v3(last_state, f"{rule.name_vi} (Ván quyết định)")
+            await interaction.followup.send(embed=emb, file=self.bot.renderer.discord_file(png, "battle"))
+        else:
+            await interaction.followup.send(embed=emb)
+        return
 
     @app_commands.command(
         name="phoban",

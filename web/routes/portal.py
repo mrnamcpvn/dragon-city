@@ -444,12 +444,12 @@ async def api_portal_me(request: Request) -> JSONResponse:
             for idx in (1, 2, 3)
         }
         plan_catalog = load_catalog(settings.data_dir, active_phase=settings.active_phase)
-        plan = await compute_smart_breeding_plan(db, plan_catalog, uid, limit=30)
-        bstate = await get_breeding_and_hatchery_state(db, plan_catalog, uid)
+        plan = await compute_smart_breeding_plan(db, plan_catalog, uid, limit=30, dragons=dragons)
+        bstate = await get_breeding_and_hatchery_state(db, catalog, uid)
         for bs in bstate["breeding_slots"]:
-            sp1 = plan_catalog.dragons.get(bs["parent1_species_id"])
-            sp2 = plan_catalog.dragons.get(bs["parent2_species_id"])
-            el = plan_catalog.elements.get(bs["egg_element"])
+            sp1 = catalog.dragons.get(bs["parent1_species_id"])
+            sp2 = catalog.dragons.get(bs["parent2_species_id"])
+            el = catalog.elements.get(bs["egg_element"])
             bs["parent1_name"] = sp1.name_vi if sp1 else f"#{bs['parent1_species_id']}"
             bs["parent1_sprite"] = f"/assets/dragons/{sp1.id}_{sp1.slug}/lord.webp" if sp1 else ""
             bs["parent2_name"] = sp2.name_vi if sp2 else f"#{bs['parent2_species_id']}"
@@ -461,7 +461,7 @@ async def api_portal_me(request: Request) -> JSONResponse:
             bs["egg_element_accent"] = el.accent if el else "#fde047"
             bs["is_legendary_hype"] = int(bs["total_sec"]) >= 50_400
         for hs in bstate["hatchery_slots"]:
-            el = plan_catalog.elements.get(hs["egg_element"])
+            el = catalog.elements.get(hs["egg_element"])
             hs["egg_sprite"] = f"/assets/eggs/{hs['egg_element'].lower()}.webp"
             hs["egg_element_emoji"] = el.emoji if el else "🥚"
             hs["egg_element_name"] = el.name_vi if el else hs["egg_element"]

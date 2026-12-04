@@ -21,9 +21,11 @@ from bot.engine.battle_engine import (
     execute_battle_turn,
     get_arena_energy,
     refill_arena_energy_with_gems,
+    run_bo3_arena_battle,
     settle_arena_match,
 )
 from bot.engine.catalog import RARITY_META, load_catalog
+from bot.engine.dragon_engine import calc_dragon_power, list_player_dragons
 from bot.engine.dungeon_engine import (
     build_dungeon_battle,
     claim_dungeon_stage_victory,
@@ -41,7 +43,17 @@ from bot.engine.roguelike_engine import (
     pick_roguelike_relic,
     start_roguelike_run,
 )
-from bot.engine.team_engine import auto_fill_team_for_rule, resolve_battle_team
+from bot.engine.team_engine import (
+    SQUAD_NAMES_VI,
+    auto_fill_all_squads_for_rule,
+    auto_fill_team_for_rule,
+    get_player_squads,
+    resolve_arena_bo3_squads,
+    resolve_battle_team,
+    save_player_squads_bulk,
+    swap_player_squads,
+)
+from bot.engine.arena_rules import validate_team_for_rule
 from bot.engine.world_boss_engine import (
     attack_world_boss,
     claim_world_boss_clear_reward,
@@ -174,7 +186,8 @@ def _serialize_existing_battle_replay(catalog, state: BattleState, init_hp_overr
     }
 
 
-def _generate_bot_opponent(catalog, avg_level: int, rule) -> list[dict[str, Any]]:
+def _generate_bot_opponent(catalog, avg_level: int, rule, count: int = 3) -> list[dict[str, Any]]:
+    k = max(1, min(3, int(count)))
     pool = [
         sp
         for sp in catalog.dragons.values()
@@ -182,11 +195,86 @@ def _generate_bot_opponent(catalog, avg_level: int, rule) -> list[dict[str, Any]
         and not any(el in rule.banned_elements for el in sp.elements)
         and sp.rarity in ("C", "R", "VR", "E")
     ]
-    picks = random.sample(pool, k=min(3, len(pool)))
+    if not pool:
+        return []
+    picks = random.sample(pool, k=min(k, len(pool)))
+    if k == 3 and rule.require_min_common_or_rare > 0:
+        low_pool = [sp for sp in pool if sp.rarity in ("C", "R")]
+        lows = sum(1 for sp in picks if sp.rarity in ("C", "R"))
+        if lows < rule.require_min_common_or_rare and low_pool:
+            picks[-1] = random.choice(low_pool)
     return [
         {"species_id": sp.id, "level": max(1, min(40, avg_level + random.randint(-2, 2))), "stars": 0}
         for sp in picks
     ]
+
+
+def _generate_bot_bo3_squads(catalog, p1_squads: list[list[dict[str, Any]]], rule) -> list[list[dict[str, Any]]]:
+    all_p1 = [d for sq in p1_squads for d in sq]
+    fallback_lv = int(sum(d["level"] for d in all_p1) / max(1, len(all_p1))) if all_p1 else 10
+    out: list[list[dict[str, Any]]] = []
+    for sq in p1_squads:
+        if not sq:
+            out.append(_generate_bot_opponent(catalog, fallback_lv, rule, count=1))
+        else:
+            sq_lv = int(sum(d["level"] for d in sq) / max(1, len(sq)))
+            out.append(_generate_bot_opponent(catalog, sq_lv, rule, count=len(sq)))
+    return out
+
+
+def _serialize_squads_out(catalog, rule, squads_info: dict[str, Any]) -> tuple[list[dict[str, Any]], bool, str]:
+    squads_out: list[dict[str, Any]] = []
+    bad_errs: list[str] = []
+    for sq_idx in (1, 2, 3):
+        sq_obj = squads_info["squads"][sq_idx]
+        slots_out: list[dict[str, Any] | None] = []
+        for sl_idx in (1, 2, 3):
+            d = sq_obj["slots"].get(sl_idx)
+            if d is None:
+                slots_out.append(None)
+                continue
+            sp = catalog.dragons[d["species_id"]]
+            slots_out.append(
+                {
+                    "slot_index": sl_idx,
+                    "dragon_uid": d["dragon_uid"],
+                    "species_id": d["species_id"],
+                    "name_vi": d.get("nickname") or sp.name_vi,
+                    "rarity": d["rarity"],
+                    "rarity_color": RARITY_META[d["rarity"]]["color"],
+                    "level": int(d["level"]),
+                    "stars": int(d["stars"]),
+                    "is_shiny": bool(d["is_shiny"]),
+                    "cp": calc_dragon_power(d["stats"], crit_pct=d.get("crit_pct", 0.0)),
+                    "spd": int(d["stats"]["spd"]),
+                    "atk": int(d["stats"]["atk"]),
+                    "hp": int(d["stats"]["hp"]),
+                    "sprite": _sprite_url(sp.id, sp.slug, "lord"),
+                    "elements": [
+                        {"emoji": catalog.elements[e].emoji, "name_vi": catalog.elements[e].name_vi, "color": catalog.elements[e].color}
+                        for e in sp.elements
+                    ],
+                }
+            )
+        valid_sq = True
+        err_sq = ""
+        if sq_obj["dragons"]:
+            valid_sq, err_sq = validate_team_for_rule(catalog, rule, [d["species_id"] for d in sq_obj["dragons"]])
+            if not valid_sq:
+                bad_errs.append(f"{SQUAD_NAMES_VI[sq_idx]}: {err_sq}")
+        squads_out.append(
+            {
+                "squad_index": sq_idx,
+                "name_vi": SQUAD_NAMES_VI[sq_idx],
+                "total_power": int(sq_obj["total_power"]),
+                "count": len(sq_obj["dragons"]),
+                "valid": valid_sq,
+                "error": "" if valid_sq else err_sq,
+                "slots": slots_out,
+            }
+        )
+    has_any = any(sq["count"] > 0 for sq in squads_out)
+    return squads_out, (has_any and not bad_errs), (" | ".join(bad_errs) if bad_errs else ("" if has_any else "Chưa có rồng trong đội hình."))
 
 
 # ==================== 1. UNIFIED COMBAT HUB SNAPSHOT ====================
@@ -213,9 +301,33 @@ async def api_portal_combat_hub(request: Request) -> JSONResponse:
             return _unauth_json()
         p = dict(prow)
 
-        # Arena energy + team validity + opponents list
+        # Arena energy + 3-squad validity + opponents list
         energy = await get_arena_energy(db, uid, now=ts)
-        team_res = await resolve_battle_team(db, catalog, uid, rule, for_defense=False)
+        bo3_res = await resolve_arena_bo3_squads(db, catalog, uid, rule, for_defense=False)
+        squads_info = await get_player_squads(db, catalog, uid)
+        squads_out, squads_ok, squads_err = _serialize_squads_out(catalog, rule, squads_info)
+        all_dragons = await list_player_dragons(db, catalog, uid)
+        squad_dragons = [
+            {
+                "dragon_uid": d["dragon_uid"],
+                "species_id": d["species_id"],
+                "name_vi": d.get("nickname") or catalog.dragons[d["species_id"]].name_vi,
+                "rarity": d["rarity"],
+                "rarity_color": RARITY_META[d["rarity"]]["color"],
+                "level": int(d["level"]),
+                "stars": int(d["stars"]),
+                "cp": calc_dragon_power(d["stats"], crit_pct=d.get("crit_pct", 0.0)),
+                "spd": int(d["stats"]["spd"]),
+                "banned": (
+                    catalog.dragons[d["species_id"]].rarity in rule.banned_rarities
+                    or any(el in rule.banned_elements for el in catalog.dragons[d["species_id"]].elements)
+                ),
+                "sprite": _sprite_url(d["species_id"], catalog.dragons[d["species_id"]].slug, "lord"),
+                "elements": [{"emoji": catalog.elements[e].emoji, "name_vi": catalog.elements[e].name_vi} for e in catalog.dragons[d["species_id"]].elements],
+            }
+            for d in sorted(all_dragons, key=lambda x: calc_dragon_power(x["stats"], crit_pct=x.get("crit_pct", 0.0)), reverse=True)
+        ]
+        team_preview_src = bo3_res["squads"][0] if bo3_res["squads"] and bo3_res["squads"][0] else (next((s for s in bo3_res["squads"] if s), []))
         opp_cur = await db.execute(
             "SELECT user_id, username, arena_elo FROM players WHERE user_id != ? ORDER BY arena_elo DESC LIMIT 13",
             (uid,),
@@ -364,8 +476,11 @@ async def api_portal_combat_hub(request: Request) -> JSONResponse:
                 "rule_desc": rule.description_vi,
                 "energy": energy,
                 "refill_gems": ARENA_REFILL_GEMS,
-                "team_ok": bool(team_res["ok"]),
-                "team_error": str(team_res.get("error", "")),
+                "team_ok": bool(bo3_res["ok"]),
+                "team_error": str(bo3_res.get("error", "")),
+                "squads_saved": not squads_info.get("from_legacy_team", True),
+                "squads": squads_out,
+                "squad_dragons": squad_dragons,
                 "team_preview": [
                     {
                         "name_vi": d.get("nickname") or catalog.dragons[d["species_id"]].name_vi,
@@ -373,7 +488,7 @@ async def api_portal_combat_hub(request: Request) -> JSONResponse:
                         "stars": int(d["stars"]),
                         "sprite": _sprite_url(d["species_id"], catalog.dragons[d["species_id"]].slug, "lord"),
                     }
-                    for d in team_res.get("team", [])
+                    for d in team_preview_src
                 ],
                 "opponents": opponents,
             },
@@ -399,6 +514,51 @@ async def api_portal_combat_hub(request: Request) -> JSONResponse:
 # ==================== 2. ARENA 3v3 FIGHT / REFILL / AUTO-FIX ====================
 
 
+@router.post("/api/portal/me/arena/squads")
+async def api_portal_arena_squads(request: Request) -> JSONResponse:
+    uid = _get_player_user_id(request)
+    if uid is None:
+        return _unauth_json()
+    body = await request.json()
+    catalog = load_catalog(settings.data_dir, active_phase=4)
+    _, rule = get_current_week_info()
+    action = str(body.get("action") or "save").strip().lower()
+    db = await open_db(_db_path(request))
+    try:
+        if action == "swap":
+            sq_a = int(body.get("squad_a", 0))
+            sq_b = int(body.get("squad_b", 0))
+            cur_info = await get_player_squads(db, catalog, uid)
+            if cur_info.get("from_legacy_team") and not any(cur_info["squads"][i]["dragons"] for i in (2, 3)):
+                await auto_fill_all_squads_for_rule(db, catalog, uid, rule)
+            info = await swap_player_squads(db, catalog, uid, sq_a, sq_b)
+            msg = f"⇄ Đã đổi vị trí **{SQUAD_NAMES_VI[sq_a]}** ↔ **{SQUAD_NAMES_VI[sq_b]}**!"
+        elif action == "auto_fill":
+            info = await auto_fill_all_squads_for_rule(db, catalog, uid, rule)
+            msg = f"⚡ Đã tự động xếp 3 đội hình (Trước/Giữa/Sau) hợp luật {rule.name_vi}!"
+        else:
+            raw_sq = body.get("squads") or {}
+            payload: dict[int, dict[int, str]] = {}
+            for sq_idx in (1, 2, 3):
+                val = raw_sq.get(str(sq_idx)) if str(sq_idx) in raw_sq else raw_sq.get(sq_idx)
+                sl_map: dict[int, str] = {}
+                if isinstance(val, list):
+                    for i, x in enumerate(val[:3], start=1):
+                        sl_map[i] = str(x or "").strip()
+                elif isinstance(val, dict):
+                    for sl_idx in (1, 2, 3):
+                        sl_map[sl_idx] = str(val.get(str(sl_idx)) or val.get(sl_idx) or "").strip()
+                payload[sq_idx] = sl_map
+            info = await save_player_squads_bulk(db, catalog, uid, payload)
+            msg = "✅ Đã lưu đội hình 3 Trận Bo3 (Trước / Giữa / Sau)!"
+        squads_out, ok_flag, err_str = _serialize_squads_out(catalog, rule, info)
+    except ValueError as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+    finally:
+        await db.close()
+    return JSONResponse({"ok": True, "squads": squads_out, "team_ok": ok_flag, "team_error": err_str, "message": msg})
+
+
 @router.post("/api/portal/me/arena/fight")
 async def api_portal_arena_fight(request: Request) -> JSONResponse:
     uid = _get_player_user_id(request)
@@ -409,6 +569,16 @@ async def api_portal_arena_fight(request: Request) -> JSONResponse:
     target_uid = int(raw_tid) if raw_tid.isdigit() and int(raw_tid) > 0 else None
     if target_uid == uid:
         target_uid = None
+
+    raw_order = body.get("squad_order")
+    squad_order: list[int] | None = None
+    if isinstance(raw_order, list) and len(raw_order) == 3:
+        try:
+            cand = [int(x) for x in raw_order]
+            if sorted(cand) == [1, 2, 3]:
+                squad_order = cand
+        except (TypeError, ValueError):
+            squad_order = None
 
     catalog = load_catalog(settings.data_dir, active_phase=4)
     ts = int(time.time())
@@ -421,10 +591,10 @@ async def api_portal_arena_fight(request: Request) -> JSONResponse:
             return _unauth_json()
         p1_name = str(prow["username"] or f"Player {uid}")
 
-        p1_res = await resolve_battle_team(db, catalog, uid, rule, for_defense=False)
+        p1_res = await resolve_arena_bo3_squads(db, catalog, uid, rule, for_defense=False, squad_order=squad_order)
         if not p1_res["ok"]:
             return JSONResponse({"ok": False, "error": p1_res["error"], "need_autofix": True}, status_code=400)
-        p1_team = p1_res["team"]
+        p1_squads = p1_res["squads"]
 
         en_res = await consume_arena_energy(db, uid, target_user_id=target_uid, now=ts)
         if not en_res["ok"]:
@@ -434,49 +604,101 @@ async def api_portal_arena_fight(request: Request) -> JSONResponse:
         if target_uid is not None:
             tcur = await db.execute("SELECT username FROM players WHERE user_id = ?", (target_uid,))
             trow = await tcur.fetchone()
-            p2_res = await resolve_battle_team(db, catalog, target_uid, rule, for_defense=True) if trow else {"ok": False}
+            p2_res = await resolve_arena_bo3_squads(db, catalog, target_uid, rule, for_defense=True) if trow else {"ok": False}
             if trow and p2_res["ok"]:
-                p2_team = p2_res["team"]
+                p2_squads = p2_res["squads"]
                 p2_name = str(trow["username"] or f"Player {target_uid}")
                 p2_id = target_uid
             else:
-                avg_lv = int(sum(d["level"] for d in p1_team) / max(1, len(p1_team)))
-                p2_team = _generate_bot_opponent(catalog, avg_lv, rule)
+                p2_squads = _generate_bot_bo3_squads(catalog, p1_squads, rule)
                 p2_name = "Đội Hộ Vệ Arena"
         else:
-            avg_lv = int(sum(d["level"] for d in p1_team) / max(1, len(p1_team)))
-            p2_team = _generate_bot_opponent(catalog, avg_lv, rule)
+            p2_squads = _generate_bot_bo3_squads(catalog, p1_squads, rule)
             p2_name = "Đội Hộ Vệ Arena"
 
-        state = create_battle(catalog, rule, p1_name, p1_team, p2_name, p2_team)
-        replay = _run_battle_with_replay(catalog, state)
+        bo3 = run_bo3_arena_battle(
+            catalog,
+            rule,
+            p1_name,
+            p1_squads,
+            p2_name,
+            p2_squads,
+            round_runner=lambda c, st, r: _run_battle_with_replay(c, st, rng=r),
+        )
+        rounds_out: list[dict[str, Any]] = []
+        first_played: dict[str, Any] | None = None
+        played_uids: list[str] = []
+        for rnd in bo3["rounds"]:
+            rnd_replay = rnd.get("extra")
+            if rnd_replay and first_played is None:
+                first_played = rnd_replay
+            if rnd.get("state") is not None:
+                played_uids.extend(u.uid for u in rnd["state"].p1_team)
+            rounds_out.append(
+                {
+                    "round_no": rnd["round_no"],
+                    "label": rnd["label"],
+                    "winner_side": rnd["winner_side"],
+                    "forfeit": rnd["forfeit"],
+                    "turns": rnd["turns"],
+                    "note": rnd["note"].replace("**", ""),
+                    "replay": rnd_replay,
+                }
+            )
+
+        replay = {
+            "match_id": bo3["match_id"],
+            "bo3": True,
+            "p1_name": p1_name,
+            "p2_name": p2_name,
+            "winner_side": bo3["winner_side"],
+            "p1_wins": bo3["p1_wins"],
+            "p2_wins": bo3["p2_wins"],
+            "is_sweep": bo3["is_sweep"],
+            "rounds": rounds_out,
+            # Top-level mirror of round 1 for seamless compatibility
+            "turns": int(first_played["turns"]) if first_played else 1,
+            "p1_team": first_played["p1_team"] if first_played else [],
+            "p2_team": first_played["p2_team"] if first_played else [],
+            "frames": first_played["frames"] if first_played else [],
+            "logs": first_played["logs"] if first_played else [],
+        }
+
+        sweep_win = bool(bo3["winner_side"] == 1 and bo3["is_sweep"])
         settled = await settle_arena_match(
             db,
-            match_id=state.match_id,
+            match_id=bo3["match_id"],
             week_id=week_id,
             rule_id=rule.rule_id,
             p1_id=uid,
             p2_id=p2_id,
-            winner_side=int(state.winner_side or 2),
-            state_summary={"turns": state.turn, "winner_side": state.winner_side},
+            winner_side=int(bo3["winner_side"]),
+            state_summary={
+                "bo3": True,
+                "score": f"{bo3['p1_wins']}-{bo3['p2_wins']}",
+                "winner_side": bo3["winner_side"],
+            },
             now=ts,
+            sweep_bonus=sweep_win,
         )
-        if state.winner_side == 1 and not settled.get("already_settled"):
+        if bo3["winner_side"] == 1 and not settled.get("already_settled"):
             await record_race_action(db, uid, "win_arena", amount=1, now=ts)
             await record_alliance_action(db, uid, "arena_win", amount=1, opponent_user_id=p2_id, now=ts)
-            await record_dragon_kills(db, [u.uid for u in state.p1_team], kills_delta=1, now=ts)
+            if played_uids:
+                await record_dragon_kills(db, list(dict.fromkeys(played_uids)), kills_delta=1, now=ts)
             await record_quest_action(db, uid, "win_arena", amount=1, now=ts)
     except ValueError as exc:
         return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
     finally:
         await db.close()
 
-    won = state.winner_side == 1
+    won = bo3["winner_side"] == 1
     elo_delta = int(settled.get("p1_elo_after", 1000)) - int(settled.get("p1_elo_before", 1000))
     sign = "+" if elo_delta >= 0 else ""
+    sweep_tag = " • 🔥 +20% Vàng Quét Sạch 2-0!" if sweep_win else ""
     msg = (
-        f"{'🏆 CHIẾN THẮNG' if won else '💀 THẤT BẠI'} ({sign}{elo_delta} ELO) • "
-        f"+{settled.get('gold_reward', 0):,} 🪙 • +{settled.get('food_reward', 0):,} 🍖"
+        f"{'🏆 CHIẾN THẮNG' if won else '💀 THẤT BẠI'} Bo3 ({bo3['p1_wins']}-{bo3['p2_wins']}) • "
+        f"({sign}{elo_delta} ELO) • +{settled.get('gold_reward', 0):,} 🪙 • +{settled.get('food_reward', 0):,} 🍖{sweep_tag}"
     )
     return JSONResponse({"ok": True, "won": won, "settled": settled, "replay": replay, "message": msg})
 
@@ -505,12 +727,13 @@ async def api_portal_arena_autofix(request: Request) -> JSONResponse:
     _, rule = get_current_week_info()
     db = await open_db(_db_path(request))
     try:
-        team = await auto_fill_team_for_rule(db, catalog, uid, rule)
+        sq_info = await auto_fill_all_squads_for_rule(db, catalog, uid, rule)
     except ValueError as exc:
         return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
     finally:
         await db.close()
-    return JSONResponse({"ok": True, "count": len(team["dragons"]), "message": f"🛡️ Đã tự động xếp {len(team['dragons'])} rồng hợp luật tuần {rule.name_vi}!"})
+    total_cnt = sum(len(sq_info["squads"][i]["dragons"]) for i in (1, 2, 3))
+    return JSONResponse({"ok": True, "count": total_cnt, "message": f"🛡️ Đã tự động xếp {total_cnt} rồng vào 3 đội Bo3 hợp luật tuần {rule.name_vi}!"})
 
 
 # ==================== 3. WEEKLY DUNGEON FIGHT ====================

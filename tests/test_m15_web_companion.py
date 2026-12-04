@@ -306,3 +306,44 @@ def test_progression_cog_registers_web_command():
             assert len(cmd.description) <= 100, f"/{cmd.name} description too long ({len(cmd.description)})"
             for param in cmd.parameters:
                 assert len(param.description) <= 100, f"/{cmd.name}({param.name}) param description too long ({len(param.description)})"
+
+
+@pytest.mark.asyncio
+async def test_api_portal_me_handles_higher_phase_dragons_without_500(tmp_path: Path):
+    import uuid
+    from bot.engine.web_companion_engine import issue_web_login_code
+
+    db_path = tmp_path / "m15_phase4_owned.db"
+    db = await open_db(db_path)
+    uid = 808
+    t0 = int(time.time())
+    try:
+        await ensure_player(db, uid, "Phase4Owner", now=t0)
+        # Seed Phase 4 dragon (#095) even when settings.active_phase defaults to 1
+        await db.execute(
+            "INSERT INTO player_dragons (dragon_uid, user_id, species_id, level, stars, is_shiny, status, created_at) "
+            "VALUES (?, ?, '095', 30, 2, 0, 'IDLE', ?)",
+            (uuid.uuid4().hex, uid, t0 + 1),
+        )
+        await db.commit()
+        otp = await issue_web_login_code(db, uid, now=t0 + 2)
+    finally:
+        await db.close()
+
+    old_db = getattr(app.state, "db_path", None)
+    app.state.db_path = db_path
+    try:
+        client = TestClient(app)
+        assert client.post("/api/portal/auth/otp", json={"code": otp["code"]}).status_code == 200
+        r_me = client.get("/api/portal/me")
+        assert r_me.status_code == 200
+        me = r_me.json()
+        assert me["logged_in"] is True
+        assert "095" in me["owned_species_ids"]
+        assert me["breeding_plan"]["owned_unique_count"] <= me["breeding_plan"]["total_catalog_count"]
+    finally:
+        if old_db is None:
+            if hasattr(app.state, "db_path"):
+                delattr(app.state, "db_path")
+        else:
+            app.state.db_path = old_db
