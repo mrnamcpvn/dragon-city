@@ -13,15 +13,23 @@
   --rpg-panel: linear-gradient(165deg, rgba(22, 16, 40, 0.80) 0%, rgba(11, 8, 22, 0.84) 100%);
 }
 
+html {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: clip !important;
+}
+
 /* Deep Starlit Celestial Storm-Sky Base (Layers seamlessly underneath the 60fps Flying Dragon Canvas!) */
 body {
+  width: 100%;
+  max-width: 100%;
   background:
     radial-gradient(ellipse 65% 48% at 86% 14%, rgba(245, 158, 11, 0.15), transparent 60%),
     radial-gradient(ellipse 75% 50% at 50% -8%, rgba(109, 40, 217, 0.24), transparent 65%),
     radial-gradient(ellipse 58% 45% at 10% 88%, rgba(220, 38, 38, 0.10), transparent 60%),
     radial-gradient(ellipse 55% 42% at 88% 92%, rgba(56, 189, 248, 0.11), transparent 60%),
     #06040e !important;
-  overflow-x: hidden;
+  overflow-x: clip !important;
 }
 
 /* ==================== 0. CINEMATIC LIVING DRAGON-SKY STAGE ==================== */
@@ -1030,15 +1038,161 @@ main {
 }
 
 @media (max-width: 900px) {
-  .app-topbar.game-hud-top { padding: 8px 12px; gap: 8px; flex-wrap: wrap; }
-  .app-topbar .auth-bar { width: 100%; flex-wrap: wrap; justify-content: flex-start; gap: 6px; }
-  .app-topbar .res-chip { padding: 4px 9px !important; font-size: 11.5px !important; }
-  .hud-brand-meta, .hud-util-pills { display: none; }
-  .game-subnav-wrap { flex-wrap: wrap; gap: 8px; padding: 0 12px; }
-  .game-subnav-pills { width: 100%; justify-content: flex-start; }
-  .realm-map-drawer { right: auto; left: 0; width: min(320px, calc(100vw - 24px)); }
-  .dock-btn { min-width: 64px; font-size: 10px; padding: 5px 5px; }
-  .dock-icon-orb { width: 34px; height: 34px; }
+  /* Lock mobile viewport strictly to 100% width — ZERO horizontal zoom-out or right-side blank void! */
+  .app-shell, .app-content, main, .panel {
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+    overflow-x: clip !important;
+  }
+
+  main {
+    padding: 0 10px 24px !important;
+    margin-top: 6px !important;
+  }
+
+  .app-content {
+    padding-bottom: 92px !important;
+  }
+
+  .sky-guardian {
+    display: none !important;
+  }
+
+  /* Compact 2-row mobile Game HUD */
+  .app-topbar.game-hud-top {
+    padding: 8px 10px !important;
+    gap: 6px !important;
+    flex-wrap: wrap !important;
+  }
+  .hud-brand-cluster { gap: 8px; }
+  .hud-crest-medallion { width: 32px; height: 32px; border-radius: 10px; }
+  .hud-brand-title { font-size: 14.5px; }
+  .hud-brand-meta, .hud-util-pills { display: none !important; }
+  .app-topbar .auth-bar {
+    width: 100% !important;
+    display: flex !important;
+    flex-wrap: wrap !important;
+    justify-content: space-between !important;
+    align-items: center !important;
+    gap: 6px !important;
+  }
+  .app-topbar .res-chip {
+    padding: 4px 8px !important;
+    font-size: 11px !important;
+  }
+  .app-topbar .user-pill {
+    padding: 4px 8px !important;
+    font-size: 11px !important;
+  }
+  .app-topbar .btn-logout,
+  .app-topbar .btn-sm {
+    padding: 5px 10px !important;
+    font-size: 11px !important;
+  }
+
+  /* Sub-ribbon */
+  .game-subnav-wrap {
+    flex-wrap: wrap !important;
+    gap: 6px !important;
+    padding: 0 10px !important;
+    margin-top: 6px !important;
+  }
+  .game-stage-heading .topbar-title { font-size: 16px !important; }
+  .game-subnav-pills {
+    width: 100% !important;
+    justify-content: flex-start !important;
+    gap: 5px !important;
+  }
+  .sub-pill-btn { padding: 4px 10px; font-size: 11px; }
+  .realm-map-drawer {
+    right: 0;
+    left: auto;
+    width: min(320px, calc(100vw - 20px));
+  }
+
+  /* Fixed edge-to-edge scrollable Bottom RPG Dock (never forces >390px layout width!) */
+  .game-dock-wrap {
+    left: 6px !important;
+    right: 6px !important;
+    bottom: max(6px, env(safe-area-inset-bottom)) !important;
+    transform: none !important;
+    max-width: none !important;
+    width: auto !important;
+  }
+  .game-dock {
+    width: 100% !important;
+    justify-content: flex-start !important;
+    gap: 3px !important;
+    padding: 5px 8px 6px !important;
+    border-radius: 18px !important;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch;
+  }
+  .dock-btn {
+    flex: 0 0 auto !important;
+    min-width: 60px !important;
+    padding: 4px 4px !important;
+    font-size: 9.5px !important;
+    gap: 3px !important;
+  }
+  .dock-icon-orb { width: 32px !important; height: 32px !important; border-radius: 10px !important; }
+  .dock-btn:hover, .dock-btn.active { transform: translateY(-2px) scale(1.03) !important; }
+
+  /* Combat Arena 3v3 & Replay Modal mobile */
+  .wg-stage-inner { padding: 14px 12px !important; }
+  .arena-formation-pedestals {
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 6px !important;
+  }
+  .arena-unit-pedestal { min-width: 0 !important; padding: 6px 4px !important; }
+  .arena-unit-pedestal img { width: 68px !important; height: 68px !important; }
+  .arena-unit-tag { font-size: 10px !important; max-width: 100% !important; }
+  .arena-vs-badge { width: 44px !important; height: 44px !important; font-size: 16px !important; margin: 4px auto; }
+  .replay-vs-grid { grid-template-columns: 1fr !important; gap: 8px !important; }
+  .fighter-card { padding: 7px 8px !important; }
+  .fighter-card img { width: 44px !important; height: 44px !important; }
+
+  /* Dragon Roster, Book, Filters, Shrines & Modals mobile */
+  .filters {
+    display: grid !important;
+    grid-template-columns: 1fr 1fr !important;
+    gap: 8px !important;
+    padding: 10px !important;
+  }
+  .filters input, .filters select {
+    width: 100% !important;
+    min-width: 0 !important;
+    font-size: 12px !important;
+  }
+  .filters input:first-child { grid-column: 1 / -1; }
+  .my-dragon-grid {
+    grid-template-columns: 1fr !important;
+    gap: 12px !important;
+  }
+  .grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 10px !important;
+  }
+  .shrine-quick-strip {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 6px !important;
+  }
+  .shrine-mini-chip { padding: 6px 7px !important; font-size: 10.5px !important; }
+  .wg-status-pill { flex-wrap: wrap !important; border-radius: 14px !important; gap: 4px 10px !important; padding: 8px 12px !important; font-size: 11px !important; line-height: 1.4 !important; }
+  .hub-hero { padding: 14px 12px !important; }
+  .hub-hero h2 { font-size: 18px !important; }
+  .modal {
+    width: calc(100vw - 16px) !important;
+    max-width: 100% !important;
+    max-height: 90vh !important;
+    padding: 14px !important;
+    border-radius: 16px !important;
+  }
+  .armory-grid { grid-template-columns: 1fr !important; }
+  .armory-hero-banner { flex-direction: column !important; text-align: center !important; }
+  table { display: block; width: 100%; overflow-x: auto; }
 }
 
 @media (prefers-reduced-motion: reduce) {
