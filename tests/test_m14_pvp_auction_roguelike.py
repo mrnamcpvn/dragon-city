@@ -212,3 +212,38 @@ def test_package_c_commands_registered_without_conflicts():
     assert "thachdau" in combat_cmds
     assert "mecung" in combat_cmds
     assert "daugia" in social_cmds
+
+
+@pytest.mark.asyncio
+async def test_mecung_discord_command_and_view_locked(tmp_path: Path):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+    from bot.cogs.combat_wild import CombatWildCog
+    from bot.views.roguelike_views import RoguelikeTowerView
+
+    fake_bot = SimpleNamespace(db=None, catalog=None)
+    cog = CombatWildCog(fake_bot)
+    inter = SimpleNamespace(
+        user=SimpleNamespace(id=9991, display_name="Tester"),
+        response=SimpleNamespace(send_message=AsyncMock(), defer=AsyncMock()),
+    )
+    await cog.cmd_roguelike.callback(cog, inter)
+    inter.response.send_message.assert_awaited_once()
+    msg_arg = inter.response.send_message.call_args.args[0]
+    assert "tạm khóa" in msg_arg.lower()
+    assert inter.response.send_message.call_args.kwargs.get("ephemeral") is True
+
+    view = RoguelikeTowerView(
+        fake_bot,
+        9991,
+        "Tester",
+        {"status": "NONE", "pending_relics": [], "current_floor": 1},
+        [],
+    )
+    inter_btn = SimpleNamespace(
+        user=SimpleNamespace(id=9991),
+        response=SimpleNamespace(send_message=AsyncMock()),
+    )
+    allowed = await view.interaction_check(inter_btn)
+    assert allowed is False
+    inter_btn.response.send_message.assert_awaited_once()

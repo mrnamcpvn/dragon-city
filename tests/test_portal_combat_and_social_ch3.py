@@ -73,16 +73,17 @@ async def test_portal_combat_arena_dungeon_roguelike_boss_replay(tmp_path: Path)
         assert dg["ok"] is True and dg["won"] is True
         assert dg["replay"]["turns"] >= 1
 
-        # Roguelike start -> fight Floor 1 -> pick Relic
-        r_start = client.post("/api/portal/me/roguelike/start").json()
-        assert r_start["ok"] is True
-        r_fight = client.post("/api/portal/me/roguelike/fight").json()
-        assert r_fight["ok"] is True and r_fight["replay"]["turns"] >= 1
-        if r_fight["won"]:
-            hub2 = client.get("/api/portal/me/combat").json()
-            rid = hub2["roguelike"]["pending_relics"][0]["relic_id"]
-            r_pick = client.post("/api/portal/me/roguelike/pick_relic", json={"relic_id": rid}).json()
-            assert r_pick["ok"] is True and r_pick["next_floor"] == 2
+        # Roguelike Maze is temporarily locked (HTTP 423 + hub flag enabled=False)
+        assert hub["roguelike"]["enabled"] is False
+        for endpoint, payload in (
+            ("/api/portal/me/roguelike/start", None),
+            ("/api/portal/me/roguelike/fight", None),
+            ("/api/portal/me/roguelike/pick_relic", {"relic_id": "fury_atk"}),
+        ):
+            r_locked = client.post(endpoint, json=payload) if payload is not None else client.post(endpoint)
+            assert r_locked.status_code == 423
+            rj = r_locked.json()
+            assert rj["ok"] is False and rj["locked"] is True
 
         # World Boss attack with replay
         wb = client.post("/api/portal/me/boss/attack").json()

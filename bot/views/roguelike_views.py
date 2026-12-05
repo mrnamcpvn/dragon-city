@@ -7,6 +7,8 @@ import discord
 from bot.engine.catalog import GameCatalog
 from bot.engine.roguelike_engine import (
     RELIC_SPECS,
+    ROGUELIKE_MAZE_ENABLED,
+    ROGUELIKE_MAZE_LOCKED_MSG,
     fight_roguelike_floor_auto,
     get_roguelike_leaderboard,
     get_roguelike_state,
@@ -103,6 +105,9 @@ class RoguelikeTowerView(discord.ui.View):
         self._sync_buttons(state)
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if not ROGUELIKE_MAZE_ENABLED:
+            await interaction.response.send_message(ROGUELIKE_MAZE_LOCKED_MSG, ephemeral=True)
+            return False
         if interaction.user.id != self.owner_id:
             await interaction.response.send_message("Hãy gõ `/mecung` riêng của bạn để leo Tháp nhé!", ephemeral=True)
             return False

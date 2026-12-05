@@ -16,6 +16,9 @@ from bot.engine.endgame_engine import get_prosperity_combat_gold_mult
 from bot.engine.joker_engine import grant_joker_orbs_in_tx
 from bot.engine.team_engine import resolve_battle_team
 
+ROGUELIKE_MAZE_ENABLED = False
+ROGUELIKE_MAZE_LOCKED_MSG = "🔒 Tính năng **Tháp Mê Cung** đang được tạm khóa để bảo trì & nâng cấp. Hẹn gặp lại bạn sau!"
+
 
 @dataclass(frozen=True)
 class RelicSpec:

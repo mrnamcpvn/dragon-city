@@ -366,7 +366,7 @@
           <button class="island-pill ${COMBAT_SUBTAB === 'campaign' ? 'active' : ''}" onclick="setCombatSubtab('campaign')">🗺️ Chính Tuyến</button>
           <button class="island-pill ${COMBAT_SUBTAB === 'boss' ? 'active' : ''}" onclick="setCombatSubtab('boss')">Boss Thế Giới (${wb.hp_pct}%)</button>
           <button class="island-pill ${COMBAT_SUBTAB === 'dungeon' ? 'active' : ''}" onclick="setCombatSubtab('dungeon')">Phó Bản Tuần</button>
-          <button class="island-pill ${COMBAT_SUBTAB === 'roguelike' ? 'active' : ''}" onclick="setCombatSubtab('roguelike')">Tháp Mê Cung</button>
+          <button class="island-pill ${COMBAT_SUBTAB === 'roguelike' ? 'active' : ''}" onclick="${rog && rog.enabled === false ? "DRFX.toast('🔒 Tính năng Tháp Mê Cung đang được tạm khóa để bảo trì & nâng cấp.', false)" : "setCombatSubtab('roguelike')"}" ${rog && rog.enabled === false ? 'style="opacity:0.55;" title="Tính năng đang tạm khóa"' : ''}>${rog && rog.enabled === false ? '🔒 Tháp Mê Cung' : 'Tháp Mê Cung'}</button>
         </div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
           <span class="hub-chip">ELO: <b>${fmtNum(p.arena_elo)}</b></span>
@@ -596,6 +596,16 @@
     }
 
     // Roguelike Tower
+    if (rog && rog.enabled === false) {
+      root.innerHTML = `
+        ${topHtml}
+        <div class="live-card" style="margin-top:16px;text-align:center;padding:32px 20px;">
+          <h3 style="color:#fde047;margin:0 0 8px;">🔒 Tháp Mê Cung Đang Tạm Khóa</h3>
+          <p style="color:#cbd5e1;font-size:13.5px;margin:0;">${esc(rog.locked_message || 'Tính năng Tháp Mê Cung đang được tạm khóa để bảo trì & nâng cấp. Hẹn gặp lại bạn sau!')}</p>
+        </div>`;
+      return;
+    }
+
     const lbHtml = rog.leaderboard.map((r, i) => `
       <tr><td>#${i + 1}</td><td><b>${esc(r.username)}</b></td><td style="color:#fde047;font-weight:800;">Tầng ${r.best_floor}</td></tr>`).join('');
 

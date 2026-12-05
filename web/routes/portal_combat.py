@@ -42,6 +42,8 @@ from bot.engine.quest_engine import record_quest_action
 from bot.engine.race_engine import record_race_action
 from bot.engine.roguelike_engine import (
     RELIC_SPECS,
+    ROGUELIKE_MAZE_ENABLED,
+    ROGUELIKE_MAZE_LOCKED_MSG,
     fight_roguelike_floor_auto,
     get_roguelike_leaderboard,
     get_roguelike_state,
@@ -518,6 +520,8 @@ async def api_portal_combat_hub(request: Request) -> JSONResponse:
             },
             "dungeons": {"week_id": dg["week_id"], "wings": wings_out},
             "roguelike": {
+                "enabled": ROGUELIKE_MAZE_ENABLED,
+                "locked_message": ROGUELIKE_MAZE_LOCKED_MSG.replace("**", ""),
                 "has_run": rog["has_run"],
                 "week_id": rog["week_id"],
                 "current_floor": rog["current_floor"],
@@ -804,11 +808,20 @@ async def api_portal_dungeon_fight(request: Request) -> JSONResponse:
 # ==================== 4. ROGUELIKE TOWER ====================
 
 
+def _roguelike_locked_response() -> JSONResponse:
+    return JSONResponse(
+        {"ok": False, "locked": True, "error": ROGUELIKE_MAZE_LOCKED_MSG.replace("**", "")},
+        status_code=423,
+    )
+
+
 @router.post("/api/portal/me/roguelike/start")
 async def api_portal_roguelike_start(request: Request) -> JSONResponse:
     uid = _get_player_user_id(request)
     if uid is None:
         return _unauth_json()
+    if not ROGUELIKE_MAZE_ENABLED:
+        return _roguelike_locked_response()
     catalog = load_catalog(settings.data_dir, active_phase=4)
     db = await open_db(_db_path(request))
     try:
@@ -825,6 +838,8 @@ async def api_portal_roguelike_fight(request: Request) -> JSONResponse:
     uid = _get_player_user_id(request)
     if uid is None:
         return _unauth_json()
+    if not ROGUELIKE_MAZE_ENABLED:
+        return _roguelike_locked_response()
     catalog = load_catalog(settings.data_dir, active_phase=4)
     db = await open_db(_db_path(request))
     try:
@@ -861,6 +876,8 @@ async def api_portal_roguelike_pick_relic(request: Request) -> JSONResponse:
     uid = _get_player_user_id(request)
     if uid is None:
         return _unauth_json()
+    if not ROGUELIKE_MAZE_ENABLED:
+        return _roguelike_locked_response()
     body = await request.json()
     relic_id = str(body.get("relic_id", "")).strip()
     db = await open_db(_db_path(request))

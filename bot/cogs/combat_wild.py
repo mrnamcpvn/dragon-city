@@ -35,7 +35,12 @@ from bot.engine.economy import ensure_player
 from bot.engine.perk_rank_engine import record_dragon_kills
 from bot.engine.quest_engine import format_quest_credit_note, record_quest_action
 from bot.engine.race_engine import format_race_credit_note, record_race_action
-from bot.engine.roguelike_engine import get_roguelike_leaderboard, get_roguelike_state
+from bot.engine.roguelike_engine import (
+    ROGUELIKE_MAZE_ENABLED,
+    ROGUELIKE_MAZE_LOCKED_MSG,
+    get_roguelike_leaderboard,
+    get_roguelike_state,
+)
 from bot.engine.team_engine import (
     SQUAD_NAMES_VI,
     get_player_squads,
@@ -559,9 +564,12 @@ class CombatWildCog(commands.Cog):
 
     @app_commands.command(
         name="mecung",
-        description="Tháp Mê Cung Roguelike Tuần: leo tầng giữ nguyên HP, chọn 1/3 Thẻ Cổ Vật & đua Top Server!",
+        description="[Tạm khóa] Tháp Mê Cung Roguelike Tuần đang bảo trì & nâng cấp.",
     )
     async def cmd_roguelike(self, interaction: discord.Interaction) -> None:
+        if not ROGUELIKE_MAZE_ENABLED:
+            await interaction.response.send_message(ROGUELIKE_MAZE_LOCKED_MSG, ephemeral=True)
+            return
         await interaction.response.defer()
         await ensure_player(self.bot.db, interaction.user.id, interaction.user.display_name)
         st = await get_roguelike_state(self.bot.db, self.bot.catalog, interaction.user.id)
