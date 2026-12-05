@@ -26,7 +26,7 @@ from bot.engine.economy import ensure_player
 from bot.engine.market_engine import list_dragon_for_sale
 from bot.engine.team_engine import copy_arena_squads_to_campaign, get_player_squads, save_player_squads_bulk
 from bot.engine.web_companion_engine import issue_web_login_code
-from bot.views.campaign_views import CampaignHubView
+from bot.views.campaign_views import CampaignContinueView, CampaignHubView
 from web.app import app
 
 
@@ -332,6 +332,9 @@ async def test_campaign_web_routes_and_vip_http_gate(tmp_path):
         fj = res_fight.json()
         assert fj["ok"] is True
         assert fj["won"] is True
+        assert fj["next_map_id"] == 1
+        assert fj["next_node_no"] == 2
+        assert fj["has_next_node"] is True
         assert fj["replay"]["campaign"] is True
         assert fj["replay"]["lock_skip"] is True
         assert len(fj["replay"]["frames"]) >= 1
@@ -354,11 +357,13 @@ async def test_campaign_discord_view_emojis_and_command_limits(tmp_path):
         ov = await get_campaign_overview(db, catalog, uid, map_id=1)
         fake_bot = SimpleNamespace(db=db, catalog=catalog)
         view = CampaignHubView(fake_bot, uid, ov, node_no=1)
-        for item in view.children:
-            if isinstance(item, discord.ui.Button) and item.emoji is not None:
-                name = str(item.emoji.name or "")
-                assert name != "⇄", f"Invalid Discord emoji: {name!r}"
-                assert ord(name[0]) >= 0x25B0, f"Invalid button emoji: {name!r}"
+        cont_view = CampaignContinueView(fake_bot, uid, 1, 2, allow_quick=True)
+        for v in (view, cont_view):
+            for item in v.children:
+                if isinstance(item, discord.ui.Button) and item.emoji is not None:
+                    name = str(item.emoji.name or "")
+                    assert name != "⇄", f"Invalid Discord emoji: {name!r}"
+                    assert ord(name[0]) >= 0x25B0, f"Invalid button emoji: {name!r}"
 
         cog = CombatWildCog(fake_bot)
         cmd = cog.cmd_campaign

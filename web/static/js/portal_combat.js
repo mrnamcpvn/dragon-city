@@ -141,8 +141,12 @@
         </div>
         ${bo3HeaderHtml}
         <div id="replay-stage-dynamic"></div>
-        <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:10px;">
+        <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:10px;flex-wrap:wrap;">
           <button id="replay-skip-btn" class="btn-rpg empower" style="${replay && replay.lock_skip ? 'display:none;' : ''}" onclick="jumpFinalReplay()">⏩ Bỏ Qua Đến Kết Quả</button>
+          ${replay && replay.campaign && replay.winner_side === 1 && replay.has_next_node
+            ? `<button id="replay-next-campaign-btn" class="btn-rpg empower" style="display:none;" onclick="continueNextCampaign(${replay.next_map_id}, ${replay.next_node_no}, false)">➡️ Đánh Tiếp Ải ${replay.next_map_id}-${replay.next_node_no}</button>
+               ${replay.quick_clear_unlocked ? `<button id="replay-quicknext-campaign-btn" class="btn-sm" style="display:none;" onclick="continueNextCampaign(${replay.next_map_id}, ${replay.next_node_no}, true)">⚡ Nhanh Ải ${replay.next_map_id}-${replay.next_node_no}</button>` : ''}`
+            : ''}
           <button class="btn-sm" onclick="closeReplayModal()">Đóng</button>
         </div>
       </div>`;
@@ -278,6 +282,10 @@
 
       if (turnChip) turnChip.textContent = `${isBo3 ? `Ván ${rnd.round_no} • ` : ''}Hiệp ${Math.min(idx + 1, Math.max(1, frames.length))} / ${Math.max(1, frames.length)}`;
       if (skipBtn) skipBtn.style.display = (replay.lock_skip || isOverallFinal) ? 'none' : '';
+      const nextCampBtn = document.getElementById('replay-next-campaign-btn');
+      const quickNextBtn = document.getElementById('replay-quicknext-campaign-btn');
+      if (nextCampBtn) nextCampBtn.style.display = isOverallFinal ? '' : 'none';
+      if (quickNextBtn) quickNextBtn.style.display = isOverallFinal ? '' : 'none';
 
       if (dyn) {
         dyn.innerHTML = `

@@ -8,6 +8,7 @@ from bot.engine.arena_rules import CAMPAIGN_RESONANCE_RULE
 from bot.engine.battle_engine import BattleState
 from bot.engine.campaign_engine import (
     fight_campaign_node,
+    get_campaign_overview,
     prepare_campaign_node,
     refill_campaign_energy_with_gems,
     settle_prepared_campaign_node,
@@ -73,7 +74,7 @@ def build_campaign_hub_embed(ov: dict[str, Any], node_no: int | None = None) -> 
     if rw.get("dragon_species"):
         rw_parts.append(f"🐉 Rồng L **{rw['dragon_species_name']}** *(Khóa Trade)*")
     emb.add_field(name="🎁 Phần Thưởng Vượt Lần Đầu", value=" • ".join(rw_parts), inline=False)
-    emb.set_footer(text="Dùng Web Portal (/web) để xếp chi tiết từng rồng hoặc kéo thả Chương/Tiết điểm trực quan!")
+    emb.set_footer(text="Dùng Web Portal (/web) để chơi trên Bản Đồ Thế Giới trực quan!")
     return emb
 
 
@@ -87,7 +88,176 @@ def _format_campaign_rewards_text(res: dict[str, Any]) -> str:
         if rg.get("dragon_species"):
             parts.append(f"🐉 Rồng L {rg['dragon_species_name']} (Khóa Trade)")
         lines.append("🎁 Nhận thưởng: " + " • ".join(parts))
+    if res.get("won") and res.get("has_next_node"):
+        lines.append(f"🗺️ Mở ải tiếp theo: **{res['next_map_id']}-{res['next_node_no']}**")
     return "\n".join(lines)
+
+
+async def _refresh_hub_message_safe(
+    bot: "DragonRealmBot",
+    owner_id: int,
+    hub_message: discord.Message | None,
+    map_id: int,
+    node_no: int,
+) -> None:
+    if hub_message is None:
+        return
+    try:
+        ov = await get_campaign_overview(bot.db, bot.catalog, owner_id, map_id=map_id)
+        view = CampaignHubView(bot, owner_id, ov, node_no=node_no)
+        await hub_message.edit(embed=build_campaign_hub_embed(ov, node_no), view=view)
+    except Exception:
+        pass
+
+
+def _make_next_node_buttons(
+    bot: "DragonRealmBot",
+    owner_id: int,
+    next_map: int,
+    next_node: int,
+    allow_quick: bool,
+    hub_message: discord.Message | None = None,
+) -> list[discord.ui.Button]:
+    buttons: list[discord.ui.Button] = []
+
+    btn_cont = discord.ui.Button(
+        label=f"Tiếp Tục {next_map}-{next_node}",
+        emoji="➡️",
+        style=discord.ButtonStyle.success,
+        row=0,
+    )
+
+    async def _on_continue(inter: discord.Interaction) -> None:
+        if inter.user.id != owner_id:
+            await inter.response.send_message("Bảng này thuộc về người chơi khác!", ephemeral=True)
+            return
+        await inter.response.defer()
+        await launch_campaign_manual_battle(
+            bot, owner_id, next_map, next_node, allow_quick, inter.followup.send, hub_message=hub_message
+        )
+
+    btn_cont.callback = _on_continue
+    buttons.append(btn_cont)
+
+    if allow_quick:
+        btn_qk = discord.ui.Button(
+            label=f"Đánh Nhanh {next_map}-{next_node}",
+            emoji="⚡",
+            style=discord.ButtonStyle.danger,
+            row=0,
+        )
+
+        async def _on_quick_next(inter: discord.Interaction) -> None:
+            if inter.user.id != owner_id:
+                await inter.response.send_message("Bảng này thuộc về người chơi khác!", ephemeral=True)
+                return
+            await inter.response.defer()
+            await run_campaign_quick_clear(bot, owner_id, next_map, next_node, inter, hub_message=hub_message)
+
+        btn_qk.callback = _on_quick_next
+        buttons.append(btn_qk)
+
+    return buttons
+
+
+class CampaignContinueView(discord.ui.View):
+    def __init__(
+        self,
+        bot: "DragonRealmBot",
+        owner_id: int,
+        next_map: int,
+        next_node: int,
+        allow_quick: bool,
+        hub_message: discord.Message | None = None,
+    ) -> None:
+        super().__init__(timeout=240.0)
+        self.owner_id = owner_id
+        for btn in _make_next_node_buttons(bot, owner_id, next_map, next_node, allow_quick, hub_message=hub_message):
+            self.add_item(btn)
+
+
+async def launch_campaign_manual_battle(
+    bot: "DragonRealmBot",
+    owner_id: int,
+    map_id: int,
+    node_no: int,
+    allow_auto: bool,
+    send_fn: Any,
+    hub_message: discord.Message | None = None,
+) -> None:
+    prep = await prepare_campaign_node(bot.db, bot.catalog, owner_id, map_id, node_no)
+    if not prep.get("ok"):
+        await send_fn(prep.get("message", "Không thể vào trận."), ephemeral=True)
+        return
+
+    lane_states: list[BattleState] = prep["lane_states"]
+    sq_cnt = len(lane_states)
+
+    async def _launch_lane(lane_idx: int, cur_send_fn: Any) -> None:
+        st = lane_states[lane_idx]
+        title = f"Chính Tuyến {map_id}-{node_no} · Làn {lane_idx + 1}/{sq_cnt}"
+
+        async def _on_lane_done(finished_st: BattleState, ctx_inter: discord.Interaction, battle_view: Battle3v3View) -> str:
+            if finished_st.winner_side != 1 or (lane_idx + 1 >= sq_cnt):
+                settled = await settle_prepared_campaign_node(
+                    bot.db, bot.catalog, owner_id, map_id, node_no, lane_states
+                )
+                if settled.get("won") and settled.get("has_next_node"):
+                    nm, nn = int(settled["next_map_id"]), int(settled["next_node_no"])
+                    await _refresh_hub_message_safe(bot, owner_id, hub_message, nm, nn)
+                    for btn in _make_next_node_buttons(bot, owner_id, nm, nn, allow_auto, hub_message=hub_message):
+                        battle_view.add_item(btn)
+                return _format_campaign_rewards_text(settled)
+            await _launch_lane(lane_idx + 1, ctx_inter.followup.send)
+            return f"✅ Thắng **Làn {lane_idx + 1}/{sq_cnt}**! Đang chuyển sang Làn {lane_idx + 2}..."
+
+        view = Battle3v3View(
+            bot,
+            owner_id,
+            None,
+            st.rule_id,
+            st,
+            title_override=title,
+            allow_auto=allow_auto,
+            on_finish_ctx=_on_lane_done,
+        )
+        png = await bot.renderer.render_battle_3v3(st, title)
+        await cur_send_fn(
+            content=f"⚔️ **Chính Tuyến {map_id}-{node_no} · Làn {lane_idx + 1}/{sq_cnt}** — Chọn chiêu thi đấu!",
+            file=bot.renderer.discord_file(png, "battle"),
+            view=view,
+        )
+
+    await _launch_lane(0, send_fn)
+
+
+async def run_campaign_quick_clear(
+    bot: "DragonRealmBot",
+    owner_id: int,
+    map_id: int,
+    node_no: int,
+    interaction: discord.Interaction,
+    hub_message: discord.Message | None = None,
+) -> dict[str, Any]:
+    res = await fight_campaign_node(bot.db, bot.catalog, owner_id, map_id, node_no, quick_clear=True)
+    if not res.get("ok"):
+        await interaction.followup.send(res.get("message", "Không thể đánh nhanh."), ephemeral=True)
+        return res
+
+    last_st = res["lane_states"][-1]
+    png = await bot.renderer.render_battle_3v3(last_st, f"Chính Tuyến {map_id}-{node_no}")
+    send_kwargs: dict[str, Any] = {
+        "content": _format_campaign_rewards_text(res),
+        "file": bot.renderer.discord_file(png, "battle"),
+    }
+    if res.get("won") and res.get("has_next_node"):
+        nm, nn = int(res["next_map_id"]), int(res["next_node_no"])
+        await _refresh_hub_message_safe(bot, owner_id, hub_message, nm, nn)
+        send_kwargs["view"] = CampaignContinueView(
+            bot, owner_id, nm, nn, bool(res.get("quick_clear_unlocked", True)), hub_message=hub_message
+        )
+    await interaction.followup.send(**send_kwargs)
+    return res
 
 
 class CampaignHubView(discord.ui.View):
@@ -122,15 +292,10 @@ class CampaignHubView(discord.ui.View):
         return True
 
     async def _refresh(self, interaction: discord.Interaction, map_id: int | None = None, node_no: int | None = None) -> None:
-        from bot.engine.campaign_engine import get_campaign_overview
-
         req_map = int(map_id if map_id is not None else self.map_id)
         self.ov = await get_campaign_overview(self.bot.db, self.bot.catalog, self.owner_id, map_id=req_map)
         self.map_id = int(self.ov["active_map"]["map_id"])
-        if node_no is not None:
-            self.node_no = int(node_no)
-        else:
-            self.node_no = int(self.ov["progress"]["current_target_node"] or 1)
+        self.node_no = int(node_no if node_no is not None else (self.ov["progress"]["current_target_node"] or 1))
         self._sync_controls()
         emb = build_campaign_hub_embed(self.ov, self.node_no)
         if interaction.message is not None:
@@ -165,65 +330,22 @@ class CampaignHubView(discord.ui.View):
     @discord.ui.button(label="Chiến Đấu", emoji="⚔️", style=discord.ButtonStyle.success, row=1)
     async def btn_fight(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         await interaction.response.defer()
-        prep = await prepare_campaign_node(self.bot.db, self.bot.catalog, self.owner_id, self.map_id, self.node_no)
-        if not prep.get("ok"):
-            await interaction.followup.send(prep.get("message", "Không thể vào trận."), ephemeral=True)
-            return
-
-        lane_states: list[BattleState] = prep["lane_states"]
-        sq_cnt = len(lane_states)
-        allow_auto = bool(self.ov["quick_clear_unlocked"])
-        map_id, node_no = self.map_id, self.node_no
-
-        async def _launch_lane(lane_idx: int, send_fn: Any) -> None:
-            st = lane_states[lane_idx]
-            title = f"Chính Tuyến {map_id}-{node_no} · Làn {lane_idx + 1}/{sq_cnt}"
-
-            async def _on_lane_done(finished_st: BattleState, ctx_inter: discord.Interaction) -> str:
-                if finished_st.winner_side != 1 or (lane_idx + 1 >= sq_cnt):
-                    settled = await settle_prepared_campaign_node(
-                        self.bot.db, self.bot.catalog, self.owner_id, map_id, node_no, lane_states
-                    )
-                    return _format_campaign_rewards_text(settled)
-                await _launch_lane(lane_idx + 1, ctx_inter.followup.send)
-                return f"✅ Thắng **Làn {lane_idx + 1}/{sq_cnt}**! Đang chuyển sang Làn {lane_idx + 2}..."
-
-            view = Battle3v3View(
-                self.bot,
-                self.owner_id,
-                None,
-                st.rule_id,
-                st,
-                title_override=title,
-                allow_auto=allow_auto,
-                on_finish_ctx=_on_lane_done,
-            )
-            png = await self.bot.renderer.render_battle_3v3(st, title)
-            await send_fn(
-                content=f"⚔️ **Chính Tuyến {map_id}-{node_no} · Làn {lane_idx + 1}/{sq_cnt}** — Chọn chiêu thi đấu!",
-                file=self.bot.renderer.discord_file(png, "battle"),
-                view=view,
-            )
-
-        await _launch_lane(0, interaction.followup.send)
+        await launch_campaign_manual_battle(
+            self.bot,
+            self.owner_id,
+            self.map_id,
+            self.node_no,
+            bool(self.ov["quick_clear_unlocked"]),
+            interaction.followup.send,
+            hub_message=interaction.message,
+        )
 
     @discord.ui.button(label="Đánh Nhanh", emoji="⚡", style=discord.ButtonStyle.danger, row=1)
     async def btn_quick(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         await interaction.response.defer()
-        res = await fight_campaign_node(
-            self.bot.db, self.bot.catalog, self.owner_id, self.map_id, self.node_no, quick_clear=True
+        await run_campaign_quick_clear(
+            self.bot, self.owner_id, self.map_id, self.node_no, interaction, hub_message=interaction.message
         )
-        if not res.get("ok"):
-            await interaction.followup.send(res.get("message", "Không thể đánh nhanh."), ephemeral=True)
-            return
-        last_st = res["lane_states"][-1]
-        png = await self.bot.renderer.render_battle_3v3(last_st, f"Chính Tuyến {self.map_id}-{self.node_no}")
-        await interaction.followup.send(
-            content=_format_campaign_rewards_text(res),
-            file=self.bot.renderer.discord_file(png, "battle"),
-        )
-        next_map = self.map_id + 1 if (res["won"] and self.node_no == 40 and self.map_id < 12) else self.map_id
-        await self._refresh(interaction, map_id=next_map)
 
     @discord.ui.button(label="Hồi Đầy (25 Gems)", emoji="💎", style=discord.ButtonStyle.secondary, row=1)
     async def btn_refill(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:

@@ -278,7 +278,7 @@ class Battle3v3View(discord.ui.View):
         on_finish: Callable[[BattleState], Awaitable[str]] | None = None,
         title_override: str | None = None,
         allow_auto: bool = True,
-        on_finish_ctx: Callable[[BattleState, discord.Interaction], Awaitable[str]] | None = None,
+        on_finish_ctx: Callable[[BattleState, discord.Interaction, "Battle3v3View"], Awaitable[str]] | None = None,
     ) -> None:
         super().__init__(timeout=240.0)
         self.bot = bot
@@ -352,7 +352,7 @@ class Battle3v3View(discord.ui.View):
         if self.state.winner_side is not None and not self._finish_settled:
             self._finish_settled = True
             if self.on_finish_ctx is not None:
-                extra = await self.on_finish_ctx(self.state, interaction)
+                extra = await self.on_finish_ctx(self.state, interaction, self)
                 if extra:
                     note = f"{note}\n{extra}" if note else extra
             elif self.on_finish is not None:

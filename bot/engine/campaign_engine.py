@@ -681,6 +681,12 @@ async def settle_prepared_campaign_node(
 
         await db.execute("COMMIT")
         energy_now = await get_campaign_energy(db, user_id, now=ts)
+        if node_no < nodes_per_map:
+            adv_map, adv_node = map_id, node_no + 1
+        elif map_id < len(maps):
+            adv_map, adv_node = map_id + 1, 1
+        else:
+            adv_map, adv_node = map_id, nodes_per_map
         return {
             "ok": True,
             "won": True,
@@ -691,6 +697,9 @@ async def settle_prepared_campaign_node(
             "energy": energy_now,
             "rewards_granted": rewards_granted,
             "map_completed": bool(node_no >= nodes_per_map),
+            "next_map_id": adv_map,
+            "next_node_no": adv_node,
+            "has_next_node": bool(node_no < nodes_per_map or map_id < len(maps)),
             "message": (
                 f"🏆 Vượt qua **{map_id}-{node_no}** thành công ({sq_count}/{sq_count} đội thắng)!"
                 if not already_cleared
@@ -740,6 +749,8 @@ async def fight_campaign_node(
 
     res = await settle_prepared_campaign_node(db, catalog, user_id, map_id, node_no, lane_states, now=now)
     res["quick_clear"] = bool(quick_clear)
+    res["vip_level"] = vip_lv
+    res["quick_clear_unlocked"] = vip_lv >= quick_min_vip
     res["spec"] = prep["spec"]
     res["lane_states"] = lane_states
     res["lane_replays"] = lane_replays
