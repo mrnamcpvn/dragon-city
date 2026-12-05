@@ -321,12 +321,63 @@ def test_web_admin_dashboard_auth_grants_and_css_resilience(tmp_path: Path):
         )
         assert r_race.status_code == 303 and "msg=" in r_race.headers["location"]
 
-        # Verify Admin HTML renders cleanly, includes player dropdown selects, and enforces CSS Resilience Protocol
+        # Grant 450 Gems + 225 Promo Bonus (bonus must NOT count toward VIP/donated_gems!)
+        r_g3 = client.post(
+            "/admin/grant_currency",
+            data={
+                "user_id": 8001,
+                "currency": "gems",
+                "delta": 450,
+                "bonus_delta": 225,
+                "reason": "admin_donate_approved",
+                "bill_ref": "VCB-PROMO-1",
+                "count_vip": 1,
+            },
+            follow_redirects=False,
+        )
+        assert r_g3.status_code == 303 and "msg=" in r_g3.headers["location"]
+        # Duplicate bill_ref on combo grant must be rejected atomically without partial commit
+        r_g4 = client.post(
+            "/admin/grant_currency",
+            data={
+                "user_id": 8001,
+                "currency": "gems",
+                "delta": 450,
+                "bonus_delta": 225,
+                "reason": "admin_donate_approved",
+                "bill_ref": "VCB-PROMO-1",
+                "count_vip": 1,
+            },
+            follow_redirects=False,
+        )
+        assert r_g4.status_code == 303 and "err=" in r_g4.headers["location"]
+
+        import sqlite3
+
+        conn = sqlite3.connect(app.state.db_path)
+        conn.row_factory = sqlite3.Row
+        try:
+            prow = conn.execute("SELECT gems, vip_level FROM players WHERE user_id = 8001").fetchone()
+            vrow = conn.execute("SELECT donated_gems FROM player_vip_stats WHERE user_id = 8001").fetchone()
+            # Starter 30 + 500 (VCB-999) + 450 + 225 = 1205 gems; donated_gems = 500 + 450 = 950 (VIP 3, NOT 1175!)
+            assert int(prow["gems"]) == 1205
+            assert int(vrow["donated_gems"]) == 950
+            assert int(prow["vip_level"]) == 3
+            # Sync VIP from ledger must NOT count promo_bonus!
+            r_sync = client.post("/admin/sync_vip", follow_redirects=False)
+            assert r_sync.status_code == 303
+            vrow2 = conn.execute("SELECT donated_gems FROM player_vip_stats WHERE user_id = 8001").fetchone()
+            assert int(vrow2["donated_gems"]) == 950
+        finally:
+            conn.close()
+
+        # Verify Admin HTML renders cleanly, includes player dropdown selects, bonus_delta input, and enforces CSS Resilience Protocol
         page = client.get("/admin")
         assert page.status_code == 200
         assert "8001" in page.text and "VCB-999" in page.text
         assert '<select name="user_id">' in page.text
         assert 'name="custom_user_id"' in page.text
+        assert 'name="bonus_delta"' in page.text
         assert "text-overflow: ellipsis" in page.text
         assert "max-width: 100%" in page.text
 

@@ -205,6 +205,8 @@ async def backfill_vip_from_ledger(
             LEFT JOIN player_vip_stats v ON v.user_id = l.user_id
             WHERE l.currency = 'gems' AND l.delta > 0
               AND (LOWER(l.reason) LIKE '%donate%' OR LOWER(l.reason) LIKE 'admin_%')
+              AND LOWER(l.reason) NOT LIKE '%promo%'
+              AND LOWER(l.reason) NOT LIKE '%bonus%'
             GROUP BY l.user_id
             """
         )

@@ -70,8 +70,10 @@ async def test_vip_donation_backfill_and_all_tier_perks(tmp_path: Path):
 
         # 1. Historical ledger donate -> backfill upgrades VIP idempotently!
         await apply_currency_delta(db, 9501, "gems", 350, reason="admin_donate_approved", ref_id="BILL-1", now=t0)
+        # Promo bonus must NOT count toward donated_gems even after backfill!
+        await apply_currency_delta(db, 9501, "gems", 300, reason="promo_bonus", ref_id="BILL-1:bonus", now=t0)
         synced1 = await backfill_vip_from_ledger(db, now=t0 + 1)
-        assert len(synced1) == 1 and synced1[0]["new_vip_level"] == 2
+        assert len(synced1) == 1 and synced1[0]["new_vip_level"] == 2 and synced1[0]["donated_gems"] == 350
         # Running backfill twice does NOT double-count!
         synced2 = await backfill_vip_from_ledger(db, now=t0 + 2)
         assert synced2[0]["donated_gems"] == 350 and synced2[0]["new_vip_level"] == 2

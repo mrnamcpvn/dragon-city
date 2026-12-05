@@ -201,7 +201,7 @@
             <div class="camp-hud-right">
               <div class="camp-stamina-crystal">⚡ <b>${en.energy}/${en.max_energy}</b> <small>(${regenStr})</small></div>
               <button type="button" class="camp-hud-btn gem" onclick="refillCampaignEnergy(this)" ${en.energy >= en.max_energy ? 'disabled' : ''}>💎 +Đầy (${en.refill_gems})</button>
-              <div class="camp-vip-chip ${d.quick_clear_unlocked ? 'on' : ''}">${d.quick_clear_unlocked ? '⚡ VIP ' + d.vip_level + ' Nhanh' : '🔒 VIP ' + d.quick_clear_min_vip + ' Nhanh'}</div>
+              <div class="camp-vip-chip ${d.quick_clear_unlocked ? 'on' : ''}" title="Đánh Nhanh Chính Tuyến mở khóa từ VIP ${d.quick_clear_min_vip}+ (Bạn: VIP ${d.vip_level})">${d.quick_clear_unlocked ? '⚡ VIP ' + d.quick_clear_min_vip + '+ Nhanh' : '🔒 VIP ' + d.quick_clear_min_vip + '+ Nhanh'}</div>
             </div>
           </div>
 

@@ -23,8 +23,8 @@ from bot.engine.catalog import MAX_LEVEL, MAX_STARS, load_catalog
 from bot.engine.economy import (
     DuplicateTransactionError,
     InsufficientFundsError,
-    apply_currency_delta,
     ensure_player,
+    mutate_currency_in_tx,
 )
 from bot.engine.empower_engine import grant_orbs_in_tx
 from bot.engine.race_engine import (
@@ -34,7 +34,7 @@ from bot.engine.race_engine import (
     settle_heroic_race,
     start_heroic_race,
 )
-from bot.engine.vip_engine import backfill_vip_from_ledger, record_vip_donation
+from bot.engine.vip_engine import backfill_vip_from_ledger, record_vip_donation_in_tx
 from bot.engine.harvest_guard import (
     admin_update_harvest_guard,
     get_harvest_audit_logs,
@@ -294,6 +294,7 @@ async def admin_grant_currency(
     custom_user_id: str = Form(""),
     currency: str = Form(...),
     delta: int = Form(...),
+    bonus_delta: int = Form(0),
     reason: str = Form("admin_donate"),
     bill_ref: str = Form(""),
     count_vip: int = Form(1),
@@ -306,19 +307,50 @@ async def admin_grant_currency(
         return RedirectResponse(url=f"/admin?err={exc}", status_code=303)
     db = await open_db(_get_db_path(request))
     try:
+        if bonus_delta < 0:
+            raise ValueError("Số lượng khuyến mãi không được âm.")
+        if delta == 0 and bonus_delta == 0:
+            raise ValueError("Số lượng và khuyến mãi không thể cùng bằng 0.")
         prow = await ensure_player(db, target_uid)
         uname = prow.get("username") or str(target_uid)
         ref = bill_ref.strip() or None
-        new_bal = await apply_currency_delta(db, target_uid, currency, delta, reason.strip() or "admin_grant", ref_id=ref)
+        ts = int(time.time())
+        new_bal = 0
+        vres: dict[str, Any] | None = None
+
+        await db.execute("BEGIN IMMEDIATE")
+        try:
+            if delta != 0:
+                new_bal = await mutate_currency_in_tx(
+                    db, target_uid, currency, delta, reason.strip() or "admin_grant", ref_id=ref, ts=ts
+                )
+            if bonus_delta > 0:
+                bonus_ref = f"{ref}:bonus" if (ref and delta != 0) else ref
+                new_bal = await mutate_currency_in_tx(
+                    db, target_uid, currency, bonus_delta, "promo_bonus", ref_id=bonus_ref, ts=ts
+                )
+            if currency == "gems" and delta > 0 and count_vip:
+                vres = await record_vip_donation_in_tx(db, target_uid, delta, ts)
+            await db.execute("COMMIT")
+        except Exception:
+            if db.in_transaction:
+                await db.execute("ROLLBACK")
+            raise
+
         vip_msg = ""
-        if currency == "gems" and delta > 0 and count_vip:
-            vres = await record_vip_donation(db, target_uid, delta)
+        if vres is not None:
             if vres["leveled_up"]:
                 vip_msg = f"+|+👑+Lên+VIP+{vres['new_vip_level']}+(Tổng+donate:+{vres['donated_gems']:,}+💎)"
             else:
                 vip_msg = f"+|+VIP+{vres['new_vip_level']}+(Tổng+donate:+{vres['donated_gems']:,}+💎)"
+        if delta != 0 and bonus_delta > 0:
+            summary_txt = f"{delta:+d}+{currency}+(+{bonus_delta:,}+khuyến+mãi+không+tính+VIP)"
+        elif bonus_delta > 0:
+            summary_txt = f"+{bonus_delta:,}+{currency}+(khuyến+mãi+không+tính+VIP)"
+        else:
+            summary_txt = f"{delta:+d}+{currency}"
         return RedirectResponse(
-            url=f"/admin?tab=ledger&selected_uid={target_uid}&msg=Đã+cập+nhật+{delta:+d}+{currency}+cho+{uname}+({target_uid})+-+Số+dư:+{new_bal:,}{vip_msg}",
+            url=f"/admin?tab=ledger&selected_uid={target_uid}&msg=Đã+cập+nhật+{summary_txt}+cho+{uname}+({target_uid})+-+Số+dư:+{new_bal:,}{vip_msg}",
             status_code=303,
         )
     except (ValueError, InsufficientFundsError, DuplicateTransactionError) as exc:
@@ -452,7 +484,7 @@ async def admin_settle_race(request: Request, race_id: int = Form(...)):
     try:
         res = await settle_heroic_race(db, catalog, race_id)
         return RedirectResponse(
-            url=f"/admin?tab=events&msg=Đã+chốt+sổ+Heroic+Race+#{race_id}+({len(res['payouts'])}+người+nhận+thưởng)",
+            url=f"/admin?tab=events&msg=Đã+chốt+sổ+Heroic+Race+Mùa+{race_id}+({len(res['payouts'])}+người+nhận+thưởng)",
             status_code=303,
         )
     except Exception as exc:
