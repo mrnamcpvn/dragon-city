@@ -19,14 +19,16 @@ from bot.engine.alliance_roles import (
     admin_assign_alliance_member,
     ensure_alliance_leaders,
 )
-from bot.engine.catalog import MAX_LEVEL, MAX_STARS, load_catalog
+from urllib.parse import quote_plus
+
+from bot.engine.catalog import MAX_LEVEL, MAX_STARS, RARITY_META, load_catalog
 from bot.engine.economy import (
     DuplicateTransactionError,
     InsufficientFundsError,
     ensure_player,
     mutate_currency_in_tx,
 )
-from bot.engine.empower_engine import grant_orbs_in_tx
+from bot.engine.empower_engine import deduct_orbs_in_tx, grant_orbs_in_tx
 from bot.engine.race_engine import (
     enroll_all_players_in_race,
     get_active_race,
@@ -34,7 +36,7 @@ from bot.engine.race_engine import (
     settle_heroic_race,
     start_heroic_race,
 )
-from bot.engine.vip_engine import backfill_vip_from_ledger, record_vip_donation_in_tx
+from bot.engine.vip_engine import backfill_vip_from_ledger, calc_vip_level, record_vip_donation_in_tx
 from bot.engine.harvest_guard import (
     admin_update_harvest_guard,
     get_harvest_audit_logs,
@@ -355,6 +357,244 @@ async def admin_grant_currency(
         )
     except (ValueError, InsufficientFundsError, DuplicateTransactionError) as exc:
         return RedirectResponse(url=f"/admin?tab=ledger&selected_uid={target_uid}&err={exc}", status_code=303)
+    finally:
+        await db.close()
+
+
+@app.get("/admin/api/player_assets")
+async def admin_api_player_assets(request: Request, user_id: str = ""):
+    if not _is_authed(request):
+        return JSONResponse({"ok": False, "error": "Unauthorized"}, status_code=401)
+    raw_uid = user_id.strip()
+    if not raw_uid.isdigit():
+        return JSONResponse({"ok": False, "error": "Invalid user_id"}, status_code=400)
+    uid = int(raw_uid)
+    catalog = load_catalog(settings.data_dir, active_phase=settings.active_phase)
+    db = await open_db(_get_db_path(request))
+    try:
+        prow = await (
+            await db.execute(
+                """
+                SELECT p.user_id, p.username, p.gold, p.food, p.gems, p.vip_level,
+                       COALESCE(v.donated_gems, 0) AS donated_gems
+                FROM players p
+                LEFT JOIN player_vip_stats v ON v.user_id = p.user_id
+                WHERE p.user_id = ?
+                """,
+                (uid,),
+            )
+        ).fetchone()
+        if prow is None:
+            return JSONResponse({"ok": False, "error": "Không tìm thấy người chơi."}, status_code=404)
+
+        j_rows = await (
+            await db.execute(
+                "SELECT rarity, amount FROM player_joker_orbs WHERE user_id = ? AND amount > 0",
+                (uid,),
+            )
+        ).fetchall()
+        rarity_order = ("H", "M", "L", "E", "VR", "R", "C")
+        j_map = {str(r["rarity"]): int(r["amount"]) for r in j_rows}
+        joker_orbs = [{"rarity": r, "amount": j_map[r]} for r in rarity_order if j_map.get(r, 0) > 0]
+
+        o_rows = await (
+            await db.execute(
+                "SELECT species_id, amount FROM player_orbs WHERE user_id = ? AND amount > 0 ORDER BY amount DESC LIMIT 30",
+                (uid,),
+            )
+        ).fetchall()
+        orbs = []
+        for r in o_rows:
+            sid = str(r["species_id"])
+            sp = catalog.dragons.get(sid)
+            orbs.append(
+                {
+                    "species_id": sid,
+                    "name_vi": sp.name_vi if sp else sid,
+                    "rarity": sp.rarity if sp else "?",
+                    "amount": int(r["amount"]),
+                }
+            )
+
+        rog_run = await (
+            await db.execute(
+                """
+                SELECT COALESCE(SUM(total_gold_earned), 0) AS g,
+                       COALESCE(SUM(total_food_earned), 0) AS f
+                FROM roguelike_runs WHERE user_id = ?
+                """,
+                (uid,),
+            )
+        ).fetchone()
+        rog_rec = await (
+            await db.execute(
+                "SELECT COALESCE(MAX(best_floor), 0) AS bf FROM roguelike_weekly_records WHERE user_id = ?",
+                (uid,),
+            )
+        ).fetchone()
+
+        player_out = dict(prow)
+        player_out["user_id"] = str(player_out["user_id"])
+        return JSONResponse(
+            {
+                "ok": True,
+                "player": player_out,
+                "joker_orbs": joker_orbs,
+                "orbs": orbs,
+                "roguelike": {
+                    "best_floor": int(rog_rec["bf"]) if rog_rec else 0,
+                    "gold_earned": int(rog_run["g"]) if rog_run else 0,
+                    "food_earned": int(rog_run["f"]) if rog_run else 0,
+                },
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+    finally:
+        await db.close()
+
+
+@app.post("/admin/clawback_resources")
+async def admin_clawback_resources(
+    request: Request,
+    user_id: str = Form(""),
+    custom_user_id: str = Form(""),
+    gold_amount: int = Form(0),
+    food_amount: int = Form(0),
+    gems_amount: int = Form(0),
+    reduce_donated_gems: int = Form(0),
+    joker_rarity: str = Form(""),
+    joker_amount: int = Form(0),
+    orb_species_id: str = Form(""),
+    orb_amount: int = Form(0),
+    clamp_to_balance: int = Form(1),
+    reason: str = Form("admin_clawback"),
+):
+    if not _is_authed(request):
+        return JSONResponse({"ok": False, "error": "Unauthorized"}, status_code=401)
+    try:
+        target_uid = _resolve_target_user_id(user_id, custom_user_id)
+    except ValueError as exc:
+        return RedirectResponse(url=f"/admin?tab=players&err={quote_plus(str(exc))}", status_code=303)
+
+    db = await open_db(_get_db_path(request))
+    try:
+        if any(x < 0 for x in (gold_amount, food_amount, gems_amount, joker_amount, orb_amount)):
+            raise ValueError("Số lượng thu hồi phải lớn hơn hoặc bằng 0.")
+        if gold_amount == 0 and food_amount == 0 and gems_amount == 0 and joker_amount == 0 and orb_amount == 0:
+            raise ValueError("Vui lòng nhập ít nhất 1 loại tài nguyên cần thu hồi (> 0).")
+
+        clean_reason = reason.strip() or "admin_clawback"
+        if not clean_reason.lower().startswith("admin_clawback"):
+            clean_reason = f"admin_clawback:{clean_reason}"
+        ts = int(time.time())
+        catalog = load_catalog(settings.data_dir, active_phase=settings.active_phase)
+        summary_parts: list[str] = []
+
+        await db.execute("BEGIN IMMEDIATE")
+        try:
+            prow = await (
+                await db.execute(
+                    "SELECT username, gold, food, gems, vip_level FROM players WHERE user_id = ?",
+                    (target_uid,),
+                )
+            ).fetchone()
+            if prow is None:
+                raise ValueError(f"Không tìm thấy người chơi ID {target_uid}.")
+            uname = str(prow["username"] or target_uid)
+
+            gems_deducted = 0
+            for curr, label, req in (
+                ("gold", "Vàng", gold_amount),
+                ("food", "Trái Cây", food_amount),
+                ("gems", "Gems", gems_amount),
+            ):
+                if req <= 0:
+                    continue
+                have = int(prow[curr])
+                deduct = min(req, have) if clamp_to_balance else req
+                if deduct > 0:
+                    await mutate_currency_in_tx(db, target_uid, curr, -deduct, clean_reason, ts=ts)
+                    summary_parts.append(f"-{deduct:,} {label}")
+                    if curr == "gems":
+                        gems_deducted = deduct
+
+            if gems_deducted > 0 and reduce_donated_gems:
+                vrow = await (
+                    await db.execute(
+                        "SELECT donated_gems FROM player_vip_stats WHERE user_id = ?",
+                        (target_uid,),
+                    )
+                ).fetchone()
+                if vrow is not None:
+                    new_donated = max(0, int(vrow["donated_gems"]) - gems_deducted)
+                    new_vip = calc_vip_level(new_donated)
+                    await db.execute(
+                        "UPDATE player_vip_stats SET donated_gems = ?, updated_at = ? WHERE user_id = ?",
+                        (new_donated, ts, target_uid),
+                    )
+                    await db.execute(
+                        "UPDATE players SET vip_level = ?, updated_at = ? WHERE user_id = ?",
+                        (new_vip, ts, target_uid),
+                    )
+                    summary_parts.append(f"Donate→{new_donated:,} (VIP {new_vip})")
+
+            if joker_amount > 0:
+                jr = joker_rarity.strip().upper()
+                if jr not in RARITY_META:
+                    raise ValueError("Bậc hiếm Joker Orb không hợp lệ.")
+                jrow = await (
+                    await db.execute(
+                        "SELECT amount FROM player_joker_orbs WHERE user_id = ? AND rarity = ?",
+                        (target_uid, jr),
+                    )
+                ).fetchone()
+                have_j = int(jrow["amount"]) if jrow is not None else 0
+                deduct_j = min(joker_amount, have_j) if clamp_to_balance else joker_amount
+                if not clamp_to_balance and have_j < deduct_j:
+                    raise ValueError(f"Không đủ Joker Orb {jr}: đang có {have_j}, yêu cầu thu hồi {deduct_j}.")
+                if deduct_j > 0:
+                    await db.execute(
+                        "UPDATE player_joker_orbs SET amount = ? WHERE user_id = ? AND rarity = ?",
+                        (have_j - deduct_j, target_uid, jr),
+                    )
+                    summary_parts.append(f"-{deduct_j:,} Joker {jr}")
+
+            if orb_amount > 0:
+                sid = orb_species_id.strip().zfill(3)
+                if sid not in catalog.dragons:
+                    raise ValueError("Mã loài Rồng thu hồi Mảnh không hợp lệ.")
+                orow = await (
+                    await db.execute(
+                        "SELECT amount FROM player_orbs WHERE user_id = ? AND species_id = ?",
+                        (target_uid, sid),
+                    )
+                ).fetchone()
+                have_o = int(orow["amount"]) if orow is not None else 0
+                deduct_o = min(orb_amount, have_o) if clamp_to_balance else orb_amount
+                if deduct_o > 0:
+                    await deduct_orbs_in_tx(db, target_uid, sid, deduct_o)
+                    summary_parts.append(f"-{deduct_o:,} Mảnh #{sid}")
+
+            await db.execute("COMMIT")
+        except Exception:
+            if db.in_transaction:
+                await db.execute("ROLLBACK")
+            raise
+
+        note = (
+            f"Đã thu hồi {', '.join(summary_parts)} của {uname} ({target_uid})"
+            if summary_parts
+            else f"Số dư các mục chọn của {uname} ({target_uid}) đều đã bằng 0."
+        )
+        return RedirectResponse(
+            url=f"/admin?tab=players&selected_uid={target_uid}&msg={quote_plus(note)}",
+            status_code=303,
+        )
+    except (ValueError, InsufficientFundsError) as exc:
+        return RedirectResponse(
+            url=f"/admin?tab=players&selected_uid={target_uid}&err={quote_plus(str(exc))}",
+            status_code=303,
+        )
     finally:
         await db.close()
 

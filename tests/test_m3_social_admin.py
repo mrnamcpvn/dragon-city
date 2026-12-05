@@ -371,13 +371,92 @@ def test_web_admin_dashboard_auth_grants_and_css_resilience(tmp_path: Path):
         finally:
             conn.close()
 
-        # Verify Admin HTML renders cleanly, includes player dropdown selects, bonus_delta input, and enforces CSS Resilience Protocol
+        # Verify /admin/api/player_assets and /admin/clawback_resources (multi-resource + clamp + strict error + VIP reduction)
+        r_orbs = client.post("/admin/grant_orbs", data={"user_id": 8001, "species_id": "056", "amount": 50}, follow_redirects=False)
+        assert r_orbs.status_code == 303
+        conn = sqlite3.connect(app.state.db_path)
+        conn.execute("INSERT OR REPLACE INTO player_joker_orbs (user_id, rarity, amount) VALUES (8001, 'L', 12)")
+        conn.commit()
+        conn.close()
+
+        assets_res = client.get("/admin/api/player_assets?user_id=8001")
+        assert assets_res.status_code == 200
+        aj = assets_res.json()
+        assert aj["ok"] is True
+        assert aj["player"]["gold"] == 1500
+        assert aj["player"]["food"] == 500
+        assert aj["player"]["gems"] == 1205
+        assert aj["joker_orbs"] == [{"rarity": "L", "amount": 12}]
+        assert aj["orbs"][0]["species_id"] == "056" and aj["orbs"][0]["amount"] == 50
+
+        # Strict mode (clamp_to_balance=0) rejects if gold_amount > balance without partial deduction!
+        r_cb_fail = client.post(
+            "/admin/clawback_resources",
+            data={
+                "user_id": 8001,
+                "gold_amount": 999999,
+                "food_amount": 100,
+                "clamp_to_balance": 0,
+                "reason": "roguelike_exploit",
+            },
+            follow_redirects=False,
+        )
+        assert r_cb_fail.status_code == 303 and "err=" in r_cb_fail.headers["location"]
+
+        # Clamp mode (clamp_to_balance=1): claws back Gold (clamped to 1500->0), Food 300, Gems 400 (with donated_gems reduction 950->550 => VIP 2), Joker L 5, Orbs #056 20
+        r_cb_ok = client.post(
+            "/admin/clawback_resources",
+            data={
+                "user_id": 8001,
+                "gold_amount": 999999,
+                "food_amount": 300,
+                "gems_amount": 400,
+                "reduce_donated_gems": 1,
+                "joker_rarity": "L",
+                "joker_amount": 5,
+                "orb_species_id": "056",
+                "orb_amount": 20,
+                "clamp_to_balance": 1,
+                "reason": "roguelike_exploit",
+            },
+            follow_redirects=False,
+        )
+        assert r_cb_ok.status_code == 303 and "msg=" in r_cb_ok.headers["location"]
+
+        conn = sqlite3.connect(app.state.db_path)
+        conn.row_factory = sqlite3.Row
+        try:
+            p2 = conn.execute("SELECT gold, food, gems, vip_level FROM players WHERE user_id = 8001").fetchone()
+            v2 = conn.execute("SELECT donated_gems FROM player_vip_stats WHERE user_id = 8001").fetchone()
+            j2 = conn.execute("SELECT amount FROM player_joker_orbs WHERE user_id = 8001 AND rarity = 'L'").fetchone()
+            o2 = conn.execute("SELECT amount FROM player_orbs WHERE user_id = 8001 AND species_id = '056'").fetchone()
+            assert int(p2["gold"]) == 0
+            assert int(p2["food"]) == 200
+            assert int(p2["gems"]) == 805
+            assert int(v2["donated_gems"]) == 550
+            assert int(p2["vip_level"]) == 2
+            assert int(j2["amount"]) == 7
+            assert int(o2["amount"]) == 30
+            cb_rows = conn.execute(
+                "SELECT currency, delta, reason FROM currency_ledger WHERE user_id = 8001 AND reason = 'admin_clawback:roguelike_exploit'"
+            ).fetchall()
+            assert {(r["currency"], int(r["delta"])) for r in cb_rows} == {
+                ("gold", -1500),
+                ("food", -300),
+                ("gems", -400),
+            }
+        finally:
+            conn.close()
+
+        # Verify Admin HTML renders cleanly, includes player dropdown selects, bonus_delta & clawback inputs, and enforces CSS Resilience Protocol
         page = client.get("/admin")
         assert page.status_code == 200
         assert "8001" in page.text and "VCB-999" in page.text
         assert '<select name="user_id">' in page.text
         assert 'name="custom_user_id"' in page.text
         assert 'name="bonus_delta"' in page.text
+        assert 'action="/admin/clawback_resources"' in page.text
+        assert "openPlayerClawback(" in page.text
         assert "text-overflow: ellipsis" in page.text
         assert "max-width: 100%" in page.text
 

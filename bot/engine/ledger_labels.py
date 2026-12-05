@@ -203,6 +203,9 @@ def classify_ledger_reason(raw_reason: str | None) -> tuple[str, str]:
         return ("admin", "Quà khởi tạo tài khoản mới")
     if low == "promo_bonus":
         return ("admin", "Khuyến mãi Donate (không tính VIP)")
+    if low.startswith("admin_clawback"):
+        detail = r.split(":", 1)[1].strip() if ":" in r else ""
+        return ("admin", f"Admin thu hồi tài nguyên ({detail})" if detail else "Admin thu hồi tài nguyên")
     if "donate" in low or low.startswith("admin"):
         if low == "admin_donate_approved":
             return ("admin", "Admin duyệt Donate")

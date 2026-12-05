@@ -542,6 +542,99 @@
         </form>
       </div>
 
+      <!-- Thu Hồi Tài Nguyên Người Chơi -->
+      <div class="card" id="clawback-card" style="border-color:rgba(248,113,113,0.42);">
+        <h2 style="color:#fca5a5;">⚖️ Thu Hồi Tài Nguyên Người Chơi</h2>
+        <form method="post" action="/admin/clawback_resources" onsubmit="return confirmClawback()">
+          <label>Chọn Người Chơi</label>
+          <select id="cb-user-select" name="user_id" onchange="loadClawbackPlayerAssets()">
+            <option value="">-- Chọn người chơi --</option>
+            {% for p in players %}
+            <option value="{{ p.user_id }}" {% if selected_uid == (p.user_id|string) %}selected{% endif %}>{{ p.username or 'Player' }} — ID: {{ p.user_id }} (🪙{{ "{:,}".format(p.gold) }} • 🍖{{ "{:,}".format(p.food) }} • 💎{{ "{:,}".format(p.gems) }})</option>
+            {% endfor %}
+          </select>
+          <label>Hoặc Nhập ID Thủ Công (Tùy chọn)</label>
+          <input id="cb-custom-uid" type="number" name="custom_user_id" placeholder="Bỏ trống nếu đã chọn ở danh sách trên" onchange="loadClawbackPlayerAssets()">
+
+          <div id="cb-assets-box" style="margin:8px 0 4px; padding:10px 12px; border-radius:10px; background:rgba(15,23,42,0.75); border:1px solid rgba(148,163,184,0.22); font-size:12px; color:#cbd5e1; display:none;"></div>
+
+          <label>Thu hồi Vàng (🪙 Gold)</label>
+          <input id="cb-gold" type="number" name="gold_amount" min="0" value="0">
+          <div style="display:flex; gap:6px; flex-wrap:wrap; margin:-4px 0 8px;">
+            <button type="button" class="btn-inline" onclick="fillClawbackPct('gold', 0.5)">50%</button>
+            <button type="button" class="btn-inline" onclick="fillClawbackPct('gold', 1)">100%</button>
+            <button type="button" class="btn-inline" id="cb-btn-maze-gold" style="display:none; color:#fde047;" onclick="fillClawbackMaze('gold')">= Mê Cung</button>
+          </div>
+
+          <label>Thu hồi Trái Cây (🍖 Food)</label>
+          <input id="cb-food" type="number" name="food_amount" min="0" value="0">
+          <div style="display:flex; gap:6px; flex-wrap:wrap; margin:-4px 0 8px;">
+            <button type="button" class="btn-inline" onclick="fillClawbackPct('food', 0.5)">50%</button>
+            <button type="button" class="btn-inline" onclick="fillClawbackPct('food', 1)">100%</button>
+            <button type="button" class="btn-inline" id="cb-btn-maze-food" style="display:none; color:#fde047;" onclick="fillClawbackMaze('food')">= Mê Cung</button>
+          </div>
+
+          <label>Thu hồi Gems (💎)</label>
+          <input id="cb-gems" type="number" name="gems_amount" min="0" value="0">
+          <div style="display:flex; gap:6px; flex-wrap:wrap; margin:-4px 0 8px;">
+            <button type="button" class="btn-inline" onclick="fillClawbackPct('gems', 0.5)">50%</button>
+            <button type="button" class="btn-inline" onclick="fillClawbackPct('gems', 1)">100%</button>
+          </div>
+
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+            <div>
+              <label>Joker Orb (tùy chọn)</label>
+              <select id="cb-joker-rarity" name="joker_rarity">
+                <option value="">-- Không thu hồi --</option>
+                <option value="H">🟡 Heroic (H)</option>
+                <option value="M">🩷 Mythic (M)</option>
+                <option value="L">🟠 Legendary (L)</option>
+                <option value="E">🟣 Epic (E)</option>
+                <option value="VR">🟢 Very Rare (VR)</option>
+                <option value="R">🔵 Rare (R)</option>
+              </select>
+            </div>
+            <div>
+              <label>Số lượng Joker Orb</label>
+              <input id="cb-joker-amt" type="number" name="joker_amount" min="0" value="0">
+            </div>
+          </div>
+
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+            <div>
+              <label>Mảnh Rồng (tùy chọn)</label>
+              <select id="cb-orb-species" name="orb_species_id">
+                <option value="">-- Không thu hồi --</option>
+                {% for d in dragons %}
+                <option value="{{ d.id }}">#{{ d.id }} — {{ d.name_vi }} ({{ d.rarity }})</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div>
+              <label>Số lượng Mảnh Rồng</label>
+              <input id="cb-orb-amt" type="number" name="orb_amount" min="0" value="0">
+            </div>
+          </div>
+
+          <label>Nếu Số Thu Hồi Lớn Hơn Số Dư Hiện Có</label>
+          <select name="clamp_to_balance">
+            <option value="1" selected>Thu hồi tối đa số hiện có (đưa về 0)</option>
+            <option value="0">Báo lỗi nếu người chơi không đủ số dư</option>
+          </select>
+
+          <label>Trừ Vào Tổng Donate VIP (nếu thu hồi Gems)</label>
+          <select name="reduce_donated_gems">
+            <option value="0" selected>Không — Giữ nguyên VIP &amp; Tổng Donate</option>
+            <option value="1">Có — Trừ Gems thu hồi khỏi Tổng Donate &amp; tính lại VIP</option>
+          </select>
+
+          <label>Lý Do Thu Hồi (ghi Sổ Cái)</label>
+          <input id="cb-reason" type="text" name="reason" value="admin_clawback" placeholder="vd: admin_clawback:roguelike_exploit">
+
+          <button type="submit" style="background:linear-gradient(135deg,#ef4444,#b91c1c); color:#fff;">⚖️ Xác Nhận Thu Hồi Tài Nguyên</button>
+        </form>
+      </div>
+
       <!-- Quản Lý Bang Hội -->
       <div class="card">
         <h2>⚔️ Quản Lý Bang Hội (Admin Override)</h2>
@@ -590,7 +683,7 @@
       </div>
       <div class="table-wrap">
         <table id="players-table">
-          <thead><tr><th>User ID</th><th>Tên</th><th>⚔️ Bang Hội</th><th>👑 VIP</th><th>🪙 Gold</th><th>🍖 Food</th><th>💎 Gems</th><th>🐉 Số Rồng</th><th>🏆 ELO</th><th>Sổ Cái</th></tr></thead>
+          <thead><tr><th>User ID</th><th>Tên</th><th>⚔️ Bang Hội</th><th>👑 VIP</th><th>🪙 Gold</th><th>🍖 Food</th><th>💎 Gems</th><th>🐉 Số Rồng</th><th>🏆 ELO</th><th>Thao Tác</th></tr></thead>
           <tbody>
             {% for p in players %}
             <tr data-search="{{ (p.username or '')|lower }} {{ p.user_id }}">
@@ -614,7 +707,12 @@
               <td style="color:#f9a8d4; font-weight:800;">{{ "{:,}".format(p.gems) }}</td>
               <td>{{ p.dragon_count }}</td>
               <td>{{ p.arena_elo }}</td>
-              <td><button type="button" class="btn-inline" onclick="openPlayerLedger('{{ p.user_id }}')">📒 Soi</button></td>
+              <td>
+                <div style="display:flex; gap:6px; flex-wrap:nowrap;">
+                  <button type="button" class="btn-inline" onclick="openPlayerLedger('{{ p.user_id }}')">📒 Soi</button>
+                  <button type="button" class="btn-inline" style="border-color:rgba(248,113,113,0.5); color:#fca5a5;" onclick="openPlayerClawback('{{ p.user_id }}')">⚖️ Thu Hồi</button>
+                </div>
+              </td>
             </tr>
             {% endfor %}
           </tbody>
@@ -893,6 +991,100 @@ function openPlayerLedger(userId) {
   const sel = document.getElementById('lf-user');
   if (sel) sel.value = String(userId);
   switchAdminTab('ledger');
+}
+
+let CB_LAST_ASSETS = null;
+
+async function loadClawbackPlayerAssets() {
+  const selVal = (document.getElementById('cb-user-select')?.value || '').trim();
+  const customVal = (document.getElementById('cb-custom-uid')?.value || '').trim();
+  const uid = customVal || selVal;
+  const box = document.getElementById('cb-assets-box');
+  const mgBtn = document.getElementById('cb-btn-maze-gold');
+  const mfBtn = document.getElementById('cb-btn-maze-food');
+  if (!uid) {
+    CB_LAST_ASSETS = null;
+    if (box) box.style.display = 'none';
+    if (mgBtn) mgBtn.style.display = 'none';
+    if (mfBtn) mfBtn.style.display = 'none';
+    return;
+  }
+  try {
+    const res = await fetch('/admin/api/player_assets?user_id=' + encodeURIComponent(uid), { cache: 'no-store' }).then(r => r.json());
+    if (!res || !res.ok) {
+      CB_LAST_ASSETS = null;
+      if (box) {
+        box.style.display = 'block';
+        box.innerHTML = `<span style="color:#fca5a5;">⚠️ ${escHtml((res && res.error) || 'Không tải được dữ liệu người chơi.')}</span>`;
+      }
+      return;
+    }
+    CB_LAST_ASSETS = res;
+    const p = res.player || {};
+    const rog = res.roguelike || {};
+    const jokerStr = (res.joker_orbs || []).length
+      ? res.joker_orbs.map(j => `${escHtml(j.rarity)}:${fmtNum(j.amount)}`).join(' • ')
+      : '0';
+    const topOrbsStr = (res.orbs || []).slice(0, 5).map(o => `#${escHtml(o.species_id)} ${escHtml(o.name_vi)} (${fmtNum(o.amount)})`).join(', ') || '0';
+    if (box) {
+      box.style.display = 'block';
+      box.innerHTML = `
+        <div style="font-weight:800; color:#f8fafc; margin-bottom:4px;">👤 ${escHtml(p.username || p.user_id)} (<code>${escHtml(p.user_id)}</code>) • VIP ${Number(p.vip_level || 0)} (${fmtNum(p.donated_gems)}💎)</div>
+        <div style="display:flex; gap:10px; flex-wrap:wrap;">
+          <span>🪙 Gold: <b style="color:#fde047;">${fmtNum(p.gold)}</b></span>
+          <span>🍖 Food: <b style="color:#86efac;">${fmtNum(p.food)}</b></span>
+          <span>💎 Gems: <b style="color:#f9a8d4;">${fmtNum(p.gems)}</b></span>
+        </div>
+        ${(rog.gold_earned > 0 || rog.food_earned > 0) ? `<div style="margin-top:4px; color:#fcd34d;">🌀 Mê Cung (Tầng ${Number(rog.best_floor || 0)}): đã nhận <b>+${fmtNum(rog.gold_earned)}</b> 🪙 • <b>+${fmtNum(rog.food_earned)}</b> 🍖</div>` : ''}
+        <div style="margin-top:4px; color:#94a3b8;">🃏 Joker: ${jokerStr}</div>
+        <div style="margin-top:2px; color:#94a3b8;">🔮 Mảnh nổi bật: ${topOrbsStr}</div>
+      `;
+    }
+    if (mgBtn) mgBtn.style.display = rog.gold_earned > 0 ? '' : 'none';
+    if (mfBtn) mfBtn.style.display = rog.food_earned > 0 ? '' : 'none';
+  } catch (e) {}
+}
+
+function fillClawbackPct(field, ratio) {
+  if (!CB_LAST_ASSETS || !CB_LAST_ASSETS.player) return;
+  const val = Math.floor(Number(CB_LAST_ASSETS.player[field] || 0) * ratio);
+  const el = document.getElementById('cb-' + field);
+  if (el) el.value = String(Math.max(0, val));
+}
+
+function fillClawbackMaze(field) {
+  if (!CB_LAST_ASSETS || !CB_LAST_ASSETS.roguelike) return;
+  const key = field === 'gold' ? 'gold_earned' : 'food_earned';
+  const val = Number(CB_LAST_ASSETS.roguelike[key] || 0);
+  const el = document.getElementById('cb-' + field);
+  if (el) el.value = String(Math.max(0, val));
+}
+
+function openPlayerClawback(userId) {
+  switchAdminTab('players');
+  const sel = document.getElementById('cb-user-select');
+  const custom = document.getElementById('cb-custom-uid');
+  if (custom) custom.value = '';
+  if (sel) sel.value = String(userId);
+  loadClawbackPlayerAssets();
+  const card = document.getElementById('clawback-card');
+  if (card) card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+function confirmClawback() {
+  const selVal = (document.getElementById('cb-user-select')?.value || '').trim();
+  const customVal = (document.getElementById('cb-custom-uid')?.value || '').trim();
+  const uid = customVal || selVal;
+  if (!uid) {
+    alert('Vui lòng chọn hoặc nhập User ID cần thu hồi.');
+    return false;
+  }
+  const g = Number(document.getElementById('cb-gold')?.value || 0);
+  const f = Number(document.getElementById('cb-food')?.value || 0);
+  const m = Number(document.getElementById('cb-gems')?.value || 0);
+  const j = Number(document.getElementById('cb-joker-amt')?.value || 0);
+  const o = Number(document.getElementById('cb-orb-amt')?.value || 0);
+  return confirm(`Xác nhận thu hồi tài nguyên của ID ${uid}?\n• Vàng: ${fmtNum(g)}\n• Food: ${fmtNum(f)}\n• Gems: ${fmtNum(m)}\n• Joker Orb: ${fmtNum(j)}\n• Mảnh Rồng: ${fmtNum(o)}`);
 }
 
 function filterPlayersTable() {
@@ -1431,6 +1623,7 @@ async function adminCancelOrb(tradeId) {
   renderLedgerSummary(initEntries, initSum);
 
   syncNotifButtons();
+  loadClawbackPlayerAssets();
   refreshAdminTrades(false).then(() => startAdminLivePoller());
 })();
 </script>
