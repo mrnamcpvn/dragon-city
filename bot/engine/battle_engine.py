@@ -113,6 +113,7 @@ def build_combat_unit(
     tempering = dragon_record.get("tempering") or None
     shrine_bonus = float(dragon_record.get("shrine_bonus_pct", 0.0) or 0.0)
     war_mult = float(dragon_record.get("war_blessing_mult", 1.0) or 1.0)
+    stat_scale = float(dragon_record.get("stat_scale", 1.0) or 1.0)
 
     base = apply_rank_and_perk_stats(
         calc_stats(sp, lv, stars),
@@ -128,6 +129,11 @@ def build_combat_unit(
     crit_chance = extract_crit_chance_pct(tempering)
 
     hp, atk, spd = base["hp"], base["atk"], base["spd"]
+    if stat_scale != 1.0:
+        hp = max(1, int(round(hp * stat_scale)))
+        atk = max(1, int(round(atk * stat_scale)))
+        spd_factor = min(1.38, max(0.85, stat_scale ** 0.22))
+        spd = max(10, int(round(spd * spd_factor)))
     if any(el in rule.hp_bonus_elements for el in sp.elements):
         hp = int(round(hp * (1.0 + rule.hp_bonus_pct)))
     if any(el in rule.atk_bonus_elements for el in sp.elements):
@@ -465,6 +471,12 @@ def _execute_single_attack(
         dpa = catalog.passives[defender.passive_id]
         if dpa.hook == "crit_dampen":
             elem_mult *= 1.0 - float(dpa.params.get("crit_reduction", 0.20))
+
+    # Campaign / Terrain elemental resonance modifiers
+    if elem_mult > 1.0 and rule.counter_damage_mult != 1.0:
+        elem_mult *= rule.counter_damage_mult
+    elif atk_side == 1 and elem_mult <= 1.0 and rule.non_counter_damage_mult != 1.0:
+        elem_mult *= rule.non_counter_damage_mult
 
     sk_lv = attacker.skill_level(skill_id)
     power_eff = float(attacker.effective_skill_power(catalog, skill_id))

@@ -277,6 +277,8 @@ class Battle3v3View(discord.ui.View):
         state: BattleState,
         on_finish: Callable[[BattleState], Awaitable[str]] | None = None,
         title_override: str | None = None,
+        allow_auto: bool = True,
+        on_finish_ctx: Callable[[BattleState, discord.Interaction], Awaitable[str]] | None = None,
     ) -> None:
         super().__init__(timeout=240.0)
         self.bot = bot
@@ -285,7 +287,9 @@ class Battle3v3View(discord.ui.View):
         self.week_id = week_id
         self.state = state
         self.on_finish = on_finish
+        self.on_finish_ctx = on_finish_ctx
         self.title_override = title_override
+        self.allow_auto = bool(allow_auto)
         self._finish_settled = False
         self.fast_mode = False
         self._rebuild_buttons()
@@ -320,9 +324,10 @@ class Battle3v3View(discord.ui.View):
         swap_btn.callback = self._on_swap
         self.add_item(swap_btn)
 
-        auto_btn = discord.ui.Button(label="Tự Đánh Nốt", emoji="⚡", style=discord.ButtonStyle.danger, row=2)
-        auto_btn.callback = self._on_auto
-        self.add_item(auto_btn)
+        if self.allow_auto:
+            auto_btn = discord.ui.Button(label="Tự Đánh Nốt", emoji="⚡", style=discord.ButtonStyle.danger, row=2)
+            auto_btn.callback = self._on_auto
+            self.add_item(auto_btn)
 
         fast_btn = discord.ui.Button(
             label="Siêu Nhanh: BẬT" if self.fast_mode else "Siêu Nhanh",
@@ -346,7 +351,11 @@ class Battle3v3View(discord.ui.View):
         note = self.state.logs[-1] if self.state.logs else ""
         if self.state.winner_side is not None and not self._finish_settled:
             self._finish_settled = True
-            if self.on_finish is not None:
+            if self.on_finish_ctx is not None:
+                extra = await self.on_finish_ctx(self.state, interaction)
+                if extra:
+                    note = f"{note}\n{extra}" if note else extra
+            elif self.on_finish is not None:
                 extra = await self.on_finish(self.state)
                 if extra:
                     note = f"{note}\n{extra}" if note else extra

@@ -372,22 +372,34 @@ def pick_auto_squads_for_rule(
     return squads
 
 
+_ALLOWED_SQUAD_TABLES = frozenset({"player_arena_squads", "campaign_squads"})
+
+
+def _validate_squad_table(table_name: str) -> str:
+    if table_name not in _ALLOWED_SQUAD_TABLES:
+        raise ValueError(f"Unsupported squad table: {table_name}")
+    return table_name
+
+
 async def get_player_squads(
     db: aiosqlite.Connection,
     catalog: GameCatalog,
     user_id: int,
+    *,
+    table_name: str = "player_arena_squads",
 ) -> dict[str, Any]:
-    """Return player's 3 Arena Bo3 squads (1=Trước, 2=Giữa, 3=Sau) with full dragon payloads."""
+    """Return player's 3 Bo3 squads (1=Trước, 2=Giữa, 3=Sau) with full dragon payloads."""
+    tbl = _validate_squad_table(table_name)
     all_dragons = await list_player_dragons(db, catalog, user_id)
     by_uid = {d["dragon_uid"]: d for d in all_dragons}
 
     cur = await db.execute(
-        "SELECT squad_index, slot_index, dragon_uid FROM player_arena_squads WHERE user_id = ? ORDER BY squad_index ASC, slot_index ASC",
+        f"SELECT squad_index, slot_index, dragon_uid FROM {tbl} WHERE user_id = ? ORDER BY squad_index ASC, slot_index ASC",
         (user_id,),
     )
     rows = await cur.fetchall()
     from_legacy = False
-    if not rows:
+    if not rows and tbl == "player_arena_squads":
         tcur = await db.execute(
             "SELECT 1 AS squad_index, slot_index, dragon_uid FROM player_arena_teams WHERE user_id = ? ORDER BY slot_index ASC",
             (user_id,),
@@ -448,11 +460,15 @@ async def set_squad_slot(
     slot_index: int,
     dragon_uid: str | None,
     now: int | None = None,
+    *,
+    table_name: str = "player_arena_squads",
 ) -> dict[str, Any]:
     """
     Assign (or clear when dragon_uid is None/empty) a dragon to Squad 1..3, Slot 1..3.
     Automatically swaps positions if the dragon is already assigned in any squad/slot!
     """
+    tbl = _validate_squad_table(table_name)
+    is_arena = tbl == "player_arena_squads"
     if squad_index not in (1, 2, 3) or slot_index not in (1, 2, 3):
         raise ValueError("Đội hình và Slot phải nằm trong khoảng 1..3.")
     ts = int(now if now is not None else time.time())
@@ -460,16 +476,17 @@ async def set_squad_slot(
 
     await db.execute("BEGIN IMMEDIATE")
     try:
-        await _ensure_squads_seeded_from_legacy_in_tx(db, user_id, ts)
+        if is_arena:
+            await _ensure_squads_seeded_from_legacy_in_tx(db, user_id, ts)
         if not duid_clean:
             await db.execute(
-                "DELETE FROM player_arena_squads WHERE user_id = ? AND squad_index = ? AND slot_index = ?",
+                f"DELETE FROM {tbl} WHERE user_id = ? AND squad_index = ? AND slot_index = ?",
                 (user_id, squad_index, slot_index),
             )
-            if squad_index == 1:
+            if is_arena and squad_index == 1:
                 await _sync_squad1_to_team_in_tx(db, user_id, ts)
             await db.execute("COMMIT")
-            squads_info = await get_player_squads(db, catalog, user_id)
+            squads_info = await get_player_squads(db, catalog, user_id, table_name=tbl)
             return {"squad_index": squad_index, "slot_index": slot_index, "dragon_uid": "", "dragon_name": "", "swapped_from": None, "squads": squads_info}
 
         d_cur = await db.execute(
@@ -481,7 +498,7 @@ async def set_squad_slot(
             raise ValueError("Không tìm thấy con rồng này trong tài khoản của bạn.")
 
         ex_cur = await db.execute(
-            "SELECT squad_index, slot_index, dragon_uid FROM player_arena_squads WHERE user_id = ?",
+            f"SELECT squad_index, slot_index, dragon_uid FROM {tbl} WHERE user_id = ?",
             (user_id,),
         )
         existing = {(int(r["squad_index"]), int(r["slot_index"])): str(r["dragon_uid"]) for r in await ex_cur.fetchall()}
@@ -494,30 +511,30 @@ async def set_squad_slot(
         else:
             if prev_pos is not None:
                 await db.execute(
-                    "DELETE FROM player_arena_squads WHERE user_id = ? AND squad_index = ? AND slot_index = ?",
+                    f"DELETE FROM {tbl} WHERE user_id = ? AND squad_index = ? AND slot_index = ?",
                     (user_id, prev_pos[0], prev_pos[1]),
                 )
             if displaced_uid is not None:
                 await db.execute(
-                    "DELETE FROM player_arena_squads WHERE user_id = ? AND squad_index = ? AND slot_index = ?",
+                    f"DELETE FROM {tbl} WHERE user_id = ? AND squad_index = ? AND slot_index = ?",
                     (user_id, squad_index, slot_index),
                 )
             await db.execute(
-                "INSERT INTO player_arena_squads (user_id, squad_index, slot_index, dragon_uid, updated_at) VALUES (?, ?, ?, ?, ?)",
+                f"INSERT INTO {tbl} (user_id, squad_index, slot_index, dragon_uid, updated_at) VALUES (?, ?, ?, ?, ?)",
                 (user_id, squad_index, slot_index, duid_clean, ts),
             )
             if prev_pos is not None and displaced_uid is not None and displaced_uid != duid_clean:
                 await db.execute(
-                    "INSERT INTO player_arena_squads (user_id, squad_index, slot_index, dragon_uid, updated_at) VALUES (?, ?, ?, ?, ?)",
+                    f"INSERT INTO {tbl} (user_id, squad_index, slot_index, dragon_uid, updated_at) VALUES (?, ?, ?, ?, ?)",
                     (user_id, prev_pos[0], prev_pos[1], displaced_uid, ts),
                 )
                 swapped_from = prev_pos
-            if squad_index == 1 or (prev_pos and prev_pos[0] == 1):
+            if is_arena and (squad_index == 1 or (prev_pos and prev_pos[0] == 1)):
                 await _sync_squad1_to_team_in_tx(db, user_id, ts)
             await db.execute("COMMIT")
 
         sp = catalog.dragons[str(drow["species_id"])]
-        squads_info = await get_player_squads(db, catalog, user_id)
+        squads_info = await get_player_squads(db, catalog, user_id, table_name=tbl)
         return {
             "squad_index": squad_index,
             "slot_index": slot_index,
@@ -538,8 +555,12 @@ async def save_player_squads_bulk(
     user_id: int,
     squads_slots: dict[int, dict[int, str]],
     now: int | None = None,
+    *,
+    table_name: str = "player_arena_squads",
 ) -> dict[str, Any]:
     """Atomically save all 3 squads' slots (rejecting duplicate dragons across squads)."""
+    tbl = _validate_squad_table(table_name)
+    is_arena = tbl == "player_arena_squads"
     ts = int(now if now is not None else time.time())
     entries: list[tuple[int, int, str]] = []
     seen_uids: set[str] = set()
@@ -566,19 +587,20 @@ async def save_player_squads_bulk(
             if owned != seen_uids:
                 raise ValueError("Có rồng không thuộc tài khoản của bạn trong danh sách đội hình.")
 
-        await db.execute("DELETE FROM player_arena_squads WHERE user_id = ?", (user_id,))
+        await db.execute(f"DELETE FROM {tbl} WHERE user_id = ?", (user_id,))
         for sq_idx, sl_idx, duid in entries:
             await db.execute(
-                "INSERT INTO player_arena_squads (user_id, squad_index, slot_index, dragon_uid, updated_at) VALUES (?, ?, ?, ?, ?)",
+                f"INSERT INTO {tbl} (user_id, squad_index, slot_index, dragon_uid, updated_at) VALUES (?, ?, ?, ?, ?)",
                 (user_id, sq_idx, sl_idx, duid, ts),
             )
-        await _sync_squad1_to_team_in_tx(db, user_id, ts)
+        if is_arena:
+            await _sync_squad1_to_team_in_tx(db, user_id, ts)
         await db.execute("COMMIT")
     except Exception:
         if db.in_transaction:
             await db.execute("ROLLBACK")
         raise
-    return await get_player_squads(db, catalog, user_id)
+    return await get_player_squads(db, catalog, user_id, table_name=tbl)
 
 
 async def swap_player_squads(
@@ -588,39 +610,44 @@ async def swap_player_squads(
     squad_a: int,
     squad_b: int,
     now: int | None = None,
+    *,
+    table_name: str = "player_arena_squads",
 ) -> dict[str, Any]:
     """Swap all dragon slots between two squads (e.g. Trước ↔ Giữa or Giữa ↔ Sau)."""
+    tbl = _validate_squad_table(table_name)
+    is_arena = tbl == "player_arena_squads"
     if squad_a not in (1, 2, 3) or squad_b not in (1, 2, 3) or squad_a == squad_b:
         raise ValueError("Hãy chọn 2 đội khác nhau trong (1: Trước, 2: Giữa, 3: Sau) để đổi vị trí.")
     ts = int(now if now is not None else time.time())
 
     await db.execute("BEGIN IMMEDIATE")
     try:
-        await _ensure_squads_seeded_from_legacy_in_tx(db, user_id, ts)
+        if is_arena:
+            await _ensure_squads_seeded_from_legacy_in_tx(db, user_id, ts)
         cur = await db.execute(
-            "SELECT squad_index, slot_index, dragon_uid FROM player_arena_squads WHERE user_id = ? AND squad_index IN (?, ?)",
+            f"SELECT squad_index, slot_index, dragon_uid FROM {tbl} WHERE user_id = ? AND squad_index IN (?, ?)",
             (user_id, squad_a, squad_b),
         )
         rows = await cur.fetchall()
         await db.execute(
-            "DELETE FROM player_arena_squads WHERE user_id = ? AND squad_index IN (?, ?)",
+            f"DELETE FROM {tbl} WHERE user_id = ? AND squad_index IN (?, ?)",
             (user_id, squad_a, squad_b),
         )
         for r in rows:
             cur_sq = int(r["squad_index"])
             new_sq = squad_b if cur_sq == squad_a else squad_a
             await db.execute(
-                "INSERT INTO player_arena_squads (user_id, squad_index, slot_index, dragon_uid, updated_at) VALUES (?, ?, ?, ?, ?)",
+                f"INSERT INTO {tbl} (user_id, squad_index, slot_index, dragon_uid, updated_at) VALUES (?, ?, ?, ?, ?)",
                 (user_id, new_sq, int(r["slot_index"]), str(r["dragon_uid"]), ts),
             )
-        if 1 in (squad_a, squad_b):
+        if is_arena and 1 in (squad_a, squad_b):
             await _sync_squad1_to_team_in_tx(db, user_id, ts)
         await db.execute("COMMIT")
     except Exception:
         if db.in_transaction:
             await db.execute("ROLLBACK")
         raise
-    return await get_player_squads(db, catalog, user_id)
+    return await get_player_squads(db, catalog, user_id, table_name=tbl)
 
 
 async def auto_fill_all_squads_for_rule(
@@ -629,8 +656,12 @@ async def auto_fill_all_squads_for_rule(
     user_id: int,
     rule: ArenaRule,
     now: int | None = None,
+    *,
+    table_name: str = "player_arena_squads",
 ) -> dict[str, Any]:
     """Auto-populate Squad 1..3 (up to 9 distinct dragons) complying with `rule`."""
+    tbl = _validate_squad_table(table_name)
+    is_arena = tbl == "player_arena_squads"
     ts = int(now if now is not None else time.time())
     all_dragons = await list_player_dragons(db, catalog, user_id)
     squads = pick_auto_squads_for_rule(catalog, all_dragons, rule)
@@ -639,20 +670,40 @@ async def auto_fill_all_squads_for_rule(
 
     await db.execute("BEGIN IMMEDIATE")
     try:
-        await db.execute("DELETE FROM player_arena_squads WHERE user_id = ?", (user_id,))
+        await db.execute(f"DELETE FROM {tbl} WHERE user_id = ?", (user_id,))
         for sq_idx, sq_dragons in enumerate(squads, start=1):
             for sl_idx, d in enumerate(sq_dragons[:3], start=1):
                 await db.execute(
-                    "INSERT INTO player_arena_squads (user_id, squad_index, slot_index, dragon_uid, updated_at) VALUES (?, ?, ?, ?, ?)",
+                    f"INSERT INTO {tbl} (user_id, squad_index, slot_index, dragon_uid, updated_at) VALUES (?, ?, ?, ?, ?)",
                     (user_id, sq_idx, sl_idx, d["dragon_uid"], ts),
                 )
-        await _sync_squad1_to_team_in_tx(db, user_id, ts)
+        if is_arena:
+            await _sync_squad1_to_team_in_tx(db, user_id, ts)
         await db.execute("COMMIT")
     except Exception:
         if db.in_transaction:
             await db.execute("ROLLBACK")
         raise
-    return await get_player_squads(db, catalog, user_id)
+    return await get_player_squads(db, catalog, user_id, table_name=tbl)
+
+
+async def copy_arena_squads_to_campaign(
+    db: aiosqlite.Connection,
+    catalog: GameCatalog,
+    user_id: int,
+    now: int | None = None,
+) -> dict[str, Any]:
+    """Copy player's current 3 Arena squads into `campaign_squads` without modifying Arena."""
+    ts = int(now if now is not None else time.time())
+    arena_info = await get_player_squads(db, catalog, user_id, table_name="player_arena_squads")
+    slots_payload: dict[int, dict[int, str]] = {}
+    for sq_idx in (1, 2, 3):
+        slots_payload[sq_idx] = {}
+        for sl_idx in (1, 2, 3):
+            dr = arena_info["squads"][sq_idx]["slots"].get(sl_idx)
+            if dr is not None:
+                slots_payload[sq_idx][sl_idx] = str(dr["dragon_uid"])
+    return await save_player_squads_bulk(db, catalog, user_id, slots_payload, now=ts, table_name="campaign_squads")
 
 
 async def resolve_arena_bo3_squads(

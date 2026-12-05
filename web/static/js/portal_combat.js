@@ -122,8 +122,8 @@
     const bo3HeaderHtml = isBo3
       ? `<div class="bo3-round-bar" id="bo3-round-bar">
            <div style="font-size:13.5px;font-weight:900;color:#fef0c7;">
-             🏆 Tỉ số Bo3: <span style="color:#6ee7b7;">${esc(replay.p1_name)} ${replay.p1_wins}</span> — <span style="color:#fca5a5;">${replay.p2_wins} ${esc(replay.p2_name)}</span>
-             ${replay.is_sweep && replay.winner_side === 1 ? '<span style="margin-left:8px;font-size:11px;padding:2px 8px;border-radius:999px;background:rgba(250,204,21,0.2);color:#fde047;">🔥 Quét sạch +20% Vàng</span>' : ''}
+             ${replay.campaign ? '🗺️ Kết quả Chính Tuyến:' : '🏆 Tỉ số Bo3:'} <span style="color:#6ee7b7;">${esc(replay.p1_name)} ${replay.p1_wins}</span> — <span style="color:#fca5a5;">${replay.p2_wins} ${esc(replay.p2_name)}</span>
+             ${!replay.campaign && replay.is_sweep && replay.winner_side === 1 ? '<span style="margin-left:8px;font-size:11px;padding:2px 8px;border-radius:999px;background:rgba(250,204,21,0.2);color:#fde047;">🔥 Quét sạch +20% Vàng</span>' : ''}
            </div>
            <div style="display:flex;gap:6px;flex-wrap:wrap;" id="bo3-round-pills"></div>
          </div>`
@@ -142,7 +142,7 @@
         ${bo3HeaderHtml}
         <div id="replay-stage-dynamic"></div>
         <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:10px;">
-          <button id="replay-skip-btn" class="btn-rpg empower" onclick="jumpFinalReplay()">⏩ Bỏ Qua Đến Kết Quả</button>
+          <button id="replay-skip-btn" class="btn-rpg empower" style="${replay && replay.lock_skip ? 'display:none;' : ''}" onclick="jumpFinalReplay()">⏩ Bỏ Qua Đến Kết Quả</button>
           <button class="btn-sm" onclick="closeReplayModal()">Đóng</button>
         </div>
       </div>`;
@@ -172,7 +172,7 @@
 
       if (rnd.forfeit || !rnd.replay) {
         if (turnChip) turnChip.textContent = `Ván ${rnd.round_no}`;
-        if (skipBtn) skipBtn.style.display = (isBo3 && activeRoundIdx < rounds.length - 1) ? '' : 'none';
+        if (skipBtn) skipBtn.style.display = (!replay.lock_skip && isBo3 && activeRoundIdx < rounds.length - 1) ? '' : 'none';
         const showBanner = !isBo3 || activeRoundIdx === rounds.length - 1;
         const wonBanner = showBanner
           ? `<div class="combat-victory-banner ${replay.winner_side === 1 ? 'won' : 'lost'}">
@@ -193,6 +193,7 @@
       const f = frames[idx] || null;
       const prevF = idx > 0 ? frames[idx - 1] : null;
       const isFinalRoundFrame = !f || idx >= frames.length - 1;
+      if (skipBtn) skipBtn.style.display = replay.lock_skip ? 'none' : '';
       const isOverallFinal = isFinalRoundFrame && (!isBo3 || activeRoundIdx === rounds.length - 1);
       const p1Active = f ? f.p1_active : 0;
       const p2Active = f ? f.p2_active : 0;
@@ -276,7 +277,7 @@
             : '');
 
       if (turnChip) turnChip.textContent = `${isBo3 ? `Ván ${rnd.round_no} • ` : ''}Hiệp ${Math.min(idx + 1, Math.max(1, frames.length))} / ${Math.max(1, frames.length)}`;
-      if (skipBtn) skipBtn.style.display = isOverallFinal ? 'none' : '';
+      if (skipBtn) skipBtn.style.display = (replay.lock_skip || isOverallFinal) ? 'none' : '';
 
       if (dyn) {
         dyn.innerHTML = `
@@ -354,6 +355,7 @@
       <div class="sanctuary-subtabs" style="align-items:center;justify-content:space-between;">
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
           <button class="island-pill ${COMBAT_SUBTAB === 'arena' ? 'active' : ''}" onclick="setCombatSubtab('arena')">Đấu Trường Bo3</button>
+          <button class="island-pill ${COMBAT_SUBTAB === 'campaign' ? 'active' : ''}" onclick="setCombatSubtab('campaign')">🗺️ Chính Tuyến</button>
           <button class="island-pill ${COMBAT_SUBTAB === 'boss' ? 'active' : ''}" onclick="setCombatSubtab('boss')">Boss Thế Giới (${wb.hp_pct}%)</button>
           <button class="island-pill ${COMBAT_SUBTAB === 'dungeon' ? 'active' : ''}" onclick="setCombatSubtab('dungeon')">Phó Bản Tuần</button>
           <button class="island-pill ${COMBAT_SUBTAB === 'roguelike' ? 'active' : ''}" onclick="setCombatSubtab('roguelike')">Tháp Mê Cung</button>
@@ -364,6 +366,12 @@
           <button class="btn-sm sec" onclick="loadPortalCombat()">Làm Mới</button>
         </div>
       </div>`;
+
+    if (COMBAT_SUBTAB === 'campaign') {
+      root.innerHTML = `${topHtml}<div id="campaign-subtab-root" style="margin-top:12px;"><div class="live-card">⏳ Đang tải Chiến Dịch Chính Tuyến...</div></div>`;
+      if (typeof window.loadCampaignSubtab === 'function') window.loadCampaignSubtab();
+      return;
+    }
 
     if (COMBAT_SUBTAB === 'arena') {
       const enRegen = ar.energy.energy < ar.energy.max_energy

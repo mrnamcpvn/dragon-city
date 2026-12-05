@@ -287,6 +287,41 @@ CREATE TABLE IF NOT EXISTS dungeon_progress (
     PRIMARY KEY (user_id, week_id, dungeon_id)
 );
 
+CREATE TABLE IF NOT EXISTS campaign_progress (
+    user_id        INTEGER PRIMARY KEY REFERENCES players(user_id) ON DELETE CASCADE,
+    highest_map    INTEGER NOT NULL DEFAULT 1,
+    highest_node   INTEGER NOT NULL DEFAULT 0,
+    total_clears   INTEGER NOT NULL DEFAULT 0,
+    updated_at     INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS campaign_node_clears (
+    user_id     INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
+    map_id      INTEGER NOT NULL,
+    node_no     INTEGER NOT NULL CHECK (node_no BETWEEN 1 AND 40),
+    squad_count INTEGER NOT NULL DEFAULT 1,
+    cleared_at  INTEGER NOT NULL,
+    PRIMARY KEY (user_id, map_id, node_no)
+);
+
+CREATE TABLE IF NOT EXISTS campaign_energy (
+    user_id        INTEGER PRIMARY KEY REFERENCES players(user_id) ON DELETE CASCADE,
+    energy         INTEGER NOT NULL DEFAULT 10 CHECK (energy >= 0),
+    last_regen_at  INTEGER NOT NULL,
+    last_battle_at INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS campaign_squads (
+    user_id     INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
+    squad_index INTEGER NOT NULL CHECK (squad_index BETWEEN 1 AND 3),
+    slot_index  INTEGER NOT NULL CHECK (slot_index BETWEEN 1 AND 3),
+    dragon_uid  TEXT    NOT NULL REFERENCES player_dragons(dragon_uid) ON DELETE CASCADE,
+    updated_at  INTEGER NOT NULL,
+    PRIMARY KEY (user_id, squad_index, slot_index),
+    UNIQUE (user_id, dragon_uid)
+);
+CREATE INDEX IF NOT EXISTS idx_campaign_squads_user ON campaign_squads(user_id, squad_index, slot_index);
+
 CREATE TABLE IF NOT EXISTS world_bosses (
     boss_id      INTEGER PRIMARY KEY AUTOINCREMENT,
     day_key      TEXT    NOT NULL UNIQUE,

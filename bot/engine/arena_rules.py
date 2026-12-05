@@ -24,6 +24,8 @@ class ArenaRule:
     spd_bonus_pct: float = 0.0
     disable_shields_and_heals: bool = False
     global_damage_mult: float = 1.0
+    counter_damage_mult: float = 1.0
+    non_counter_damage_mult: float = 1.0
 
 
 WEEKLY_RULES: tuple[ArenaRule, ...] = (
@@ -88,6 +90,15 @@ WEEKLY_RULES: tuple[ArenaRule, ...] = (
 )
 
 RULES_BY_ID: dict[str, ArenaRule] = {r.rule_id: r for r in WEEKLY_RULES}
+
+CAMPAIGN_RESONANCE_RULE = ArenaRule(
+    rule_id="campaign_resonance",
+    name_vi="Cộng Hưởng Chính Tuyến",
+    description_vi="Địa hình Chiến Dịch khuếch đại hệ Khắc Chế (x1.15) và giảm sát thương không khắc hệ (x0.72).",
+    counter_damage_mult=1.15,
+    non_counter_damage_mult=0.72,
+)
+RULES_BY_ID[CAMPAIGN_RESONANCE_RULE.rule_id] = CAMPAIGN_RESONANCE_RULE
 
 
 def get_current_week_info(now: int | None = None) -> tuple[str, ArenaRule]:

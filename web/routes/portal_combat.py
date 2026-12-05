@@ -10,7 +10,7 @@ from fastapi.responses import JSONResponse
 from bot.config import settings
 from bot.db.schema import open_db
 from bot.engine.alliance_engine import record_alliance_action
-from bot.engine.arena_rules import RULES_BY_ID, get_current_week_info
+from bot.engine.arena_rules import CAMPAIGN_RESONANCE_RULE, RULES_BY_ID, get_current_week_info, validate_team_for_rule
 from bot.engine.battle_engine import (
     ARENA_REFILL_GEMS,
     BattleState,
@@ -23,6 +23,11 @@ from bot.engine.battle_engine import (
     refill_arena_energy_with_gems,
     run_bo3_arena_battle,
     settle_arena_match,
+)
+from bot.engine.campaign_engine import (
+    fight_campaign_node,
+    get_campaign_overview,
+    refill_campaign_energy_with_gems,
 )
 from bot.engine.catalog import RARITY_META, load_catalog
 from bot.engine.dragon_engine import calc_dragon_power, list_player_dragons
@@ -47,13 +52,13 @@ from bot.engine.team_engine import (
     SQUAD_NAMES_VI,
     auto_fill_all_squads_for_rule,
     auto_fill_team_for_rule,
+    copy_arena_squads_to_campaign,
     get_player_squads,
     resolve_arena_bo3_squads,
     resolve_battle_team,
     save_player_squads_bulk,
     swap_player_squads,
 )
-from bot.engine.arena_rules import validate_team_for_rule
 from bot.engine.world_boss_engine import (
     attack_world_boss,
     claim_world_boss_clear_reward,
@@ -277,6 +282,44 @@ def _serialize_squads_out(catalog, rule, squads_info: dict[str, Any]) -> tuple[l
     return squads_out, (has_any and not bad_errs), (" | ".join(bad_errs) if bad_errs else ("" if has_any else "Chưa có rồng trong đội hình."))
 
 
+def _serialize_squad_dragon_options(catalog, rule, all_dragons: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [
+        {
+            "dragon_uid": d["dragon_uid"],
+            "species_id": d["species_id"],
+            "name_vi": d.get("nickname") or catalog.dragons[d["species_id"]].name_vi,
+            "rarity": d["rarity"],
+            "rarity_color": RARITY_META[d["rarity"]]["color"],
+            "level": int(d["level"]),
+            "stars": int(d["stars"]),
+            "cp": calc_dragon_power(d["stats"], crit_pct=d.get("crit_pct", 0.0)),
+            "spd": int(d["stats"]["spd"]),
+            "banned": (
+                catalog.dragons[d["species_id"]].rarity in rule.banned_rarities
+                or any(el in rule.banned_elements for el in catalog.dragons[d["species_id"]].elements)
+            ),
+            "sprite": _sprite_url(d["species_id"], catalog.dragons[d["species_id"]].slug, "lord"),
+            "elements": [{"emoji": catalog.elements[e].emoji, "name_vi": catalog.elements[e].name_vi} for e in catalog.dragons[d["species_id"]].elements],
+        }
+        for d in sorted(all_dragons, key=lambda x: calc_dragon_power(x["stats"], crit_pct=x.get("crit_pct", 0.0)), reverse=True)
+    ]
+
+
+def _parse_squads_payload(raw_sq: dict[str, Any]) -> dict[int, dict[int, str]]:
+    payload: dict[int, dict[int, str]] = {}
+    for sq_idx in (1, 2, 3):
+        val = raw_sq.get(str(sq_idx)) if str(sq_idx) in raw_sq else raw_sq.get(sq_idx)
+        sl_map: dict[int, str] = {}
+        if isinstance(val, list):
+            for i, x in enumerate(val[:3], start=1):
+                sl_map[i] = str(x or "").strip()
+        elif isinstance(val, dict):
+            for sl_idx in (1, 2, 3):
+                sl_map[sl_idx] = str(val.get(str(sl_idx)) or val.get(sl_idx) or "").strip()
+        payload[sq_idx] = sl_map
+    return payload
+
+
 # ==================== 1. UNIFIED COMBAT HUB SNAPSHOT ====================
 
 
@@ -307,26 +350,7 @@ async def api_portal_combat_hub(request: Request) -> JSONResponse:
         squads_info = await get_player_squads(db, catalog, uid)
         squads_out, squads_ok, squads_err = _serialize_squads_out(catalog, rule, squads_info)
         all_dragons = await list_player_dragons(db, catalog, uid)
-        squad_dragons = [
-            {
-                "dragon_uid": d["dragon_uid"],
-                "species_id": d["species_id"],
-                "name_vi": d.get("nickname") or catalog.dragons[d["species_id"]].name_vi,
-                "rarity": d["rarity"],
-                "rarity_color": RARITY_META[d["rarity"]]["color"],
-                "level": int(d["level"]),
-                "stars": int(d["stars"]),
-                "cp": calc_dragon_power(d["stats"], crit_pct=d.get("crit_pct", 0.0)),
-                "spd": int(d["stats"]["spd"]),
-                "banned": (
-                    catalog.dragons[d["species_id"]].rarity in rule.banned_rarities
-                    or any(el in rule.banned_elements for el in catalog.dragons[d["species_id"]].elements)
-                ),
-                "sprite": _sprite_url(d["species_id"], catalog.dragons[d["species_id"]].slug, "lord"),
-                "elements": [{"emoji": catalog.elements[e].emoji, "name_vi": catalog.elements[e].name_vi} for e in catalog.dragons[d["species_id"]].elements],
-            }
-            for d in sorted(all_dragons, key=lambda x: calc_dragon_power(x["stats"], crit_pct=x.get("crit_pct", 0.0)), reverse=True)
-        ]
+        squad_dragons = _serialize_squad_dragon_options(catalog, rule, all_dragons)
         team_preview_src = bo3_res["squads"][0] if bo3_res["squads"] and bo3_res["squads"][0] else (next((s for s in bo3_res["squads"] if s), []))
         opp_cur = await db.execute(
             "SELECT user_id, username, arena_elo FROM players WHERE user_id != ? ORDER BY arena_elo DESC LIMIT 13",
@@ -537,18 +561,7 @@ async def api_portal_arena_squads(request: Request) -> JSONResponse:
             info = await auto_fill_all_squads_for_rule(db, catalog, uid, rule)
             msg = f"⚡ Đã tự động xếp 3 đội hình (Trước/Giữa/Sau) hợp luật {rule.name_vi}!"
         else:
-            raw_sq = body.get("squads") or {}
-            payload: dict[int, dict[int, str]] = {}
-            for sq_idx in (1, 2, 3):
-                val = raw_sq.get(str(sq_idx)) if str(sq_idx) in raw_sq else raw_sq.get(sq_idx)
-                sl_map: dict[int, str] = {}
-                if isinstance(val, list):
-                    for i, x in enumerate(val[:3], start=1):
-                        sl_map[i] = str(x or "").strip()
-                elif isinstance(val, dict):
-                    for sl_idx in (1, 2, 3):
-                        sl_map[sl_idx] = str(val.get(str(sl_idx)) or val.get(sl_idx) or "").strip()
-                payload[sq_idx] = sl_map
+            payload = _parse_squads_payload(body.get("squads") or {})
             info = await save_player_squads_bulk(db, catalog, uid, payload)
             msg = "✅ Đã lưu đội hình 3 Trận Bo3 (Trước / Giữa / Sau)!"
         squads_out, ok_flag, err_str = _serialize_squads_out(catalog, rule, info)
@@ -929,5 +942,178 @@ async def api_portal_boss_claim_clear(request: Request) -> JSONResponse:
             "ok": True,
             **res,
             "message": f"🎁 Nhận quà hạ Boss: +{res['gold_gained']:,} 🪙 • +{res['food_gained']:,} 🍖 • +{res['orbs_gained']} Mảnh!",
+        }
+    )
+
+
+# ==================== 6. MAIN STORY CAMPAIGN (CHÍNH TUYẾN 12 CHƯƠNG) ====================
+
+
+@router.get("/api/portal/me/campaign")
+async def api_portal_campaign_get(request: Request, map_id: int | None = None) -> JSONResponse:
+    uid = _get_player_user_id(request)
+    if uid is None:
+        return _unauth_json()
+    catalog = load_catalog(settings.data_dir, active_phase=4)
+    db = await open_db(_db_path(request))
+    try:
+        ov = await get_campaign_overview(db, catalog, uid, map_id=map_id)
+        all_dragons = await list_player_dragons(db, catalog, uid)
+    except ValueError as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+    finally:
+        await db.close()
+
+    raw_squads = ov.pop("squads")
+    squads_out, squads_ok, squads_err = _serialize_squads_out(catalog, CAMPAIGN_RESONANCE_RULE, raw_squads)
+    squad_dragons = _serialize_squad_dragon_options(catalog, CAMPAIGN_RESONANCE_RULE, all_dragons)
+    ov["squads_out"] = squads_out
+    ov["squad_dragons"] = squad_dragons
+    ov["team_ok"] = squads_ok
+    ov["team_error"] = squads_err
+    return JSONResponse(ov)
+
+
+@router.post("/api/portal/me/campaign/squads")
+async def api_portal_campaign_squads(request: Request) -> JSONResponse:
+    uid = _get_player_user_id(request)
+    if uid is None:
+        return _unauth_json()
+    body = await request.json()
+    catalog = load_catalog(settings.data_dir, active_phase=4)
+    action = str(body.get("action") or "save").strip().lower()
+    db = await open_db(_db_path(request))
+    try:
+        if action == "copy_arena":
+            info = await copy_arena_squads_to_campaign(db, catalog, uid)
+            msg = "📋 Đã sao chép đội hình từ Đấu Trường sang Chính Tuyến!"
+        elif action == "auto_fill":
+            info = await auto_fill_all_squads_for_rule(
+                db, catalog, uid, CAMPAIGN_RESONANCE_RULE, table_name="campaign_squads"
+            )
+            msg = "⚡ Đã tự động xếp đội hình Chính Tuyến mạnh nhất!"
+        elif action == "swap":
+            sq_a = int(body.get("squad_a", 0))
+            sq_b = int(body.get("squad_b", 0))
+            info = await swap_player_squads(db, catalog, uid, sq_a, sq_b, table_name="campaign_squads")
+            msg = f"⇄ Đã đổi Đội {sq_a} ↔ Đội {sq_b} trong Chính Tuyến!"
+        else:
+            payload = _parse_squads_payload(body.get("squads") or {})
+            info = await save_player_squads_bulk(db, catalog, uid, payload, table_name="campaign_squads")
+            msg = "✅ Đã lưu đội hình Chính Tuyến!"
+        squads_out, ok_flag, err_str = _serialize_squads_out(catalog, CAMPAIGN_RESONANCE_RULE, info)
+    except ValueError as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+    finally:
+        await db.close()
+    return JSONResponse({"ok": True, "squads": squads_out, "team_ok": ok_flag, "team_error": err_str, "message": msg})
+
+
+@router.post("/api/portal/me/campaign/refill")
+async def api_portal_campaign_refill(request: Request) -> JSONResponse:
+    uid = _get_player_user_id(request)
+    if uid is None:
+        return _unauth_json()
+    db = await open_db(_db_path(request))
+    try:
+        res = await refill_campaign_energy_with_gems(db, uid)
+    finally:
+        await db.close()
+    if not res.get("ok"):
+        return JSONResponse({"ok": False, "error": res.get("message", "Không thể hồi Thể lực."), **res}, status_code=400)
+    return JSONResponse(res)
+
+
+@router.post("/api/portal/me/campaign/fight")
+async def api_portal_campaign_fight(request: Request) -> JSONResponse:
+    uid = _get_player_user_id(request)
+    if uid is None:
+        return _unauth_json()
+    body = await request.json()
+    try:
+        map_id = int(body.get("map_id", 1))
+        node_no = int(body.get("node_no", 1))
+    except (TypeError, ValueError):
+        return JSONResponse({"ok": False, "error": "Tham số map_id / node_no không hợp lệ."}, status_code=400)
+    quick_clear = bool(body.get("quick_clear", False))
+
+    catalog = load_catalog(settings.data_dir, active_phase=4)
+    db = await open_db(_db_path(request))
+    try:
+        res = await fight_campaign_node(
+            db,
+            catalog,
+            uid,
+            map_id,
+            node_no,
+            quick_clear=quick_clear,
+            lane_runner=lambda c, st: _run_battle_with_replay(c, st),
+        )
+    except ValueError as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+    finally:
+        await db.close()
+
+    if not res.get("ok"):
+        status = 403 if res.get("reason") == "VIP_REQUIRED" else 400
+        return JSONResponse({"ok": False, "error": res.get("message", "Không thể khiêu chiến."), **res}, status_code=status)
+
+    lane_wins = res.get("lane_wins", [])
+    lane_replays = res.get("lane_replays", [])
+    lane_states = res.get("lane_states", [])
+    rounds_out: list[dict[str, Any]] = []
+    first_played: dict[str, Any] | None = None
+    for i, st in enumerate(lane_states):
+        rplay = lane_replays[i] if i < len(lane_replays) else None
+        if rplay and first_played is None:
+            first_played = rplay
+        rw = 1 if (i < len(lane_wins) and lane_wins[i] == 1) else 2
+        rounds_out.append(
+            {
+                "round_no": i + 1,
+                "label": f"Đội {i + 1}",
+                "winner_side": rw,
+                "forfeit": False,
+                "turns": int(rplay["turns"]) if rplay else int(st.turn),
+                "note": f"Làn {i + 1}: {'Thắng' if rw == 1 else 'Thua'} ({int(st.turn)} hiệp)",
+                "replay": rplay,
+            }
+        )
+
+    p1_wins = sum(1 for w in lane_wins if w == 1)
+    p2_wins = len(lane_wins) - p1_wins
+    replay_payload = {
+        "match_id": first_played["match_id"] if first_played else f"camp_m{map_id}_n{node_no}",
+        "campaign": True,
+        "quick_clear": quick_clear,
+        "lock_skip": not quick_clear,
+        "bo3": len(rounds_out) > 1,
+        "p1_name": f"Đội Hình Của Bạn ({p1_wins}/{len(rounds_out)})",
+        "p2_name": f"Thủ Vệ {map_id}-{node_no}",
+        "winner_side": 1 if res["won"] else 2,
+        "p1_wins": p1_wins,
+        "p2_wins": p2_wins,
+        "rounds": rounds_out,
+        "turns": int(first_played["turns"]) if first_played else 1,
+        "p1_team": first_played["p1_team"] if first_played else [],
+        "p2_team": first_played["p2_team"] if first_played else [],
+        "frames": first_played["frames"] if first_played else [],
+        "logs": first_played["logs"] if first_played else [],
+    }
+
+    return JSONResponse(
+        {
+            "ok": True,
+            "won": res["won"],
+            "first_clear": res["first_clear"],
+            "energy_spent": res["energy_spent"],
+            "lane_wins": lane_wins,
+            "squad_count": res["squad_count"],
+            "quick_clear": quick_clear,
+            "map_completed": res.get("map_completed", False),
+            "energy": res["energy"],
+            "rewards_granted": res.get("rewards_granted"),
+            "replay": replay_payload,
+            "message": str(res["message"]).replace("**", ""),
         }
     )

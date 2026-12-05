@@ -26,6 +26,7 @@ from bot.engine.battle_engine import (
     run_bo3_arena_battle,
     settle_arena_match,
 )
+from bot.engine.campaign_engine import get_campaign_overview
 from bot.engine.catalog import RARITY_META
 from bot.engine.dragon_engine import list_player_dragons, resolve_player_dragon
 from bot.engine.dungeon_engine import WING_ORDER, get_dungeon_overview
@@ -46,6 +47,7 @@ from bot.engine.team_engine import (
 )
 from bot.engine.wild_spawn import mark_wild_spawn_sent, record_wild_spawn_activity, spawn_wild_dragon
 from bot.engine.world_boss_engine import get_world_boss_snapshot
+from bot.views.campaign_views import CampaignHubView, build_campaign_hub_embed
 from bot.views.duel_views import DuelLobbyView, build_duel_lobby_embed
 from bot.views.m2_views import ArenaRefillView, Battle3v3View, WildSpawnView
 from bot.views.pve_views import (
@@ -569,6 +571,23 @@ class CombatWildCog(commands.Cog):
             embed=build_roguelike_embed(self.bot.catalog, interaction.user.display_name, st, lb),
             view=view,
         )
+
+    @app_commands.command(
+        name="chiendich",
+        description="Chinh phục Chính Tuyến 12 Chương × 40 Tiết điểm, săn Mảnh & Rồng L cố định!",
+    )
+    @app_commands.describe(chuong="Chọn chương muốn mở (1-12, bỏ trống = chương hiện tại)")
+    async def cmd_campaign(self, interaction: discord.Interaction, chuong: int | None = None) -> None:
+        await interaction.response.defer()
+        await ensure_player(self.bot.db, interaction.user.id, interaction.user.display_name)
+        try:
+            ov = await get_campaign_overview(self.bot.db, self.bot.catalog, interaction.user.id, map_id=chuong)
+        except ValueError as exc:
+            await interaction.followup.send(f"⚠️ {exc}", ephemeral=True)
+            return
+        node_no = int(ov["progress"]["current_target_node"] or 1)
+        view = CampaignHubView(self.bot, interaction.user.id, ov, node_no=node_no)
+        await interaction.followup.send(embed=build_campaign_hub_embed(ov, node_no), view=view)
 
 
 async def setup(bot: "DragonRealmBot") -> None:

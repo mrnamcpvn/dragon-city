@@ -1,0 +1,270 @@
+# Dragon Realm — Main Story Campaign Maps (Long-Term Multi-Chapter PvE)
+# Each chapter has 40 sequential nodes. Adding Map 13+ only requires adding an entry here.
+
+config:
+  nodes_per_map: 40
+  max_energy: 10
+  regen_seconds: 1800        # 30 minutes per +1 Campaign Stamina
+  refill_gems: 25            # 25 Gems to refill to full 10/10
+  battle_cooldown_sec: 8     # Anti-spam server cooldown between wins
+  manual_min_watch_sec: 4    # Minimum combat duration guard for non-VIP3 manual runs
+  quick_clear_min_vip: 3     # VIP 3+ unlocks 1-tap Quick Clear (Auto)
+  counter_damage_mult: 1.15  # Extra amplification when attacking with strong counter element
+  non_counter_damage_mult: 0.72  # Damage reduction when player attacks without elemental advantage
+
+maps:
+  - map_id: 1
+    name_vi: "Chương 1 · Thảo Nguyên Sơ Khai"
+    short_name: "Thảo Nguyên"
+    emoji: "🌿"
+    theme: "meadow"
+    squad_count: 1
+    lane_elements: [["TE", "NA"]]
+    recommended_counters: ["FL", "IC", "SE"]
+    terrain_name_vi: "Khiên Thổ Mộc"
+    terrain_desc_vi: "Địch được đất trời che chở: hệ Khắc Chế (🔥/❄️/🌊) gây +15% sát thương chuẩn, hệ khác giảm còn 72%."
+    lane_cp_start: [13500]
+    lane_cp_node20: [21500]
+    lane_cp_end: [28500]
+    gold_base: 1800
+    gold_step: 220
+    food_base: 650
+    food_step: 95
+    node20_orb_species: "049"
+    node20_orb_amount: 25
+    node40_dragon_species: "049"
+
+  - map_id: 2
+    name_vi: "Chương 2 · Vực Thẳm Hỏa Ngục"
+    short_name: "Hỏa Ngục"
+    emoji: "🌋"
+    theme: "volcanic"
+    squad_count: 1
+    lane_elements: [["FL", "TE"]]
+    recommended_counters: ["SE", "IC", "TE"]
+    terrain_name_vi: "Dung Nham Bỏng Rát"
+    terrain_desc_vi: "Địa hình rực lửa: hệ Khắc Chế (🌊/❄️/🪨) xuyên giáp +15%, hệ thường giảm còn 72%."
+    lane_cp_start: [22000]
+    lane_cp_node20: [29000]
+    lane_cp_end: [35500]
+    gold_base: 2600
+    gold_step: 280
+    food_base: 1050
+    food_step: 135
+    node20_orb_species: "050"
+    node20_orb_amount: 25
+    node40_dragon_species: "050"
+
+  - map_id: 3
+    name_vi: "Chương 3 · Quần Đảo Sét Bão"
+    short_name: "Sét Bão"
+    emoji: "⚡"
+    theme: "storm"
+    squad_count: 1
+    lane_elements: [["SE", "EL"]]
+    recommended_counters: ["NA", "TE", "EL"]
+    terrain_name_vi: "Bão Từ Trường"
+    terrain_desc_vi: "Sấm sét bủa vây: hệ Khắc Chế (🌿/🪨/⚡) gây sát thương vượt trội, hệ thường bị suy giảm."
+    lane_cp_start: [29000]
+    lane_cp_node20: [36000]
+    lane_cp_end: [43000]
+    gold_base: 3600
+    gold_step: 340
+    food_base: 1500
+    food_step: 180
+    node20_orb_species: "051"
+    node20_orb_amount: 25
+    node40_dragon_species: "051"
+
+  - map_id: 4
+    name_vi: "Chương 4 · Đỉnh Băng Quang"
+    short_name: "Băng Quang"
+    emoji: "❄️"
+    theme: "frost"
+    squad_count: 2
+    lane_elements: [["IC", "SE"], ["LI", "EL"]]
+    recommended_counters: ["FL", "EL", "DA", "TI"]
+    terrain_name_vi: "Song Tầng Băng Lôi"
+    terrain_desc_vi: "Bắt buộc 2 Đội khác nhau và ĐỀU PHẢI THẮNG! Làn 1 khắc Băng/Biển, Làn 2 khắc Sáng/Sấm."
+    lane_cp_start: [33000, 27000]
+    lane_cp_node20: [39000, 31000]
+    lane_cp_end: [44000, 34000]
+    gold_base: 5000
+    gold_step: 420
+    food_base: 2200
+    food_step: 240
+    node20_orb_species: "052"
+    node20_orb_amount: 25
+    node40_dragon_species: "052"
+
+  - map_id: 5
+    name_vi: "Chương 5 · Rừng Đêm Huyền Bí"
+    short_name: "Rừng Đêm"
+    emoji: "🌑"
+    theme: "eclipse"
+    squad_count: 2
+    lane_elements: [["DA", "NA"], ["FL", "LI"]]
+    recommended_counters: ["LI", "PU", "SE", "DA"]
+    terrain_name_vi: "Màn Đêm Cổ Thụ"
+    terrain_desc_vi: "Cả 2 Đội phải toàn thắng! Làn 1 khắc Tối/Tự Nhiên, Làn 2 khắc Lửa/Ánh Sáng."
+    lane_cp_start: [39500, 32500]
+    lane_cp_node20: [45000, 36500]
+    lane_cp_end: [50000, 40000]
+    gold_base: 6400
+    gold_step: 480
+    food_base: 2900
+    food_step: 300
+    node20_orb_species: "053"
+    node20_orb_amount: 25
+    node40_dragon_species: "053"
+
+  - map_id: 6
+    name_vi: "Chương 6 · Thánh Điện Thời Không"
+    short_name: "Thời Không"
+    emoji: "⏳"
+    theme: "crystal_vip"
+    squad_count: 2
+    lane_elements: [["TI", "SE"], ["PR", "FL"]]
+    recommended_counters: ["PU", "NA", "DA", "SE"]
+    terrain_name_vi: "Dòng Chảy Nghịch Lý"
+    terrain_desc_vi: "Cả 2 Đội phải toàn thắng! Làn 1 khắc Thời Không/Biển, Làn 2 khắc Nguyên Thủy/Lửa."
+    lane_cp_start: [46000, 38000]
+    lane_cp_node20: [51500, 42500]
+    lane_cp_end: [57000, 47000]
+    gold_base: 8000
+    gold_step: 560
+    food_base: 3800
+    food_step: 360
+    node20_orb_species: "121"
+    node20_orb_amount: 30
+    node40_dragon_species: "121"
+
+  - map_id: 7
+    name_vi: "Chương 7 · Phế Tích Thuần Khiết"
+    short_name: "Thuần Khiết"
+    emoji: "✨"
+    theme: "crystal_vip"
+    squad_count: 2
+    lane_elements: [["PU", "LI"], ["IC", "EL"]]
+    recommended_counters: ["PR", "DA", "FL", "TE"]
+    terrain_name_vi: "Kết Giới Thánh Quang"
+    terrain_desc_vi: "Cả 2 Đội phải toàn thắng! Làn 1 khắc Thuần Khiết/Sáng, Làn 2 khắc Băng/Sấm."
+    lane_cp_start: [52500, 44500]
+    lane_cp_node20: [59000, 50000]
+    lane_cp_end: [65000, 55000]
+    gold_base: 10000
+    gold_step: 650
+    food_base: 4800
+    food_step: 430
+    node20_orb_species: "122"
+    node20_orb_amount: 30
+    node40_dragon_species: "122"
+
+  - map_id: 8
+    name_vi: "Chương 8 · Biển Băng Vĩnh Cửu"
+    short_name: "Biển Băng"
+    emoji: "🧊"
+    theme: "frost"
+    squad_count: 3
+    lane_elements: [["IC", "SE"], ["SE", "TE"], ["TE", "NA"]]
+    recommended_counters: ["FL", "EL", "NA", "IC"]
+    terrain_name_vi: "Tam Trận Hàn Băng"
+    terrain_desc_vi: "Endgame 3 Đội (9 rồng khác nhau) — TOÀN BỘ 3/3 ĐỘI PHẢI THẮNG mới qua tiết điểm!"
+    lane_cp_start: [55000, 47000, 40000]
+    lane_cp_node20: [62000, 53000, 44500]
+    lane_cp_end: [68000, 58000, 48000]
+    gold_base: 13000
+    gold_step: 780
+    food_base: 6200
+    food_step: 520
+    node20_orb_species: "123"
+    node20_orb_amount: 30
+    node40_dragon_species: "123"
+
+  - map_id: 9
+    name_vi: "Chương 9 · Hành Lang Bóng Tối"
+    short_name: "Hành Lang Tối"
+    emoji: "🦇"
+    theme: "eclipse"
+    squad_count: 3
+    lane_elements: [["DA", "EL"], ["EL", "PU"], ["PR", "DA"]]
+    recommended_counters: ["LI", "TE", "PR", "TI"]
+    terrain_name_vi: "Tam Trận Hư Ám"
+    terrain_desc_vi: "Endgame 3 Đội — toàn bộ 3/3 đội phải thắng! Chuẩn bị khắc Tinh/Sáng/Đất/Thời Không."
+    lane_cp_start: [62000, 53000, 47000]
+    lane_cp_node20: [68500, 59000, 51500]
+    lane_cp_end: [74000, 64000, 55000]
+    gold_base: 16500
+    gold_step: 920
+    food_base: 8000
+    food_step: 640
+    node20_orb_species: "124"
+    node20_orb_amount: 30
+    node40_dragon_species: "124"
+
+  - map_id: 10
+    name_vi: "Chương 10 · Cổ Giới Nguyên Thủy"
+    short_name: "Cổ Giới"
+    emoji: "🦖"
+    theme: "volcanic"
+    squad_count: 3
+    lane_elements: [["PR", "TE"], ["TE", "FL"], ["FL", "LI"]]
+    recommended_counters: ["DA", "TI", "SE", "IC"]
+    terrain_name_vi: "Tam Trận Cổ Long"
+    terrain_desc_vi: "Endgame 3 Đội — toàn bộ 3/3 đội phải thắng! Đột phá Lv.45+ & Thánh Điện để chinh phục."
+    lane_cp_start: [68000, 59500, 52500]
+    lane_cp_node20: [75000, 65500, 57500]
+    lane_cp_end: [81000, 71000, 62000]
+    gold_base: 21000
+    gold_step: 1100
+    food_base: 10500
+    food_step: 780
+    node20_orb_species: "125"
+    node20_orb_amount: 30
+    node40_dragon_species: "125"
+
+  - map_id: 11
+    name_vi: "Chương 11 · Thiên Đỉnh Hỗn Mang"
+    short_name: "Thiên Đỉnh"
+    emoji: "🌀"
+    theme: "crystal_vip"
+    squad_count: 3
+    lane_elements: [["PU", "TI"], ["TI", "DA"], ["LI", "EL"]]
+    recommended_counters: ["PR", "PU", "DA", "TE"]
+    terrain_name_vi: "Tam Trận Vô Cực"
+    terrain_desc_vi: "3 Đội tinh anh Lv.45+ — toàn bộ 3/3 đội phải thắng! Tối ưu Skill Lv.4–5 và Ngọc Huyết Mạch."
+    lane_cp_start: [75000, 67000, 60000]
+    lane_cp_node20: [82000, 73500, 65500]
+    lane_cp_end: [88000, 79000, 70000]
+    gold_base: 26500
+    gold_step: 1300
+    food_base: 13500
+    food_step: 950
+    node20_orb_species: "069"
+    node20_orb_fallback: "049"
+    node20_orb_amount: 40
+    node40_dragon_species: "069"
+    node40_dragon_fallback: "049"
+
+  - map_id: 12
+    name_vi: "Chương 12 · Thần Vực Vĩnh Hằng"
+    short_name: "Thần Vực"
+    emoji: "👑"
+    theme: "eclipse"
+    squad_count: 3
+    lane_elements: [["PR", "PU"], ["DA", "TI"], ["FL", "IC"]]
+    recommended_counters: ["TI", "PU", "LI", "SE"]
+    terrain_name_vi: "Tam Trận Thần Đế"
+    terrain_desc_vi: "Đỉnh cao Chính Tuyến 3 Đội — toàn bộ 3/3 đội phải thắng! Đòi hỏi đội hình 9 rồng Endgame."
+    lane_cp_start: [83000, 75000, 66000]
+    lane_cp_node20: [90000, 81500, 72500]
+    lane_cp_end: [96000, 87000, 78000]
+    gold_base: 33000
+    gold_step: 1600
+    food_base: 17000
+    food_step: 1200
+    node20_orb_species: "073"
+    node20_orb_fallback: "053"
+    node20_orb_amount: 40
+    node40_dragon_species: "073"
+    node40_dragon_fallback: "053"

@@ -27,7 +27,7 @@ VIP_TIERS: tuple[VipTierSpec, ...] = (
     VipTierSpec(0, "Thành Viên", "▫️", 0, 0.00, 0.00, perk_summary_vi="Quyền lợi tiêu chuẩn"),
     VipTierSpec(1, "VIP Đồng", "🥉", 100, 0.05, 0.05, perk_summary_vi="Huy hiệu 🥉 VIP 1 trên /dao & /bxh"),
     VipTierSpec(2, "VIP Bạc", "🥈", 300, 0.10, 0.10, extra_market_slots=1, perk_summary_vi="+1 tin treo Chợ /trade (tối đa 6 tin)"),
-    VipTierSpec(3, "VIP Vàng", "🥇", 600, 0.15, 0.15, extra_market_slots=1, market_gold_tax_free=True, perk_summary_vi="Giảm 50% thuế sàn /trade (10% → 5% Vàng, Gems & Mảnh)"),
+    VipTierSpec(3, "VIP Vàng", "🥇", 600, 0.15, 0.15, extra_market_slots=1, market_gold_tax_free=True, perk_summary_vi="Giảm 50% thuế sàn /trade (10% → 5%) & mở khóa ⚡ Đánh Nhanh Chính Tuyến"),
     VipTierSpec(4, "VIP Bạch Kim", "💠", 1_200, 0.20, 0.20, extra_market_slots=1, market_gold_tax_free=True, extra_expedition_slots=1, perk_summary_vi="+1 chuyến Thám Hiểm song song (tối đa 3 chuyến)"),
     VipTierSpec(5, "VIP Kim Cương", "💎", 2_500, 0.25, 0.25, extra_market_slots=1, market_gold_tax_free=True, extra_expedition_slots=1, extra_arena_energy=1, perk_summary_vi="+1 Thể Lực Đấu Trường tối đa (7/7 lượt)"),
     VipTierSpec(6, "VIP Chí Tôn", "👑", 5_000, 0.30, 0.30, extra_market_slots=1, market_gold_tax_free=True, extra_expedition_slots=1, extra_arena_energy=1, extra_boss_attempts=1, perk_summary_vi="+1 lượt đánh Boss Thế Giới mỗi ngày (4/4 lượt)"),

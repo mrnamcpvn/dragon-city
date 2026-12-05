@@ -962,3 +962,119 @@
     animation: none !important;
   }
 }
+
+/* ==================== MAIN STORY CAMPAIGN (CHÍNH TUYẾN) ==================== */
+
+.camp-chapters-strip {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 10px 2px 4px;
+  scrollbar-width: thin;
+}
+
+.camp-chapter-pill {
+  flex: 0 0 auto;
+  min-width: 195px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.camp-chapter-pill:hover {
+  transform: translateY(-1px);
+  border-color: rgba(250, 204, 21, 0.55);
+}
+
+.camp-chapter-pill.active {
+  background: linear-gradient(135deg, rgba(234, 179, 8, 0.22), rgba(15, 23, 42, 0.94));
+  border-color: #fde047;
+  box-shadow: 0 0 14px rgba(234, 179, 8, 0.22);
+}
+
+.camp-chapter-pill.locked {
+  opacity: 0.52;
+}
+
+.camp-nodes-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(78px, 1fr));
+  gap: 8px;
+}
+
+.camp-node-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 6px;
+  border-radius: 11px;
+  background: rgba(15, 23, 42, 0.86);
+  border: 1px solid rgba(148, 163, 184, 0.26);
+  color: #e2e8f0;
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.12s ease;
+}
+
+.camp-node-btn:hover {
+  transform: translateY(-1px);
+  border-color: rgba(250, 204, 21, 0.6);
+}
+
+.camp-node-btn.cleared {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(52, 211, 153, 0.55);
+  color: #a7f3d0;
+}
+
+.camp-node-btn.current {
+  background: rgba(245, 158, 11, 0.18);
+  border-color: #fbbf24;
+  box-shadow: 0 0 12px rgba(251, 191, 36, 0.28);
+}
+
+.camp-node-btn.selected {
+  outline: 2px solid #fde047;
+  outline-offset: 1px;
+}
+
+.camp-node-btn.milestone {
+  border-color: rgba(192, 132, 252, 0.7);
+}
+
+.camp-node-btn.boss {
+  border-color: rgba(244, 63, 94, 0.85);
+}
+
+.camp-node-btn.locked {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.camp-node-num {
+  font-size: 13px;
+  font-weight: 900;
+}
+
+.camp-node-cp {
+  font-size: 10px;
+  color: #94a3b8;
+  margin-top: 2px;
+}
+
+.camp-lanes-wrap {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.camp-lane-card {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(11, 9, 20, 0.82);
+  border: 1px solid rgba(248, 113, 113, 0.28);
+}
