@@ -298,6 +298,8 @@ MAX_PERK_SLOTS = 2
 MAX_PERK_LEVEL = 3
 # Stones needed to upgrade: Lv0->1 = 1 stone, Lv1->2 = 1 stone, Lv2->3 = 2 stones
 PERK_UPGRADE_COST: dict[int, int] = {1: 1, 2: 1, 3: 2}
+PERK_EQUIP_GOLD_COST: dict[int, int] = {1: 10_000, 2: 25_000, 3: 60_000}
+PERK_UNEQUIP_GOLD_COST = 5_000
 
 
 def get_rank_spec(kills: int, unlocked_tier: int | None = None) -> RankSpec:
@@ -767,6 +769,16 @@ async def equip_or_upgrade_perk(
                 f"(săn từ `/bosuutap` hoặc Rương Bang Hội `/banghoi`)."
             )
 
+        cost_gold = int(PERK_EQUIP_GOLD_COST.get(target_lv, 10_000))
+        new_gold = await mutate_currency_in_tx(
+            db,
+            user_id,
+            "gold",
+            -cost_gold,
+            reason=f"perk_{action.lower()}:{dragon_uid}:{perk_type}:lv{target_lv}",
+            ts=ts,
+        )
+
         await db.execute(
             "UPDATE player_perks SET amount = amount - ? WHERE user_id = ? AND perk_type = ?",
             (cost_stones, user_id, perk_type),
@@ -798,6 +810,8 @@ async def equip_or_upgrade_perk(
             "new_level": target_lv,
             "stones_spent": cost_stones,
             "stones_left": have - cost_stones,
+            "cost_gold": cost_gold,
+            "new_gold_balance": new_gold,
         }
     except Exception:
         if db.in_transaction:
@@ -811,10 +825,12 @@ async def unequip_dragon_perk(
     user_id: int,
     dragon_uid: str,
     slot_index: int,
+    now: int | None = None,
 ) -> dict[str, Any]:
-    """Remove a Dragon Perk from slot 1 or 2 and refund 1 stone back to player's inventory."""
+    """Remove a Dragon Perk from slot 1 or 2, charging a Gold fee and refunding 1 stone back to inventory."""
     if slot_index not in (1, 2):
         raise ValueError("Ô Ngọc phải là 1 hoặc 2.")
+    ts = int(now if now is not None else time.time())
 
     await db.execute("BEGIN IMMEDIATE")
     try:
@@ -836,6 +852,14 @@ async def unequip_dragon_perk(
 
         ptype = str(prow["perk_type"])
         plv = int(prow["perk_level"])
+        new_gold = await mutate_currency_in_tx(
+            db,
+            user_id,
+            "gold",
+            -PERK_UNEQUIP_GOLD_COST,
+            reason=f"perk_unequip:{dragon_uid}:s{slot_index}",
+            ts=ts,
+        )
         await db.execute(
             "DELETE FROM dragon_perks WHERE dragon_uid = ? AND slot_index = ?",
             (dragon_uid, slot_index),
@@ -854,6 +878,8 @@ async def unequip_dragon_perk(
             "old_level": plv,
             "refunded_stones": refund,
             "total_stones": new_amt,
+            "cost_gold": PERK_UNEQUIP_GOLD_COST,
+            "new_gold_balance": new_gold,
         }
     except Exception:
         if db.in_transaction:

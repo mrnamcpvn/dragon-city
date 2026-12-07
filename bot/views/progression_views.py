@@ -252,7 +252,7 @@ class PerkHubView(discord.ui.View):
             verb = "nâng cấp" if res["action"] == "UPGRADE" else "khảm"
             note = (
                 f"✅ Đã {verb} {res['perk_emoji']} **{res['perk_name']} Lv.{res['new_level']}** "
-                f"vào **Ô #{res['slot_index']}** của **{res['dragon_name']}** (-{res['stones_spent']} viên)!"
+                f"vào **Ô #{res['slot_index']}** của **{res['dragon_name']}** (-{res['stones_spent']} viên • -{res['cost_gold']:,} 🪙)!"
             )
             await self.refresh(interaction, note=note)
         except ValueError as exc:
@@ -268,7 +268,7 @@ class PerkHubView(discord.ui.View):
             )
             note = (
                 f"🔓 Đã tháo {res['perk_emoji']} **{res['perk_name']}** khỏi **Ô #{slot_index}** của **{res['dragon_name']}** "
-                f"(hoàn lại +{res['refunded_stones']} viên vào túi)!"
+                f"(-{res['cost_gold']:,} 🪙, hoàn lại +{res['refunded_stones']} viên vào túi)!"
             )
             await self.refresh(interaction, note=note)
         except ValueError as exc:

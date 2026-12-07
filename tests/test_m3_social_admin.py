@@ -43,19 +43,22 @@ async def test_recall_empower_summon_and_13_player_orb_trade(tmp_path: Path):
     try:
         await ensure_player(db, 5001, "Alice", now=t0)
         await ensure_player(db, 5002, "Bob", now=t0)
+        await apply_currency_delta(db, 5001, "gold", 30_000, "test_orbs_gold", now=t0)
+        await apply_currency_delta(db, 5002, "gold", 30_000, "test_orbs_gold", now=t0)
 
-        # Starter Alice has 2 dragons (#001 Lv4, #004 Lv4). Recall #004 -> +40 Orbs!
+        # Starter Alice has 2 dragons (#001 Lv4, #004 Lv4). Recall #004 -> +40 Orbs (costs 5,000 Gold)!
         dragons = await list_player_dragons(db, catalog, 5001)
         d004 = next(d for d in dragons if d["species_id"] == "004")
         d001 = next(d for d in dragons if d["species_id"] == "001")
         rec = await recall_dragon(db, catalog, 5001, d004["dragon_uid"])
         assert rec["orbs_gained"] == 40
+        assert rec["cost_gold"] == 5_000
 
         # Cannot recall last remaining dragon (#001)
         with pytest.raises(ValueError):
             await recall_dragon(db, catalog, 5001, d001["dragon_uid"])
 
-        # Grant 80 Orbs of #001 -> Empower #001 to 1★ (exact delta!)
+        # Grant 80 Orbs of #001 -> Empower #001 to 1★ (exact delta + 4,000 Gold!)
         await db.execute("BEGIN IMMEDIATE")
         await grant_orbs_in_tx(db, 5001, "001", 100)
         await grant_orbs_in_tx(db, 5001, "049", 50)
@@ -65,11 +68,13 @@ async def test_recall_empower_summon_and_13_player_orb_trade(tmp_path: Path):
         emp = await empower_dragon(db, catalog, 5001, d001["dragon_uid"])
         assert emp["new_stars"] == 1
         assert emp["remaining_orbs"] == 20
+        assert emp["cost_gold"] == 4_000
 
-        # Summon #004 from 40 Orbs into Hatchery
+        # Summon #004 from 40 Orbs into Hatchery (costs 10,000 Gold!)
         sum_res = await summon_dragon_from_orbs(db, catalog, 5001, "004", now=t0)
         assert sum_res["orbs_spent"] == 40
         assert sum_res["remaining_orbs"] == 0
+        assert sum_res["cost_gold"] == 10_000
 
         # Atomic Trade between Alice (gives 20x #049) & Bob (gives 20x #050) — 10,000 Gold anti-spam fee + 10% orb tax!
         await apply_currency_delta(db, 5001, "gold", 25_000, "test_trade_fee_seed", now=t0)
@@ -112,8 +117,24 @@ async def test_recall_empower_summon_and_13_player_orb_trade(tmp_path: Path):
             await recall_dragon(db, catalog, 5002, b1["dragon_uid"])
         await unequip_dragon_perk(db, catalog, 5002, b1["dragon_uid"], 1)
 
+        # Verify anti-exploit Gold sinks on Recall, Summon, Hatch, Breed, Empower & Perks
+        await db.execute("UPDATE players SET gold = 16000 WHERE user_id = 5002")
+        await db.commit()
         rec_bred = await recall_dragon(db, catalog, 5002, b1["dragon_uid"])
         assert rec_bred["orbs_gained"] >= 40
+        assert rec_bred["cost_gold"] == 5_000
+        # 16,000 - 5,000 = 11,000 -> Summon C (10,000) succeeds leaving 1,000 -> second Recall (5,000) blocked!
+        sum2 = await summon_dragon_from_orbs(db, catalog, 5002, "001", now=t0 + 1000)
+        assert sum2["cost_gold"] == 10_000
+        assert (await get_balances(db, 5002))["gold"] == 1_000
+        from bot.engine.breeding_engine import hatch_egg
+        from bot.engine.economy import InsufficientFundsError
+
+        hat = await hatch_egg(db, catalog, 5002, sum2["hatch_slot_id"], now=t0 + 5000)
+        assert hat["cost_gold"] == 1_000
+        assert (await get_balances(db, 5002))["gold"] == 0
+        with pytest.raises(InsufficientFundsError):
+            await recall_dragon(db, catalog, 5002, hat["dragon_uid"])
     finally:
         await db.close()
 

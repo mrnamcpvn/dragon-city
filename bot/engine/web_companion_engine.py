@@ -6,7 +6,7 @@ from typing import Any
 
 import aiosqlite
 
-from bot.engine.breeding_engine import MAX_BREEDING_PERK_BONUS, _build_breeding_candidates
+from bot.engine.breeding_engine import MAX_BREEDING_PERK_BONUS, _build_breeding_candidates, calc_breed_gold_cost
 from bot.engine.catalog import DragonSpecies, GameCatalog, RARITY_META
 from bot.engine.dragon_engine import list_player_dragons
 from bot.engine.perk_rank_engine import extract_breeding_perk_bonus
@@ -275,6 +275,7 @@ async def compute_smart_breeding_plan(
                         "parent2_reason": r2_reason,
                         "parent2_sprite": f"/assets/dragons/{sp2.id}_{sp2.slug}/lord.webp",
                         "chance_pct": round(prob * 100.0, 1),
+                        "breed_cost_gold": calc_breed_gold_cost(sp1.rarity, sp2.rarity),
                         "is_recipe": is_recipe,
                         "can_breed": can_breed,
                         "block_reason": block_reason,

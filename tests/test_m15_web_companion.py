@@ -142,6 +142,7 @@ async def test_web_smart_breeding_includes_under_lv4_and_direct_web_breed_syncs_
     t0 = int(time.time())
     try:
         await ensure_player(db, uid, "WebBreeder", now=t0)
+        await apply_currency_delta(db, uid, "gold", 25_000, "test_breed_gold", now=t0)
         # Seed a Lv.1 Sea Dragon (#002) and Lv.10 Ice Dragon (#006):
         # (#002 + #006 -> #020 Băng Hải Long, or #001 Lv4 + #002 Lv1 -> #016)
         u_sea = uuid.uuid4().hex

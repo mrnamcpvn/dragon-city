@@ -304,7 +304,7 @@ class SocialEventsCog(commands.Cog):
         try:
             res = await recall_dragon(self.bot.db, self.bot.catalog, interaction.user.id, d["dragon_uid"])
             await interaction.followup.send(
-                f"🔮 Đã phân rã **`#{d['species_id']}` {res['name_vi']}** → thu về **+{res['orbs_gained']} Mảnh** (Tổng hiện có: **{res['total_orbs']}** mảnh)!",
+                f"🔮 Đã phân rã **`#{d['species_id']}` {res['name_vi']}** (-{res['cost_gold']:,} 🪙) → thu về **+{res['orbs_gained']} Mảnh** (Tổng hiện có: **{res['total_orbs']}** mảnh)!",
                 ephemeral=True,
             )
         except ValueError as exc:
@@ -337,7 +337,7 @@ class SocialEventsCog(commands.Cog):
                 else ""
             )
             await interaction.followup.send(
-                content=f"⭐ **{interaction.user.display_name}** vừa nâng sao **`#{d['species_id']}` {res['name_vi']}** lên **{res['new_stars']}★** (-{res['orbs_spent']} mảnh{jk_note})!",
+                content=f"⭐ **{interaction.user.display_name}** vừa nâng sao **`#{d['species_id']}` {res['name_vi']}** lên **{res['new_stars']}★** (-{res['orbs_spent']} mảnh{jk_note} • -{res['cost_gold']:,} 🪙)!",
                 file=self.bot.renderer.discord_file(png, "empowered"),
             )
         except ValueError as exc:
@@ -357,7 +357,7 @@ class SocialEventsCog(commands.Cog):
             )
             await interaction.followup.send(
                 f"🥚 **{interaction.user.display_name}** vừa triệu hồi trứng **{res['name_vi']} ({res['rarity']})** "
-                f"(-{res['orbs_spent']} mảnh{jk_note}) vào **Ô Ấp #{res['slot_index']}**!"
+                f"(-{res['orbs_spent']} mảnh{jk_note} • -{res['cost_gold']:,} 🪙) vào **Ô Ấp #{res['slot_index']}**!"
             )
         except ValueError as exc:
             await interaction.followup.send(f"⚠️ {exc}", ephemeral=True)

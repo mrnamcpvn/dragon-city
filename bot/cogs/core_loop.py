@@ -296,9 +296,9 @@ class CoreLoopCog(commands.Cog):
                 else f"Pity: **{res['pity_after']}/10**"
             )
             hype = (
-                f"🔥🚨 **BÁO ĐỘNG HUYỀN THOẠI!** **{interaction.user.display_name}** vừa lai ra quả trứng bí ẩn thời gian **{hrs} giờ {mins:02d} phút**!! Cả server vào hóng nào!"
+                f"🔥🚨 **BÁO ĐỘNG HUYỀN THOẠI!** **{interaction.user.display_name}** vừa lai ra quả trứng bí ẩn thời gian **{hrs} giờ {mins:02d} phút**!! (-{res['cost_gold']:,} 🪙) Cả server vào hóng nào!"
                 if res["is_legendary_hype"]
-                else f"❤️ Đã đưa 2 rồng vào Hang Lai! Thời gian bí ẩn: **{hrs}h {mins:02d}p** • {pity_txt}."
+                else f"❤️ Đã đưa 2 rồng vào Hang Lai (-{res['cost_gold']:,} 🪙)! Thời gian bí ẩn: **{hrs}h {mins:02d}p** • {pity_txt}."
             ) + race_note
             await interaction.followup.send(
                 content=hype,

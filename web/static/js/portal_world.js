@@ -1340,8 +1340,9 @@
                 <div style="font-size:12.5px;color:#b6aec4;">
                   Mảnh hiện có: <b style="color:#f6d58e;">${s.own_orbs}</b>${s.usable_joker ? ` + <b style="color:#7dd3fc;">${s.usable_joker} Vạn Năng</b>` : ''} / <b>${s.cost_orbs}</b>
                 </div>
+                <div style="font-size:11.5px;color:#fde047;">Phí triệu hồi: <b>${fmtNum(s.cost_gold || 10000)} Vàng</b></div>
                 <button class="btn-rpg ${s.can_summon ? 'empower' : ''}" style="width:100%;" ${s.can_summon ? '' : 'disabled'} onclick="summonPortalDragon('${esc(s.species_id)}', this)">
-                  ${s.can_summon ? 'Triệu Hồi Vào Nhà Ấp' : `Còn thiếu ${Math.max(0, s.cost_orbs - s.own_orbs - s.usable_joker)} Mảnh`}
+                  ${s.can_summon ? `Triệu Hồi • ${fmtCompact(s.cost_gold || 10000)} Vàng` : `Còn thiếu ${Math.max(0, s.cost_orbs - s.own_orbs - s.usable_joker)} Mảnh`}
                 </button>
               </div>
             </div>`).join('')
@@ -1417,7 +1418,7 @@
       const emp = d.empower_info;
       const empHave = emp.own_orbs + (emp.usable_joker || 0);
       const empMain = emp.next_star === null ? 'MAX 5★' : `Lên ${emp.next_star}★`;
-      const empSub = emp.next_star === null ? 'Tối đa' : `${empHave}/${emp.orb_cost} mảnh`;
+      const empSub = emp.next_star === null ? 'Tối đa' : `${empHave}/${emp.orb_cost} mảnh • ${fmtCompact(emp.gold_cost || 0)}🪙`;
 
       const fc = d.feed_costs;
       const lcap = Number(d.level_cap || 40);
@@ -1497,7 +1498,7 @@
               <button class="dc-util-btn" onclick="openDragonArmoryModal('${esc(d.dragon_uid)}', 'tempering')">🔥<span>Huyết Mạch</span></button>
               <button class="dc-util-btn" onclick="openDragonArmoryModal('${esc(d.dragon_uid)}', 'overview')">${SVG.spark}<span>Bậc &amp; Ngọc</span></button>
               <button class="dc-util-btn" onclick="openDragonHabitatModal('${esc(d.dragon_uid)}')">${SVG.home}<span>Chuồng</span></button>
-              <button class="dc-util-btn danger" onclick="recallPortalDragon('${esc(d.dragon_uid)}', this)">${SVG.recall}<span>Phân Rã</span></button>
+              <button class="dc-util-btn danger" title="Phân rã nhận +${d.recall_orbs} Mảnh (Phí ${fmtNum(d.recall_cost_gold || 5000)} Vàng)" onclick="recallPortalDragon('${esc(d.dragon_uid)}', this)">${SVG.recall}<span>Phân Rã</span></button>
             </div>
           </div>
         </div>`;
@@ -1548,7 +1549,8 @@
     const dObj = DRAGONS_FULL?.dragons?.find(x => x.dragon_uid === dragonUid);
     const dName = dObj ? dObj.name_display : 'con rồng này';
     const orbs = dObj ? dObj.recall_orbs : 40;
-    if (!confirm(`⚠️ Xác nhận PHÂN RÃ ${dName} để nhận +${orbs} Mảnh Rồng?\nCon rồng này sẽ biến mất vĩnh viễn!`)) return;
+    const goldCost = dObj ? (dObj.recall_cost_gold || 5000) : 5000;
+    if (!confirm(`⚠️ Xác nhận PHÂN RÃ ${dName} (tốn ${fmtNum(goldCost)} Vàng) để nhận +${orbs} Mảnh Rồng?\nCon rồng này sẽ biến mất vĩnh viễn!`)) return;
     const res = await apiJson(`/api/portal/me/dragons/${dragonUid}/recall`, { method: 'POST' });
     if (!res.ok) { toast(res.error || 'Phân rã thất bại', false); return; }
     burst(btn, '🔮', 12);

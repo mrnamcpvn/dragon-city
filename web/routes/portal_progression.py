@@ -17,7 +17,7 @@ from bot.engine.collection_engine import (
 )
 from bot.engine.dragon_engine import calc_dragon_power
 from bot.engine.economy import InsufficientFundsError
-from bot.engine.empower_engine import SUMMON_ORB_COSTS, get_player_orbs
+from bot.engine.empower_engine import SUMMON_ORB_COSTS, calc_summon_gold_cost, get_player_orbs
 from bot.engine.endgame_engine import (
     MAX_SHRINE_LEVEL,
     SHRINE_GOLD_MILESTONE_STEP,
@@ -41,8 +41,10 @@ from bot.engine.lookup_engine import get_dragon_lookup_info
 from bot.engine.perk_rank_engine import (
     MAX_PERK_LEVEL,
     MAX_PERK_SLOTS,
+    PERK_EQUIP_GOLD_COST,
     PERK_ORDER,
     PERK_SPECS,
+    PERK_UNEQUIP_GOLD_COST,
     PERK_UPGRADE_COST,
     RANK_MAJOR_TIERS,
     apply_rank_and_perk_stats,
@@ -230,6 +232,7 @@ async def api_portal_dragon_inspect(request: Request, dragon_uid: str) -> JSONRe
                     "current_pct": int(round(perk_value(pt, plv) * 100)),
                     "can_upgrade": plv < MAX_PERK_LEVEL and perk_bag.get(pt, 0) >= PERK_UPGRADE_COST.get(plv + 1, 99),
                     "next_cost": PERK_UPGRADE_COST.get(plv + 1, 0) if plv < MAX_PERK_LEVEL else 0,
+                    "unequip_gold_cost": PERK_UNEQUIP_GOLD_COST,
                 }
             )
 
@@ -255,6 +258,7 @@ async def api_portal_dragon_inspect(request: Request, dragon_uid: str) -> JSONRe
                     "bag_amount": int(perk_bag.get(pt, 0)),
                     "equipped_level": cur_lv,
                     "next_cost": cost_needed,
+                    "gold_cost": int(PERK_EQUIP_GOLD_COST.get(cur_lv + 1, 0)) if cur_lv < MAX_PERK_LEVEL else 0,
                     "action_label": "MAX Lv.3" if cur_lv >= MAX_PERK_LEVEL else ("Nâng Lv." + str(cur_lv + 1) if eq else "Khảm Mới"),
                     "can_act": can_act,
                 }
@@ -548,7 +552,7 @@ async def api_portal_equip_perk(request: Request, dragon_uid: str) -> JSONRespon
         {
             "ok": True,
             **res,
-            "message": f"{res['perk_emoji']} Đã {act_txt} {res['perk_name']} Lv.{res['new_level']} cho {res['dragon_name']}!",
+            "message": f"{res['perk_emoji']} Đã {act_txt} {res['perk_name']} Lv.{res['new_level']} cho {res['dragon_name']} (-{res['cost_gold']:,} 🪙)!",
         }
     )
 
@@ -573,7 +577,7 @@ async def api_portal_unequip_perk(request: Request, dragon_uid: str) -> JSONResp
         {
             "ok": True,
             **res,
-            "message": f"{res['perk_emoji']} Đã tháo {res['perk_name']} khỏi Ô #{slot_index} (hoàn +1 viên vào túi)!",
+            "message": f"{res['perk_emoji']} Đã tháo {res['perk_name']} khỏi Ô #{slot_index} (-{res['cost_gold']:,} 🪙, hoàn +1 viên vào túi)!",
         }
     )
 
@@ -768,6 +772,7 @@ async def api_portal_progression(request: Request) -> JSONResponse:
                     "sprite": _sprite_url(sp.id, sp.slug, "lord"),
                     "amount": int(amt),
                     "summon_cost": int(SUMMON_ORB_COSTS[sp.rarity]),
+                    "summon_gold_cost": calc_summon_gold_cost(sp.rarity),
                 }
             )
 

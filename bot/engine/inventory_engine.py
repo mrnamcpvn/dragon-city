@@ -9,7 +9,7 @@ from bot.engine.alliance_engine import ALLIANCES_BY_ID
 from bot.engine.alliance_roles import ROLE_SPECS, get_member_role
 from bot.engine.battle_engine import get_arena_energy
 from bot.engine.catalog import GameCatalog, RARITY_META
-from bot.engine.empower_engine import SUMMON_ORB_COSTS, get_player_orbs
+from bot.engine.empower_engine import SUMMON_ORB_COSTS, calc_summon_gold_cost, get_player_orbs
 from bot.engine.joker_engine import (
     calc_max_joker_usable,
     get_player_joker_orbs,
@@ -124,6 +124,7 @@ async def get_player_inventory_snapshot(
                 "elements_emoji": "".join(catalog.elements[e].emoji for e in sp.elements),
                 "amount": amt,
                 "summon_cost": need,
+                "summon_gold_cost": calc_summon_gold_cost(sp.rarity),
                 "usable_joker": usable_jk,
                 "can_summon": can_summon_direct or can_summon_with_joker,
                 "needs_joker_for_summon": can_summon_with_joker,

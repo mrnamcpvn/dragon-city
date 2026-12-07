@@ -471,12 +471,13 @@
           <h4 style="color:#fde047; margin-bottom:6px;">⭐ Chi Phí Nâng Sao (Empower)</h4>
           <div class="tbl-wrap">
             <table>
-              <thead><tr><th>Mốc Sao</th><th>Mảnh Cần</th><th>Tăng HP/ATK</th><th>Joker (Thường / T7-CN)</th></tr></thead>
+              <thead><tr><th>Mốc Sao</th><th>Mảnh Cần</th><th>Phí Vàng (C → H)</th><th>Tăng HP/ATK</th><th>Joker (Thường / T7-CN)</th></tr></thead>
               <tbody>
                 {% for e in wiki.empower_rows %}
                 <tr>
                   <td><strong>{{ "★" * e.star }} ({{ e.star }}★)</strong></td>
                   <td>{{ e.cost }} mảnh</td>
+                  <td>{{ "{:,}".format(e.gold_min) }} → {{ "{:,}".format(e.gold_max) }} 🪙</td>
                   <td style="color:var(--emerald); font-weight:800;">+{{ e.mult_pct }}%</td>
                   <td>{{ e.weekday_joker }} / <strong style="color:var(--gold);">{{ e.happy_joker }}</strong></td>
                 </tr>
@@ -486,15 +487,17 @@
           </div>
         </div>
         <div>
-          <h4 style="color:#7dd3fc; margin-bottom:6px;">🥚 Chi Phí Triệu Hồi (Summon)</h4>
+          <h4 style="color:#7dd3fc; margin-bottom:6px;">🥚 Chi Phí Triệu Hồi &amp; Phân Rã</h4>
           <div class="tbl-wrap">
             <table>
-              <thead><tr><th>Bậc Hiếm</th><th>Mảnh Cần</th><th>Joker (Thường / T7-CN)</th></tr></thead>
+              <thead><tr><th>Bậc Hiếm</th><th>Mảnh Cần</th><th>Phí Triệu Hồi</th><th>Phí Phân Rã</th><th>Joker (Thường / T7-CN)</th></tr></thead>
               <tbody>
                 {% for s in wiki.summon_rows %}
                 <tr>
                   <td><span class="pill" style="background:{{ s.color }}; color:#090d1a;">{{ s.name_vi }} ({{ s.rarity }})</span></td>
                   <td><strong>{{ s.cost }}</strong> mảnh</td>
+                  <td>{{ "{:,}".format(s.cost_gold) }} 🪙</td>
+                  <td>{{ "{:,}".format(s.recall_gold) }} 🪙</td>
                   <td>{{ s.weekday_joker }} / <strong style="color:var(--gold);">{{ s.happy_joker }}</strong></td>
                 </tr>
                 {% endfor %}

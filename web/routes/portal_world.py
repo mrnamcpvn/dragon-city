@@ -34,7 +34,10 @@ from bot.engine.dragon_engine import (
 from bot.engine.economy import InsufficientFundsError
 from bot.engine.empower_engine import (
     SUMMON_ORB_COSTS,
+    calc_empower_gold_cost,
+    calc_recall_gold_cost,
     calc_recall_orbs,
+    calc_summon_gold_cost,
     empower_dragon,
     get_player_orbs,
     recall_dragon,
@@ -734,6 +737,7 @@ async def api_portal_dragons_full(request: Request) -> JSONResponse:
                     ],
                     "habitat_info": hab_map.get(int(d["habitat_id"])) if d["habitat_id"] else None,
                     "recall_orbs": calc_recall_orbs(lv),
+                    "recall_cost_gold": calc_recall_gold_cost(sp.rarity),
                     "feed_costs": {
                         "plus_1": total_food_cost(lv, 1, level_cap=lcap),
                         "plus_5": feed_5,
@@ -745,6 +749,7 @@ async def api_portal_dragons_full(request: Request) -> JSONResponse:
                     "empower_info": {
                         "next_star": next_star,
                         "orb_cost": orb_cost,
+                        "gold_cost": calc_empower_gold_cost(sp.rarity, next_star) if next_star is not None else 0,
                         "own_orbs": own_orbs,
                         "usable_joker": usable_joker,
                         "joker_pool": int(joker_map.get(sp.rarity, 0)),
@@ -774,6 +779,7 @@ async def api_portal_dragons_full(request: Request) -> JSONResponse:
                     "joker_pool": joker_pool,
                     "usable_joker": usable_joker,
                     "cost_orbs": cost,
+                    "cost_gold": calc_summon_gold_cost(sp.rarity),
                     "can_summon": (own_orbs + usable_joker) >= cost,
                 }
             )
@@ -874,7 +880,7 @@ async def api_portal_empower_dragon(request: Request, dragon_uid: str) -> JSONRe
             "ok": True,
             **res,
             "sprite": _sprite_url(sp.id, sp.slug, "lord"),
-            "message": f"⭐ CHÚC MỪNG! {res['name_vi']} đã thăng lên {res['new_stars']}★{joker_note}!",
+            "message": f"⭐ CHÚC MỪNG! {res['name_vi']} đã thăng lên {res['new_stars']}★{joker_note} (-{res['cost_gold']:,} 🪙)!",
         }
     )
 
@@ -936,7 +942,7 @@ async def api_portal_recall_dragon(request: Request, dragon_uid: str) -> JSONRes
         {
             "ok": True,
             **res,
-            "message": f"♻️ Đã phân rã {res['name_vi']} nhận +{res['orbs_gained']} Mảnh (Tổng: {res['total_orbs']})!",
+            "message": f"♻️ Đã phân rã {res['name_vi']} (-{res['cost_gold']:,} 🪙) nhận +{res['orbs_gained']} Mảnh (Tổng: {res['total_orbs']})!",
         }
     )
 
@@ -960,7 +966,7 @@ async def api_portal_summon_dragon(request: Request) -> JSONResponse:
         {
             "ok": True,
             **res,
-            "message": f"🔮 Triệu hồi thành công Trứng #{res['species_id']} {res['name_vi']} vào Ô Ấp #{res['slot_index']}!",
+            "message": f"🔮 Triệu hồi thành công Trứng #{res['species_id']} {res['name_vi']} (-{res['cost_gold']:,} 🪙) vào Ô Ấp #{res['slot_index']}!",
         }
     )
 

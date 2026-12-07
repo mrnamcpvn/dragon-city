@@ -26,7 +26,12 @@ from bot.engine.catalog import (
 )
 from bot.engine.collection_engine import COLLECTION_SETS, format_collection_rewards
 from bot.engine.dungeon_engine import DUNGEON_WINGS, WING_ORDER
-from bot.engine.empower_engine import SUMMON_ORB_COSTS
+from bot.engine.empower_engine import (
+    RECALL_GOLD_COSTS,
+    SUMMON_GOLD_COSTS,
+    SUMMON_ORB_COSTS,
+    calc_empower_gold_cost,
+)
 from bot.engine.expedition_engine import EXPEDITION_ZONES, ZONE_ORDER
 from bot.engine.joker_engine import JOKER_HAPPY_HOUR_MAX, JOKER_NORMAL_RATIO
 from bot.engine.perk_rank_engine import (
@@ -188,6 +193,8 @@ def build_wiki_context(catalog: GameCatalog) -> dict[str, Any]:
         {
             "star": st,
             "cost": EMPOWER_ORB_COSTS[st],
+            "gold_min": calc_empower_gold_cost("C", st),
+            "gold_max": calc_empower_gold_cost("H", st),
             "mult_pct": int(round((STAR_MULTIPLIER[st] - 1.0) * 100)),
             "weekday_joker": int(EMPOWER_ORB_COSTS[st] * JOKER_NORMAL_RATIO),
             "happy_joker": min(JOKER_HAPPY_HOUR_MAX, EMPOWER_ORB_COSTS[st] - 1),
@@ -200,6 +207,8 @@ def build_wiki_context(catalog: GameCatalog) -> dict[str, Any]:
             "name_vi": RARITY_META[rar]["name_vi"],
             "color": RARITY_META[rar]["color"],
             "cost": SUMMON_ORB_COSTS[rar],
+            "cost_gold": SUMMON_GOLD_COSTS[rar],
+            "recall_gold": RECALL_GOLD_COSTS[rar],
             "weekday_joker": int(SUMMON_ORB_COSTS[rar] * JOKER_NORMAL_RATIO),
             "happy_joker": min(JOKER_HAPPY_HOUR_MAX, SUMMON_ORB_COSTS[rar] - 1),
         }

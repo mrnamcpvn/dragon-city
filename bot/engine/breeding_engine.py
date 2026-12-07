@@ -26,6 +26,36 @@ RARITY_FREE_WEIGHTS: dict[str, float] = {
 
 MAX_BREEDING_PERK_BONUS: float = 0.50
 
+BREED_GOLD_BY_RARITY: dict[str, int] = {
+    "C": 1_000,
+    "R": 2_500,
+    "VR": 5_000,
+    "E": 10_000,
+    "L": 20_000,
+    "M": 30_000,
+    "H": 45_000,
+}
+
+HATCH_GOLD_BY_RARITY: dict[str, int] = {
+    "C": 1_000,
+    "R": 2_500,
+    "VR": 5_000,
+    "E": 10_000,
+    "L": 20_000,
+    "M": 35_000,
+    "H": 50_000,
+}
+
+
+def calc_breed_gold_cost(p1_rarity: str, p2_rarity: str) -> int:
+    c1 = int(BREED_GOLD_BY_RARITY.get(p1_rarity, 1_000))
+    c2 = int(BREED_GOLD_BY_RARITY.get(p2_rarity, 1_000))
+    return max(1_000, int(round(((c1 + c2) / 2.0) / 500.0) * 500))
+
+
+def calc_hatch_gold_cost(rarity: str) -> int:
+    return int(HATCH_GOLD_BY_RARITY.get(rarity, 1_000))
+
 
 def calc_speedup_gem_cost(remaining_seconds: int) -> int:
     """Proportional Gem speed-up cost: 1 Gem per 30 minutes (2 Gems/hour), min 1 Gem, cap 40 Gems."""
@@ -241,6 +271,10 @@ async def start_breeding(
 
         sp1 = catalog.dragons[r1["species_id"]]
         sp2 = catalog.dragons[r2["species_id"]]
+        breed_cost_gold = calc_breed_gold_cost(sp1.rarity, sp2.rarity)
+        new_gold = await mutate_currency_in_tx(
+            db, user_id, "gold", -breed_cost_gold, reason=f"breed:{sp1.id}x{sp2.id}", ts=ts
+        )
         pity = int(prow["pity_breed"])
         rp_map = await get_dragons_rank_perk_map(db, [parent1_uid, parent2_uid])
         breed_perk_bonus = min(
@@ -323,6 +357,8 @@ async def start_breeding(
             "is_legendary_hype": duration_sec >= 50_400,
             "pity_after": new_pity,
             "triggered_pity": triggered_pity,
+            "cost_gold": breed_cost_gold,
+            "new_gold_balance": new_gold,
             # Internal metadata for tests / logging only (UI hides this until hatch!)
             "_hidden_species_id": result_sp.id,
             "_hidden_shiny": is_shiny,
@@ -490,6 +526,10 @@ async def hatch_egg(
 
         sp = catalog.dragons[row["result_species_id"] if "result_species_id" in row.keys() else row["species_id"]]
         is_shiny = bool(row["is_shiny"])
+        hatch_cost_gold = calc_hatch_gold_cost(sp.rarity)
+        new_gold = await mutate_currency_in_tx(
+            db, user_id, "gold", -hatch_cost_gold, reason=f"hatch:{sp.id}", ts=ts
+        )
 
         # Auto-find compatible habitat with space (or honor target_habitat_id)
         chosen_hab_id: int | None = None
@@ -529,6 +569,8 @@ async def hatch_egg(
             "is_shiny": is_shiny,
             "habitat_id": chosen_hab_id,
             "placed_in_storage": chosen_hab_id is None,
+            "cost_gold": hatch_cost_gold,
+            "new_gold_balance": new_gold,
         }
     except Exception:
         if db.in_transaction:
@@ -602,6 +644,7 @@ async def get_breeding_and_hatchery_state(
                 "progress_pct": int((total_sec - rem_sec) / total_sec * 100),
                 "ready": rem_sec == 0,
                 "speedup_gems": calc_speedup_gem_cost(rem_sec),
+                "hatch_cost_gold": calc_hatch_gold_cost(sp.rarity),
             }
         )
 

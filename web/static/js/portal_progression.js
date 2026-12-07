@@ -228,7 +228,7 @@
               <div style="font-weight:900;color:#fde047;font-size:13px;">${esc(pk.emoji)} ${esc(pk.name_vi)} • Lv.${pk.perk_level}/3</div>
               <div style="font-size:11.5px;color:#34d399;">${esc(pk.value_label)} ${pk.current_pct}%</div>
             </div>
-            <button class="btn-rpg recall" onclick="unequipPortalPerk('${esc(d.dragon_uid)}', ${slotIdx}, this)">Tháo (+1 viên)</button>
+            <button class="btn-rpg recall" onclick="unequipPortalPerk('${esc(d.dragon_uid)}', ${slotIdx}, this)">Tháo (-${fmtCompact(pk.unequip_gold_cost || 5000)}🪙 • +1 viên)</button>
           </div>`;
       }).join('');
 
@@ -236,9 +236,9 @@
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 9px;border-radius:10px;background:rgba(15,23,42,0.75);margin-bottom:6px;">
           <div>
             <div style="font-weight:800;font-size:12.5px;color:#f8fafc;">${esc(pk.emoji)} ${esc(pk.name_vi)} <span style="color:#7dd3fc;">(Túi: ${pk.bag_amount})</span></div>
-            <div style="font-size:11px;color:#94a3b8;">${pk.equipped_level ? `Đang gắn Lv.${pk.equipped_level}` : 'Chưa khảm'} • Cần ${pk.next_cost || '-'} viên</div>
+            <div style="font-size:11px;color:#94a3b8;">${pk.equipped_level ? `Đang gắn Lv.${pk.equipped_level}` : 'Chưa khảm'} • Cần ${pk.next_cost || '-'} viên${pk.gold_cost ? ` • ${fmtCompact(pk.gold_cost)}🪙` : ''}</div>
           </div>
-          <button class="btn-rpg empower" ${pk.can_act ? '' : 'disabled'} onclick="equipPortalPerk('${esc(d.dragon_uid)}', '${esc(pk.perk_type)}', this)">${esc(pk.action_label)}</button>
+          <button class="btn-rpg empower" ${pk.can_act ? '' : 'disabled'} onclick="equipPortalPerk('${esc(d.dragon_uid)}', '${esc(pk.perk_type)}', this)">${esc(pk.action_label)}${pk.gold_cost ? ` (${fmtCompact(pk.gold_cost)}🪙)` : ''}</button>
         </div>`).join('');
 
       const trainingBanner = tr

@@ -589,9 +589,9 @@ async def api_portal_start_breed(request: Request) -> JSONResponse:
     p1_name = sp1.name_vi if sp1 else res["parent1_species"]
     p2_name = sp2.name_vi if sp2 else res["parent2_species"]
     msg = (
-        f"🔥 BÁO ĐỘNG HUYỀN THOẠI! Đã đưa {p1_name} ❤️ {p2_name} vào Hang Lai #{res['slot_index']} ({time_txt})!"
+        f"🔥 BÁO ĐỘNG HUYỀN THOẠI! Đã đưa {p1_name} ❤️ {p2_name} vào Hang Lai #{res['slot_index']} ({time_txt}, -{res['cost_gold']:,} 🪙)!"
         if res["is_legendary_hype"]
-        else f"❤️ Đã đưa {p1_name} ❤️ {p2_name} vào Hang Lai #{res['slot_index']}! Thời gian bí ẩn: {time_txt} (Pity: {res['pity_after']}/10). Vào Discord /aptrung để theo dõi & thu trứng!"
+        else f"❤️ Đã đưa {p1_name} ❤️ {p2_name} vào Hang Lai #{res['slot_index']} (-{res['cost_gold']:,} 🪙)! Thời gian bí ẩn: {time_txt} (Pity: {res['pity_after']}/10). Vào Discord /aptrung để theo dõi & thu trứng!"
     )
     return JSONResponse(
         {
@@ -708,6 +708,7 @@ async def api_portal_hatch_egg(request: Request, slot_id: int) -> JSONResponse:
             "rarity_color": rmeta["color"],
             "is_shiny": bool(res["is_shiny"]),
             "placed_in_storage": bool(res["placed_in_storage"]),
+            "cost_gold": int(res["cost_gold"]),
             "location_text": loc_txt,
             "elements": [
                 {"emoji": catalog.elements[e].emoji, "name_vi": catalog.elements[e].name_vi, "color": catalog.elements[e].color}
@@ -715,7 +716,7 @@ async def api_portal_hatch_egg(request: Request, slot_id: int) -> JSONResponse:
             ],
             "sprite_baby": f"/assets/dragons/{sp.id}_{sp.slug}/baby.webp",
             "sprite_lord": f"/assets/dragons/{sp.id}_{sp.slug}/lord.webp",
-            "message": f"🐣 Chúc mừng nở ra #{sp.id} {sp.name_vi} ({sp.rarity}){' ✨ SHINY!' if res['is_shiny'] else ''} — {loc_txt}",
+            "message": f"🐣 Chúc mừng nở ra #{sp.id} {sp.name_vi} ({sp.rarity}){' ✨ SHINY!' if res['is_shiny'] else ''} (-{res['cost_gold']:,} 🪙) — {loc_txt}",
         }
     )
 

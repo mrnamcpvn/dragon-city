@@ -330,7 +330,7 @@ class _QuickSummonSelect(discord.ui.Select):
                     label=f"Triệu hồi #{o['species_id']} {o['name_vi']} ({o['rarity']})"[:100],
                     value=o["species_id"],
                     emoji=RARITY_ICON.get(o["rarity"], "🥚"),
-                    description=f"Dùng {o['amount']}/{o['summon_cost']} mảnh{jk_hint} → vào Nhà Ấp ngay!"[:100],
+                    description=f"Dùng {o['amount']}/{o['summon_cost']} mảnh{jk_hint} + {o.get('summon_gold_cost', 10000):,} 🪙"[:100],
                 )
             )
         super().__init__(placeholder="🥚 Triệu Hồi Nhanh loài đã đủ mảnh...", options=options, row=2)
@@ -348,7 +348,7 @@ class _QuickSummonSelect(discord.ui.Select):
             )
             note = (
                 f"🥚 Đã triệu hồi trứng **{res['name_vi']} ({res['rarity']})** "
-                f"(-{res['orbs_spent']} mảnh{jk_note}) vào **Ô Ấp #{res['slot_index']}**!"
+                f"(-{res['orbs_spent']} mảnh{jk_note} • -{res['cost_gold']:,} 🪙) vào **Ô Ấp #{res['slot_index']}**!"
             )
             await view.refresh(interaction, note=note)
         except ValueError as exc:

@@ -23,6 +23,59 @@ SUMMON_ORB_COSTS: dict[str, int] = {
     "H": 200,
 }
 
+# Gold sinks preventing free Recall <-> Summon <-> Hatch infinite loops
+RECALL_GOLD_COSTS: dict[str, int] = {
+    "C": 5_000,
+    "R": 8_000,
+    "VR": 15_000,
+    "E": 25_000,
+    "L": 40_000,
+    "M": 60_000,
+    "H": 90_000,
+}
+
+SUMMON_GOLD_COSTS: dict[str, int] = {
+    "C": 10_000,
+    "R": 18_000,
+    "VR": 30_000,
+    "E": 50_000,
+    "L": 85_000,
+    "M": 130_000,
+    "H": 200_000,
+}
+
+EMPOWER_BASE_GOLD_BY_STAR: dict[int, int] = {
+    1: 8_000,
+    2: 18_000,
+    3: 35_000,
+    4: 70_000,
+    5: 130_000,
+}
+
+EMPOWER_RARITY_GOLD_MULT: dict[str, float] = {
+    "C": 0.5,
+    "R": 0.75,
+    "VR": 1.0,
+    "E": 1.4,
+    "L": 2.0,
+    "M": 2.8,
+    "H": 3.5,
+}
+
+
+def calc_recall_gold_cost(rarity: str) -> int:
+    return int(RECALL_GOLD_COSTS.get(rarity, 5_000))
+
+
+def calc_summon_gold_cost(rarity: str) -> int:
+    return int(SUMMON_GOLD_COSTS.get(rarity, 10_000))
+
+
+def calc_empower_gold_cost(rarity: str, target_star: int) -> int:
+    base = int(EMPOWER_BASE_GOLD_BY_STAR.get(int(target_star), 8_000))
+    mult = float(EMPOWER_RARITY_GOLD_MULT.get(rarity, 1.0))
+    return max(1_000, int(round((base * mult) / 500.0) * 500))
+
 TRADE_FEE_GOLD = 10_000
 ORB_TAX_RATE = 0.10
 ORB_VIP_TAX_RATE = 0.05
@@ -105,8 +158,10 @@ async def recall_dragon(
     catalog: GameCatalog,
     user_id: int,
     dragon_uid: str,
+    now: int | None = None,
 ) -> dict[str, Any]:
-    """Recall (dismantle) a duplicate IDLE dragon into Orbs. Protects the player's last remaining dragon."""
+    """Recall (dismantle) a duplicate IDLE dragon into Orbs, charging a Gold service fee."""
+    ts = int(now if now is not None else time.time())
     await db.execute("BEGIN IMMEDIATE")
     try:
         cnt_cur = await db.execute("SELECT COUNT(*) FROM player_dragons WHERE user_id = ?", (user_id,))
@@ -146,6 +201,10 @@ async def recall_dragon(
             raise ValueError("Rồng đang trong Chuồng Lai (`/lai`), không thể phân rã.")
 
         sp = catalog.dragons[row["species_id"]]
+        cost_gold = calc_recall_gold_cost(sp.rarity)
+        new_gold = await mutate_currency_in_tx(
+            db, user_id, "gold", -cost_gold, reason=f"recall:{sp.id}:{dragon_uid}", ts=ts
+        )
         orbs = calc_recall_orbs(int(row["level"]))
         await db.execute(
             "DELETE FROM breeding_slots WHERE claimed = 1 AND (parent1_uid = ? OR parent2_uid = ?)",
@@ -159,6 +218,8 @@ async def recall_dragon(
             "name_vi": sp.name_vi,
             "orbs_gained": orbs,
             "total_orbs": total_orbs,
+            "cost_gold": cost_gold,
+            "new_gold_balance": new_gold,
         }
     except Exception:
         if db.in_transaction:
@@ -192,7 +253,12 @@ async def empower_dragon(
         next_star = cur_stars + 1
         cost_orbs = EMPOWER_ORB_COSTS[next_star]
         sp = catalog.dragons[row["species_id"]]
-        spend = await deduct_orbs_with_joker_in_tx(db, user_id, sp.id, sp.rarity, cost_orbs, now=now)
+        cost_gold = calc_empower_gold_cost(sp.rarity, next_star)
+        ts = int(now if now is not None else time.time())
+        spend = await deduct_orbs_with_joker_in_tx(db, user_id, sp.id, sp.rarity, cost_orbs, now=ts)
+        new_gold = await mutate_currency_in_tx(
+            db, user_id, "gold", -cost_gold, reason=f"empower:{sp.id}:s{next_star}", ts=ts
+        )
 
         await db.execute(
             "UPDATE player_dragons SET stars = ? WHERE dragon_uid = ?",
@@ -209,6 +275,8 @@ async def empower_dragon(
             "joker_orbs_used": spend["joker_spent"],
             "happy_hour": spend["happy_hour"],
             "remaining_orbs": spend["remaining_real"],
+            "cost_gold": cost_gold,
+            "new_gold_balance": new_gold,
         }
     except Exception:
         if db.in_transaction:
@@ -247,6 +315,10 @@ async def summon_dragon_from_orbs(
             raise ValueError(f"Nhà Ấp Trứng đã đầy ({len(used)}/{max_hatch}). Hãy nở bớt trứng trước!")
 
         spend = await deduct_orbs_with_joker_in_tx(db, user_id, sp.id, sp.rarity, cost_orbs, now=ts)
+        cost_gold = calc_summon_gold_cost(sp.rarity)
+        new_gold = await mutate_currency_in_tx(
+            db, user_id, "gold", -cost_gold, reason=f"summon:{sp.id}", ts=ts
+        )
         vip_lv = await get_player_vip_level(db, user_id)
         hatch_sec = apply_vip_time(max(300, sp.hatch_seconds // 2), vip_lv)
         ins = await db.execute(
@@ -268,6 +340,8 @@ async def summon_dragon_from_orbs(
             "joker_orbs_used": spend["joker_spent"],
             "happy_hour": spend["happy_hour"],
             "remaining_orbs": spend["remaining_real"],
+            "cost_gold": cost_gold,
+            "new_gold_balance": new_gold,
             "hatch_seconds": hatch_sec,
         }
     except Exception:
