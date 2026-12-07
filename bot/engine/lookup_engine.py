@@ -16,7 +16,6 @@ from bot.engine.world_boss_engine import BOSS_ROTATION
 
 OBTAIN_METHOD_VI: dict[str, str] = {
     "starter": "🎁 Rồng khởi đầu miễn phí",
-    "shop_gold": "🏪 Mua trực tiếp trong `/muarong` bằng Vàng",
     "breeding": "🥚 Lai tạo tại Hang Lai (`/lai`)",
     "breeding_pure": "✨ Lai tạo hiếm (gắn 🥚 Ngọc Lai Tạo để tăng mạnh tỉ lệ!)",
     "wild_spawn": "🕸️ Săn Rồng Lạc ngẫu nhiên trong kênh chat",
@@ -136,7 +135,11 @@ def get_dragon_lookup_info(catalog: GameCatalog, species_id: str) -> dict[str, A
         if sp.id in z.orb_pool:
             drop_sources.append(f"🧭 Thám Hiểm (`/thamhiem`): {z.emoji} **{z.name_vi}**")
 
-    obtain_lines = [OBTAIN_METHOD_VI.get(m, m) for m in sp.obtain_methods]
+    obtain_lines = [
+        OBTAIN_METHOD_VI.get(m, m)
+        for m in sp.obtain_methods
+        if m not in ("shop_gold", "gold_shop", "gold_shop_island2", "gold_shop_island3")
+    ]
     if f"🔮 Triệu hồi từ Mảnh Rồng (`/trieuhoi`)" not in obtain_lines:
         obtain_lines.append(f"🔮 Triệu hồi bằng **{SUMMON_ORB_COSTS[sp.rarity]} Mảnh** (`/trieuhoi`)")
     obtain_lines.append("🏪 Mua lại từ người chơi khác trên Chợ (`/trade`)")

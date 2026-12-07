@@ -33,7 +33,7 @@ async def test_combat_rank_and_perks_progression(tmp_path: Path):
     db = await open_db(tmp_path / "m10.db")
     try:
         await ensure_player(db, 1001, "Nam", now=1700000000)
-        await apply_currency_delta(db, 1001, "gold", 100_000, "test_perk_gold", now=1700000001)
+        await apply_currency_delta(db, 1001, "gold", 600_000, "test_perk_gold", now=1700000001)
         dragons = await list_player_dragons(db, catalog, 1001)
         d0 = dragons[0]
         uid = d0["dragon_uid"]
@@ -57,7 +57,7 @@ async def test_combat_rank_and_perks_progression(tmp_path: Path):
 
         r1 = await equip_or_upgrade_perk(db, catalog, 1001, uid, "damage")
         assert r1["action"] == "EQUIP" and r1["slot_index"] == 1 and r1["new_level"] == 1
-        assert r1["cost_gold"] == 10_000
+        assert r1["cost_gold"] == 100_000
 
         r2 = await equip_or_upgrade_perk(db, catalog, 1001, uid, "health")
         assert r2["action"] == "EQUIP" and r2["slot_index"] == 2 and r2["new_level"] == 1
@@ -69,7 +69,7 @@ async def test_combat_rank_and_perks_progression(tmp_path: Path):
         # Upgrade existing Damage Lv.1 -> Lv.2
         r3 = await equip_or_upgrade_perk(db, catalog, 1001, uid, "damage")
         assert r3["action"] == "UPGRADE" and r3["new_level"] == 2
-        assert r3["cost_gold"] == 25_000
+        assert r3["cost_gold"] == 250_000
 
         # Verify boosted stats reflected in list_player_dragons: Bronze I (+3%) + Health Lv.1 (+8%) = +11% HP; Bronze I (+3%) + Damage Lv.2 (+14%) = +17% ATK
         refreshed = next(x for x in await list_player_dragons(db, catalog, 1001) if x["dragon_uid"] == uid)
@@ -79,7 +79,7 @@ async def test_combat_rank_and_perks_progression(tmp_path: Path):
         # Unequip slot 2 refunds 1 stone back to bag (costs Gold)
         un = await unequip_dragon_perk(db, catalog, 1001, uid, 2)
         assert un["refunded_stones"] == 1
-        assert un["cost_gold"] == 5_000
+        assert un["cost_gold"] == 50_000
         bag = await get_player_perks(db, 1001)
         assert bag["health"] == 2
     finally:

@@ -134,7 +134,7 @@ async def test_portal_dragons_feed_empower_recall_summon_and_habitat_flows(tmp_p
     ts = int(time.time())
     try:
         await ensure_player(db, uid, "DragonBreeder")
-        await apply_currency_delta(db, uid, "gold", 50_000, "seed_gold")
+        await apply_currency_delta(db, uid, "gold", 200_000, "seed_gold")
         await apply_currency_delta(db, uid, "food", 200_000, "seed_food")
         await db.execute("BEGIN IMMEDIATE")
         await grant_orbs_in_tx(db, uid, "001", 80)  # Enough for 1★ (120? wait: check EMPOWER_ORB_COSTS[1] + summon C=40!)
@@ -194,9 +194,10 @@ async def test_portal_dragons_feed_empower_recall_summon_and_habitat_flows(tmp_p
         s_res = client.post("/api/portal/me/dragons/summon", json={"species_id": "001"}).json()
         assert s_res["ok"] is True and s_res["species_id"] == "001"
 
-        # Buy Gold Shop dragon #002 into free Hatchery slot
-        bg_res = client.post("/api/portal/me/dragons/buy_gold", json={"species_id": "002"}).json()
-        assert bg_res["ok"] is True and bg_res["species_id"] == "002"
+        # Gold Shop Dragon endpoint & list removed
+        assert "gold_shop" not in df
+        bg_res = client.post("/api/portal/me/dragons/buy_gold", json={"species_id": "002"})
+        assert bg_res.status_code == 404
     finally:
         app.state.db_path = old_db
 

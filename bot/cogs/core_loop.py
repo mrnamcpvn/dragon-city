@@ -11,8 +11,6 @@ from bot.engine.alliance_engine import format_alliance_credit_note, record_allia
 from bot.engine.breeding_engine import get_breeding_and_hatchery_state, start_breeding
 from bot.engine.catalog import RARITY_META
 from bot.engine.dragon_engine import (
-    GOLD_SHOP_DRAGONS,
-    buy_gold_shop_dragon,
     list_player_dragons,
     resolve_player_dragon,
 )
@@ -243,23 +241,6 @@ class CoreLoopCog(commands.Cog):
             file=self.bot.renderer.discord_file(png, "dragon_card"),
             view=view,
         )
-
-    @app_commands.command(name="muarong", description="Mua rồng thuần chủng bằng Vàng (vào Nhà Ấp Trứng).")
-    @app_commands.describe(ma_rong="Mã rồng từ 001 đến 008 (vd: 002 Thủy Long, 003 Mộc Long)")
-    async def cmd_buy_dragon(self, interaction: discord.Interaction, ma_rong: str) -> None:
-        await interaction.response.defer(ephemeral=True)
-        await ensure_player(self.bot.db, interaction.user.id, interaction.user.display_name)
-        sid = ma_rong.zfill(3)
-        try:
-            res = await buy_gold_shop_dragon(self.bot.db, self.bot.catalog, interaction.user.id, sid)
-            await interaction.followup.send(
-                f"🥚 Đã mua trứng **{res['name_vi']}** (-{res['cost_gold']:,} 🪙) → đưa vào **Ô Ấp #{res['slot_index']}** "
-                f"(~{res['hatch_seconds']//60} phút). Dùng `/aptrung` để theo dõi!",
-                ephemeral=True,
-            )
-        except (ValueError, InsufficientFundsError) as exc:
-            shop_hint = ", ".join(f"`{k}` ({self.bot.catalog.dragons[k].name_vi}: {v['cost_gold']:,}🪙)" for k, v in GOLD_SHOP_DRAGONS.items())
-            await interaction.followup.send(f"⚠️ {exc}\nDanh sách Shop Vàng: {shop_hint}", ephemeral=True)
 
     @app_commands.command(name="lai", description="Ghép đôi 2 con rồng (≥ Lv.4) vào Hang Lai Tạo.")
     @app_commands.describe(rong_1="Chọn rồng bố/mẹ 1 từ danh sách (hoặc nhập ID vd: 001)", rong_2="Chọn rồng bố/mẹ 2 từ danh sách (hoặc nhập ID vd: 004)", dung_da_bao_toan="Dùng 1 Đá Bảo Toàn (+20% tỉ lệ ra bậc cao)")

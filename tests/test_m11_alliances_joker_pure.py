@@ -138,7 +138,7 @@ async def test_joker_orbs_weekday_vs_weekend_happy_hour(tmp_path: Path):
         assert calc_max_joker_usable(120, 21, True) == 99    # 99 cap on Happy Hour!
 
         await ensure_player(db, 3001, "JokerUser", now=wed_ts)
-        await apply_currency_delta(db, 3001, "gold", 150_000, "test_joker_gold", now=wed_ts)
+        await apply_currency_delta(db, 3001, "gold", 250_000, "test_joker_gold", now=wed_ts)
         d0 = (await list_player_dragons(db, catalog, 3001))[0]  # Common (#001 or #004), 1* costs 80 orbs
 
         await db.execute("BEGIN IMMEDIATE")
@@ -392,7 +392,7 @@ async def test_player_inventory_snapshot_and_four_tabs(tmp_path: Path):
     try:
         sat_ts = int(datetime.datetime(2026, 6, 6, 12, 0, 0, tzinfo=VN_TZ).timestamp())
         await ensure_player(db, 5001, "Quat", now=sat_ts)
-        await apply_currency_delta(db, 5001, "gold", 50_000, "test_inv_gold", now=sat_ts)
+        await apply_currency_delta(db, 5001, "gold", 150_000, "test_inv_gold", now=sat_ts)
         await join_or_switch_alliance(db, 5001, "solar_vanguard", now=sat_ts)
         d0 = (await list_player_dragons(db, catalog, 5001))[0]
 

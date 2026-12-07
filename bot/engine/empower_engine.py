@@ -45,11 +45,11 @@ SUMMON_GOLD_COSTS: dict[str, int] = {
 }
 
 EMPOWER_BASE_GOLD_BY_STAR: dict[int, int] = {
-    1: 8_000,
-    2: 18_000,
-    3: 35_000,
-    4: 70_000,
-    5: 130_000,
+    1: 80_000,
+    2: 180_000,
+    3: 350_000,
+    4: 700_000,
+    5: 1_300_000,
 }
 
 EMPOWER_RARITY_GOLD_MULT: dict[str, float] = {
@@ -72,9 +72,9 @@ def calc_summon_gold_cost(rarity: str) -> int:
 
 
 def calc_empower_gold_cost(rarity: str, target_star: int) -> int:
-    base = int(EMPOWER_BASE_GOLD_BY_STAR.get(int(target_star), 8_000))
+    base = int(EMPOWER_BASE_GOLD_BY_STAR.get(int(target_star), 80_000))
     mult = float(EMPOWER_RARITY_GOLD_MULT.get(rarity, 1.0))
-    return max(1_000, int(round((base * mult) / 500.0) * 500))
+    return max(10_000, int(round((base * mult) / 5_000.0) * 5_000))
 
 TRADE_FEE_GOLD = 10_000
 ORB_TAX_RATE = 0.10

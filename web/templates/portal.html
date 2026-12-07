@@ -1113,7 +1113,7 @@ function renderMyRealm() {
     const elCol = escP(hs.egg_element_color || '#38bdf8');
     const elAcc = escP(hs.egg_element_accent || '#7dd3fc');
     const hBtn = hs.ready
-      ? `<button type="button" class="btn-glow-action hatch" style="width:100%;justify-content:center;" onclick="hatchWebEgg(${hs.slot_id}, '${escP(hs.egg_sprite)}')">🐣 Nở Trứng (${Number(hs.hatch_cost_gold || 1000).toLocaleString()}🪙)</button>`
+      ? `<button type="button" class="btn-glow-action hatch" style="width:100%;justify-content:center;" onclick="hatchWebEgg(${hs.slot_id}, '${escP(hs.egg_sprite)}')">🐣 Nở Trứng (${Number(hs.hatch_cost_gold || 10000).toLocaleString()}🪙)</button>`
       : `<button type="button" class="btn-glow-action speedup" style="width:100%;justify-content:center;" onclick="speedupWebHatch(${hs.slot_id}, ${hs.speedup_gems})">⚡ Tăng Tốc Ấp (${hs.speedup_gems} 💎)</button>`;
     return `
       <div class="hatch-pod ${hs.ready ? 'ready' : ''}" style="--el-color:${elCol}; --el-accent:${elAcc}; --el-glow:${elCol}66;">
@@ -1153,7 +1153,7 @@ function renderMyRealm() {
     const p1Tag = p1Warn ? ` • ${escP(r.parent1_reason)}` : '';
     const p2Tag = p2Warn ? ` • ${escP(r.parent2_reason)}` : '';
     const btnHtml = r.can_breed
-      ? `<button type="button" class="btn-breed" onclick="startWebBreedByIdx(${idx})">❤️ Lai Ngay (${r.chance_pct}% • ${Number(r.breed_cost_gold || 1000).toLocaleString()}🪙)</button>`
+      ? `<button type="button" class="btn-breed" onclick="startWebBreedByIdx(${idx})">❤️ Lai Ngay (${r.chance_pct}% • ${Number(r.breed_cost_gold || 10000).toLocaleString()}🪙)</button>`
       : `<button type="button" class="btn-breed" disabled title="${escP(r.block_reason)}">🔒 ${escP(r.block_reason)}</button>`;
     return `
       <div class="plan-card" style="border-color:${r.can_breed ? r.target_rarity_color + '99' : 'rgba(148,163,184,0.2)'};">

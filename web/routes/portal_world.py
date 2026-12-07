@@ -24,8 +24,6 @@ from bot.engine.catalog import (
     load_catalog,
 )
 from bot.engine.dragon_engine import (
-    GOLD_SHOP_DRAGONS,
-    buy_gold_shop_dragon,
     calc_dragon_power,
     feed_dragon,
     list_player_dragons,
@@ -784,24 +782,6 @@ async def api_portal_dragons_full(request: Request) -> JSONResponse:
                 }
             )
 
-        # Gold shop pure dragons
-        gold_shop: list[dict[str, Any]] = []
-        max_isl = int(p["max_islands"])
-        for sid, cfg in GOLD_SHOP_DRAGONS.items():
-            sp = catalog.dragons[sid]
-            gold_shop.append(
-                {
-                    "species_id": sid,
-                    "name_vi": sp.name_vi,
-                    "rarity": sp.rarity,
-                    "element_emoji": catalog.elements[sp.primary_element].emoji,
-                    "element_name": catalog.elements[sp.primary_element].name_vi,
-                    "cost_gold": int(cfg["cost_gold"]),
-                    "min_islands": int(cfg["min_islands"]),
-                    "unlocked": max_isl >= int(cfg["min_islands"]),
-                    "sprite": _sprite_url(sp.id, sp.slug, "baby"),
-                }
-            )
         active_training = await get_active_training(db, catalog, uid, now=ts)
     finally:
         await db.close()
@@ -823,7 +803,6 @@ async def api_portal_dragons_full(request: Request) -> JSONResponse:
             "joker_orbs": joker_map,
             "orbs_count": len(orbs_map),
             "summon_list": summon_list,
-            "gold_shop": gold_shop,
         }
     )
 
@@ -967,30 +946,6 @@ async def api_portal_summon_dragon(request: Request) -> JSONResponse:
             "ok": True,
             **res,
             "message": f"🔮 Triệu hồi thành công Trứng #{res['species_id']} {res['name_vi']} (-{res['cost_gold']:,} 🪙) vào Ô Ấp #{res['slot_index']}!",
-        }
-    )
-
-
-@router.post("/api/portal/me/dragons/buy_gold")
-async def api_portal_buy_gold_dragon(request: Request) -> JSONResponse:
-    uid = _get_player_user_id(request)
-    if uid is None:
-        return _unauth_json()
-    body = await request.json()
-    species_id = str(body.get("species_id", "")).strip().zfill(3)
-    catalog = load_catalog(settings.data_dir, active_phase=settings.active_phase)
-    db = await open_db(_db_path(request))
-    try:
-        res = await buy_gold_shop_dragon(db, catalog, uid, species_id)
-    except (ValueError, InsufficientFundsError) as exc:
-        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
-    finally:
-        await db.close()
-    return JSONResponse(
-        {
-            "ok": True,
-            **res,
-            "message": f"🥚 Đã mua {res['name_vi']} (-{res['cost_gold']:,} 🪙) vào Ô Ấp #{res['slot_index']}!",
         }
     )
 

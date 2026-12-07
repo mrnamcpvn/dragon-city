@@ -89,7 +89,7 @@ async def test_pity_cannot_be_farmed_by_common_epic_or_mixed_free_breeds(tmp_pat
     t0 = 1_700_000_000
     try:
         await ensure_player(db, 9001, "AntiExploit", now=t0)
-        await apply_currency_delta(db, 9001, "gold", 150_000, "test_breed_gold", now=t0)
+        await apply_currency_delta(db, 9001, "gold", 600_000, "test_breed_gold", now=t0)
         # Seed dragons covering C+C, R+R (Epic recipe), L+C (free breed), and E+E (L recipe)
         seed = [
             ("u001", "001", 10),

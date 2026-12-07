@@ -1320,7 +1320,6 @@
       <div class="sanctuary-subtabs">
         <button class="island-pill ${DRAGON_SUBTAB === 'roster' ? 'active' : ''}" onclick="setDragonStudioSubtab('roster')">🐉 Đàn Rồng (${DRAGONS_FULL.dragons.length})</button>
         <button class="island-pill ${DRAGON_SUBTAB === 'summon' ? 'active' : ''}" onclick="setDragonStudioSubtab('summon')">🔮 Triệu Hồi Mảnh (${DRAGONS_FULL.summon_list.length})</button>
-        <button class="island-pill ${DRAGON_SUBTAB === 'shop' ? 'active' : ''}" onclick="setDragonStudioSubtab('shop')">🥚 Mua Rồng Vàng (${DRAGONS_FULL.gold_shop.length})</button>
       </div>`;
 
     if (DRAGON_SUBTAB === 'summon') {
@@ -1348,29 +1347,6 @@
             </div>`).join('')
         : `<div class="live-card">Hiện bạn chưa có Mảnh Rồng riêng nào trong túi. Hãy Phân Rã rồng trùng hoặc đi Đấu Giá / Phó Bản để kiếm Mảnh!</div>`;
       root.innerHTML = `${headerHtml}<div class="my-dragon-grid">${sCards}</div>`;
-      return;
-    }
-
-    if (DRAGON_SUBTAB === 'shop') {
-      const gCards = DRAGONS_FULL.gold_shop.map(g => `
-        <div class="my-d-card" style="--rar-col:#e5b85c;">
-          <div class="dc-stage">
-            ${SVG.runeRing}
-            <div class="dc-top-bar">
-              <span class="hub-chip">${esc(g.element_emoji)} ${esc(g.element_name)}</span>
-              <span class="dc-id-pill">#${esc(g.species_id)}</span>
-            </div>
-            <div class="dc-art-wrap"><img src="${esc(g.sprite)}" alt="${esc(g.name_vi)}"></div>
-          </div>
-          <div class="dc-body">
-            <div class="dc-name">${esc(g.name_vi)}</div>
-            <div style="font-size:12px;color:#b6aec4;">Yêu cầu: Mở Đảo #${g.min_islands}</div>
-            <button class="btn-rpg ${g.unlocked ? 'feed' : ''}" style="width:100%;" ${g.unlocked ? '' : 'disabled'} onclick="buyGoldPortalDragon('${esc(g.species_id)}', this)">
-              ${g.unlocked ? `Mua Trứng • ${fmtNum(g.cost_gold)} Vàng` : `Cần mở Đảo #${g.min_islands}`}
-            </button>
-          </div>
-        </div>`).join('');
-      root.innerHTML = `${headerHtml}<div class="my-dragon-grid">${gCards}</div>`;
       return;
     }
 
@@ -1566,18 +1542,6 @@
     });
     if (!res.ok) { toast(res.error || 'Triệu hồi thất bại', false); return; }
     burst(btn, '🔮', 12);
-    toast(res.message, true);
-    await Promise.all([loadPortalDragonsFull(), typeof loadMe === 'function' ? loadMe() : Promise.resolve()]);
-  };
-
-  window.buyGoldPortalDragon = async function (species_id, btn) {
-    const res = await apiJson('/api/portal/me/dragons/buy_gold', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ species_id }),
-    });
-    if (!res.ok) { toast(res.error || 'Mua rồng thất bại', false); return; }
-    burst(btn, '🥚', 10);
     toast(res.message, true);
     await Promise.all([loadPortalDragonsFull(), typeof loadMe === 'function' ? loadMe() : Promise.resolve()]);
   };

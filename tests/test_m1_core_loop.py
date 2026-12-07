@@ -17,7 +17,6 @@ from bot.engine.breeding_engine import (
 )
 from bot.engine.catalog import load_catalog
 from bot.engine.dragon_engine import (
-    buy_gold_shop_dragon,
     feed_dragon,
     food_cost_for_next_level,
     list_player_dragons,
@@ -171,7 +170,7 @@ async def test_breeding_pity_speedup_and_hatch_full_lifecycle(tmp_path: Path):
     t0 = 1_700_000_000
     try:
         await ensure_player(db, 2004, "Breeder", now=t0)
-        await apply_currency_delta(db, 2004, "gold", 10_000, "test_breed_gold", now=t0)
+        await apply_currency_delta(db, 2004, "gold", 40_000, "test_breed_gold", now=t0)
         await apply_currency_delta(db, 2004, "gems", 100, "test_gems", now=t0)
         dragons = await list_player_dragons(db, catalog, 2004)
         p1, p2 = dragons[0]["dragon_uid"], dragons[1]["dragon_uid"]  # 001 FL + 004 TE -> Volcano/Flaming Rock
@@ -205,12 +204,11 @@ async def test_breeding_pity_speedup_and_hatch_full_lifecycle(tmp_path: Path):
 
         hatched = await hatch_egg(db, catalog, 2004, cl["hatch_slot_id"], now=t0 + 15)
         assert hatched["species_id"] == br["_hidden_species_id"]
+        assert hatched["cost_gold"] in (10_000, 25_000)
         assert len(await list_player_dragons(db, catalog, 2004)) == 3
 
-        # Buy Sea dragon from Gold Shop into Hatchery
-        bought = await buy_gold_shop_dragon(db, catalog, 2004, "002", now=t0 + 20)
-        assert bought["species_id"] == "002"
         # Unlock Island 2 fails when gold insufficient
+        await db.execute("UPDATE players SET gold = 5000 WHERE user_id = 2004")
         with pytest.raises(InsufficientFundsError):
             await unlock_next_island(db, 2004, now=t0 + 20)
     finally:
@@ -224,7 +222,7 @@ async def test_pity_guarantees_legendary_on_recipe(tmp_path: Path):
     t0 = 1_700_000_000
     try:
         await ensure_player(db, 2005, "Lucky", now=t0)
-        await apply_currency_delta(db, 2005, "gold", 25_000, "test_pity_gold", now=t0)
+        await apply_currency_delta(db, 2005, "gold", 150_000, "test_pity_gold", now=t0)
         # Seed pity_breed = 10 and insert Epic parents 039 & 044 (recipe -> 049 Ignis Phoenix Legendary!)
         await db.execute("UPDATE players SET pity_breed = 10 WHERE user_id = 2005")
         await db.execute(
@@ -481,7 +479,7 @@ async def test_pity_caps_at_10_on_low_tier_breeding_and_displays_clamped(tmp_pat
     t0 = 1_700_000_000
     try:
         await ensure_player(db, 2201, "PityCapUser", now=t0)
-        await apply_currency_delta(db, 2201, "gold", 25_000, "test_pity_cap_gold", now=t0)
+        await apply_currency_delta(db, 2201, "gold", 50_000, "test_pity_cap_gold", now=t0)
         # Simulate legacy player who already reached 16/10 in DB before this fix
         await db.execute("UPDATE players SET pity_breed = 16 WHERE user_id = 2201")
         await db.execute(

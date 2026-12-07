@@ -43,8 +43,8 @@ async def test_recall_empower_summon_and_13_player_orb_trade(tmp_path: Path):
     try:
         await ensure_player(db, 5001, "Alice", now=t0)
         await ensure_player(db, 5002, "Bob", now=t0)
-        await apply_currency_delta(db, 5001, "gold", 30_000, "test_orbs_gold", now=t0)
-        await apply_currency_delta(db, 5002, "gold", 30_000, "test_orbs_gold", now=t0)
+        await apply_currency_delta(db, 5001, "gold", 100_000, "test_orbs_gold", now=t0)
+        await apply_currency_delta(db, 5002, "gold", 250_000, "test_orbs_gold", now=t0)
 
         # Starter Alice has 2 dragons (#001 Lv4, #004 Lv4). Recall #004 -> +40 Orbs (costs 5,000 Gold)!
         dragons = await list_player_dragons(db, catalog, 5001)
@@ -68,7 +68,7 @@ async def test_recall_empower_summon_and_13_player_orb_trade(tmp_path: Path):
         emp = await empower_dragon(db, catalog, 5001, d001["dragon_uid"])
         assert emp["new_stars"] == 1
         assert emp["remaining_orbs"] == 20
-        assert emp["cost_gold"] == 4_000
+        assert emp["cost_gold"] == 40_000
 
         # Summon #004 from 40 Orbs into Hatchery (costs 10,000 Gold!)
         sum_res = await summon_dragon_from_orbs(db, catalog, 5001, "004", now=t0)
@@ -118,20 +118,20 @@ async def test_recall_empower_summon_and_13_player_orb_trade(tmp_path: Path):
         await unequip_dragon_perk(db, catalog, 5002, b1["dragon_uid"], 1)
 
         # Verify anti-exploit Gold sinks on Recall, Summon, Hatch, Breed, Empower & Perks
-        await db.execute("UPDATE players SET gold = 16000 WHERE user_id = 5002")
+        await db.execute("UPDATE players SET gold = 25000 WHERE user_id = 5002")
         await db.commit()
         rec_bred = await recall_dragon(db, catalog, 5002, b1["dragon_uid"])
         assert rec_bred["orbs_gained"] >= 40
         assert rec_bred["cost_gold"] == 5_000
-        # 16,000 - 5,000 = 11,000 -> Summon C (10,000) succeeds leaving 1,000 -> second Recall (5,000) blocked!
+        # 25,000 - 5,000 = 20,000 -> Summon C (10,000) succeeds leaving 10,000 -> Hatch C (10,000) succeeds leaving 0 -> Recall blocked!
         sum2 = await summon_dragon_from_orbs(db, catalog, 5002, "001", now=t0 + 1000)
         assert sum2["cost_gold"] == 10_000
-        assert (await get_balances(db, 5002))["gold"] == 1_000
+        assert (await get_balances(db, 5002))["gold"] == 10_000
         from bot.engine.breeding_engine import hatch_egg
         from bot.engine.economy import InsufficientFundsError
 
         hat = await hatch_egg(db, catalog, 5002, sum2["hatch_slot_id"], now=t0 + 5000)
-        assert hat["cost_gold"] == 1_000
+        assert hat["cost_gold"] == 10_000
         assert (await get_balances(db, 5002))["gold"] == 0
         with pytest.raises(InsufficientFundsError):
             await recall_dragon(db, catalog, 5002, hat["dragon_uid"])

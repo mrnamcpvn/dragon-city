@@ -228,7 +228,7 @@
               <div style="font-weight:900;color:#fde047;font-size:13px;">${esc(pk.emoji)} ${esc(pk.name_vi)} • Lv.${pk.perk_level}/3</div>
               <div style="font-size:11.5px;color:#34d399;">${esc(pk.value_label)} ${pk.current_pct}%</div>
             </div>
-            <button class="btn-rpg recall" onclick="unequipPortalPerk('${esc(d.dragon_uid)}', ${slotIdx}, this)">Tháo (-${fmtCompact(pk.unequip_gold_cost || 5000)}🪙 • +1 viên)</button>
+            <button class="btn-rpg recall" onclick="unequipPortalPerk('${esc(d.dragon_uid)}', ${slotIdx}, this)">Tháo (-${fmtCompact(pk.unequip_gold_cost || 50000)}🪙 • +1 viên)</button>
           </div>`;
       }).join('');
 

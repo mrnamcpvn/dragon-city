@@ -27,19 +27,6 @@ from bot.engine.perk_rank_engine import (
     get_dragons_rank_perk_map,
 )
 from bot.engine.skill_engine import get_dragons_skills_map
-from bot.engine.vip_engine import apply_vip_time, get_player_vip_level
-
-# Starter / Pure-element dragons purchasable with Gold (matching Phase 1 catalog)
-GOLD_SHOP_DRAGONS: dict[str, dict[str, Any]] = {
-    "001": {"cost_gold": 500, "min_islands": 1},
-    "002": {"cost_gold": 1_200, "min_islands": 1},
-    "003": {"cost_gold": 1_200, "min_islands": 1},
-    "004": {"cost_gold": 500, "min_islands": 1},
-    "005": {"cost_gold": 6_000, "min_islands": 2},
-    "006": {"cost_gold": 6_000, "min_islands": 2},
-    "007": {"cost_gold": 25_000, "min_islands": 3},
-    "008": {"cost_gold": 25_000, "min_islands": 3},
-}
 
 
 def food_cost_for_next_level(current_level: int) -> int:
@@ -415,69 +402,6 @@ async def feed_dragon(
             "new_stage": new_stage,
             "evolved": new_stage != old_stage,
             "new_stats": calc_stats(sp, new_lv, int(row["stars"])),
-        }
-    except Exception:
-        if db.in_transaction:
-            await db.execute("ROLLBACK")
-        raise
-
-
-async def buy_gold_shop_dragon(
-    db: aiosqlite.Connection,
-    catalog: GameCatalog,
-    user_id: int,
-    species_id: str,
-    now: int | None = None,
-) -> dict[str, Any]:
-    """Purchase a base pure-element dragon from Gold Shop and place egg into Hatchery."""
-    if species_id not in GOLD_SHOP_DRAGONS:
-        raise ValueError("Loài rồng này không bán trong Shop Vàng.")
-    shop_cfg = GOLD_SHOP_DRAGONS[species_id]
-    sp = catalog.dragons[species_id]
-    ts = int(now if now is not None else time.time())
-
-    await db.execute("BEGIN IMMEDIATE")
-    try:
-        p_cur = await db.execute("SELECT max_islands, max_hatch_slots FROM players WHERE user_id = ?", (user_id,))
-        prow = await p_cur.fetchone()
-        if prow is None:
-            raise ValueError(f"Player {user_id} not found")
-        if int(prow["max_islands"]) < shop_cfg["min_islands"]:
-            raise ValueError(f"Cần mở khóa Đảo #{shop_cfg['min_islands']} để mua {sp.name_vi}.")
-
-        h_cur = await db.execute(
-            "SELECT slot_index FROM hatchery_slots WHERE user_id = ? AND claimed = 0",
-            (user_id,),
-        )
-        used = {int(r[0]) for r in await h_cur.fetchall()}
-        max_slots = int(prow["max_hatch_slots"])
-        free_slot = next((i for i in range(1, max_slots + 1) if i not in used), None)
-        if free_slot is None:
-            raise ValueError(f"Nhà Ấp Trứng đã đầy ({len(used)}/{max_slots}). Hãy nở trứng cũ trước!")
-
-        new_gold = await mutate_currency_in_tx(
-            db, user_id, "gold", -shop_cfg["cost_gold"], reason=f"buy_dragon:{species_id}", ts=ts
-        )
-        vip_lv = await get_player_vip_level(db, user_id)
-        hatch_sec = apply_vip_time(max(60, sp.hatch_seconds // 2), vip_lv)
-        finish_at = ts + hatch_sec
-        cur = await db.execute(
-            """
-            INSERT INTO hatchery_slots (user_id, slot_index, species_id, is_shiny, source, started_at, finish_at, claimed)
-            VALUES (?, ?, ?, 0, 'SHOP', ?, ?, 0)
-            """,
-            (user_id, free_slot, species_id, ts, finish_at),
-        )
-        await db.execute("COMMIT")
-        return {
-            "hatch_slot_id": cur.lastrowid,
-            "slot_index": free_slot,
-            "species_id": species_id,
-            "name_vi": sp.name_vi,
-            "cost_gold": shop_cfg["cost_gold"],
-            "finish_at": finish_at,
-            "hatch_seconds": hatch_sec,
-            "new_gold_balance": new_gold,
         }
     except Exception:
         if db.in_transaction:

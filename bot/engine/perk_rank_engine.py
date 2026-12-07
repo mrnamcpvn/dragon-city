@@ -298,8 +298,8 @@ MAX_PERK_SLOTS = 2
 MAX_PERK_LEVEL = 3
 # Stones needed to upgrade: Lv0->1 = 1 stone, Lv1->2 = 1 stone, Lv2->3 = 2 stones
 PERK_UPGRADE_COST: dict[int, int] = {1: 1, 2: 1, 3: 2}
-PERK_EQUIP_GOLD_COST: dict[int, int] = {1: 10_000, 2: 25_000, 3: 60_000}
-PERK_UNEQUIP_GOLD_COST = 5_000
+PERK_EQUIP_GOLD_COST: dict[int, int] = {1: 100_000, 2: 250_000, 3: 600_000}
+PERK_UNEQUIP_GOLD_COST = 50_000
 
 
 def get_rank_spec(kills: int, unlocked_tier: int | None = None) -> RankSpec:

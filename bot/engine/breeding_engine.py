@@ -27,30 +27,30 @@ RARITY_FREE_WEIGHTS: dict[str, float] = {
 MAX_BREEDING_PERK_BONUS: float = 0.50
 
 BREED_GOLD_BY_RARITY: dict[str, int] = {
-    "C": 1_000,
-    "R": 2_500,
-    "VR": 5_000,
-    "E": 10_000,
-    "L": 20_000,
-    "M": 30_000,
-    "H": 45_000,
+    "C": 10_000,
+    "R": 25_000,
+    "VR": 50_000,
+    "E": 100_000,
+    "L": 200_000,
+    "M": 300_000,
+    "H": 450_000,
 }
 
 HATCH_GOLD_BY_RARITY: dict[str, int] = {
-    "C": 1_000,
-    "R": 2_500,
-    "VR": 5_000,
-    "E": 10_000,
-    "L": 20_000,
-    "M": 35_000,
-    "H": 50_000,
+    "C": 10_000,
+    "R": 25_000,
+    "VR": 50_000,
+    "E": 100_000,
+    "L": 200_000,
+    "M": 350_000,
+    "H": 500_000,
 }
 
 
 def calc_breed_gold_cost(p1_rarity: str, p2_rarity: str) -> int:
-    c1 = int(BREED_GOLD_BY_RARITY.get(p1_rarity, 1_000))
-    c2 = int(BREED_GOLD_BY_RARITY.get(p2_rarity, 1_000))
-    return max(1_000, int(round(((c1 + c2) / 2.0) / 500.0) * 500))
+    c1 = int(BREED_GOLD_BY_RARITY.get(p1_rarity, 10_000))
+    c2 = int(BREED_GOLD_BY_RARITY.get(p2_rarity, 10_000))
+    return max(10_000, int(round(((c1 + c2) / 2.0) / 5_000.0) * 5_000))
 
 
 def calc_hatch_gold_cost(rarity: str) -> int:

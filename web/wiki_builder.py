@@ -58,7 +58,6 @@ COMMAND_GROUPS: list[dict[str, Any]] = [
             ("/dao [so_dao]", "Xem Đảo Bay 2.5D, thu Vàng, xây/nâng Chuồng, chuyển qua lại Đảo #1→#5 và xếp rồng từ Kho."),
             ("/nongtrai", "Trồng 4 loại hạt giống Trái Cây (15p/2h/8h/24h), thu hoạch, mở tối đa 6 ô trại & mua Khiên chống trộm."),
             ("/rong [rong]", "Mở Thẻ Rồng HD (Hạng Chiến Đấu, Ngọc Rồng, 4 kỹ năng), duyệt Bộ Sưu Tập lọc/sắp xếp, cho ăn tiến hóa."),
-            ("/muarong <ma_rong>", "Mua 8 loài rồng đơn hệ cơ bản (`001`–`008`) trực tiếp bằng Vàng đưa vào Nhà Ấp."),
             ("/lai <rong_1> <rong_2>", "Ghép đôi 2 rồng ≥ Lv.4 tạo trứng bí ẩn (bảo hiểm Pity 10, cộng thêm tỉ lệ từ Ngọc Lai Tạo & Đá Bảo Toàn)."),
             ("/aptrung", "Theo dõi Hang Lai & Nhà Ấp Trứng, chuyển trứng sang ấp, nở trứng ra rồng hoặc tăng tốc bằng Gems."),
             ("/tracuu <rong>", "Tra cứu chi tiết mọi loài rồng: thẻ 3 dạng tiến hóa, hệ khắc chế x2.0, công thức lai & nơi săn Mảnh."),

@@ -21,7 +21,7 @@ async def test_portal_armory_perks_and_skill_training_flows(tmp_path: Path):
     uid = 810001
     try:
         await ensure_player(db, uid, "ArmoryKnight")
-        await apply_currency_delta(db, uid, "gold", 120_000, "seed_gold")
+        await apply_currency_delta(db, uid, "gold", 500_000, "seed_gold")
         await apply_currency_delta(db, uid, "gems", 300, "seed_gems")
         await db.execute("BEGIN IMMEDIATE")
         await grant_perk_in_tx(db, uid, "phoenix", 3)
@@ -52,11 +52,11 @@ async def test_portal_armory_perks_and_skill_training_flows(tmp_path: Path):
 
         # Equip Phoenix Perk Lv.1, then upgrade Lv.2, then unequip slot 1
         eq1 = client.post(f"/api/portal/me/dragons/{duid}/perk/equip", json={"perk_type": "phoenix"}).json()
-        assert eq1["ok"] is True and eq1["action"] == "EQUIP" and eq1["new_level"] == 1
+        assert eq1["ok"] is True and eq1["action"] == "EQUIP" and eq1["new_level"] == 1 and eq1["cost_gold"] == 100_000
         eq2 = client.post(f"/api/portal/me/dragons/{duid}/perk/equip", json={"perk_type": "phoenix"}).json()
-        assert eq2["ok"] is True and eq2["action"] == "UPGRADE" and eq2["new_level"] == 2
+        assert eq2["ok"] is True and eq2["action"] == "UPGRADE" and eq2["new_level"] == 2 and eq2["cost_gold"] == 250_000
         uq = client.post(f"/api/portal/me/dragons/{duid}/perk/unequip", json={"slot_index": 1}).json()
-        assert uq["ok"] is True and uq["refunded_stones"] == 1
+        assert uq["ok"] is True and uq["refunded_stones"] == 1 and uq["cost_gold"] == 50_000
 
         # Swap skill slot 0 if eligible swap options exist
         slot0 = insp["skills"][0]
