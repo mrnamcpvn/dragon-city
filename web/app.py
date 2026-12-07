@@ -335,7 +335,7 @@ async def admin_grant_currency(
         try:
             if delta != 0:
                 new_bal = await mutate_currency_in_tx(
-                    db, target_uid, currency, delta, reason.strip() or "admin_grant", ref_id=ref, ts=ts
+                    db, target_uid, currency, delta, reason.strip() or "admin_grant", ref_id=ref, ts=ts, track_gem_spend=False
                 )
             if bonus_delta > 0:
                 bonus_ref = f"{ref}:bonus" if (ref and delta != 0) else ref
@@ -524,7 +524,7 @@ async def admin_clawback_resources(
                 have = int(prow[curr])
                 deduct = min(req, have) if clamp_to_balance else req
                 if deduct > 0:
-                    await mutate_currency_in_tx(db, target_uid, curr, -deduct, clean_reason, ts=ts)
+                    await mutate_currency_in_tx(db, target_uid, curr, -deduct, clean_reason, ts=ts, track_gem_spend=False)
                     summary_parts.append(f"-{deduct:,} {label}")
                     if curr == "gems":
                         gems_deducted = deduct

@@ -18,6 +18,8 @@ MAX_RACE_LAP = 15
 NODES_PER_LAP = 4
 TOTAL_RACE_NODES = MAX_RACE_LAP * NODES_PER_LAP  # Default 60 nodes (15 laps) for backwards compat
 QUALIFY_LAP = 5                                  # Default qualify lap on 14-15 lap race
+SPEND_GEMS_RACE_LAPS: tuple[int, ...] = (7, 14)
+SPEND_GEMS_RACE_TARGET = 200
 
 # 4 Nodes per Lap with progressive anti-farm pool regen (lap count scales dynamically with race duration: 1 day = 1 lap)
 RACE_NODES: dict[tuple[int, int], dict[str, Any]] = {}
@@ -71,6 +73,15 @@ def get_race_milestone_lap(max_lap: int) -> int | None:
 
 
 def _build_node_spec(lap: int, node: int) -> dict[str, Any]:
+    if node == NODES_PER_LAP and lap in SPEND_GEMS_RACE_LAPS:
+        return {
+            "task_type": "spend_gems",
+            "label_vi": "Tiêu Kim Cương (Shop / Tăng Tốc / Hồi Lực)",
+            "target": SPEND_GEMS_RACE_TARGET,
+            "pool_max": SPEND_GEMS_RACE_TARGET,
+            "pool_regen_sec": 1,
+            "skip_gems": SPEND_GEMS_RACE_TARGET,
+        }
     idx = ((lap - 1) * NODES_PER_LAP + (node - 1)) % len(_NODE_TEMPLATES)
     tt, lbl, base_tgt, base_pool, regen, gems = _NODE_TEMPLATES[idx]
     scale = 1 + (lap - 1) * 0.25
@@ -215,13 +226,17 @@ def calc_node_skip_gems(spec: dict[str, Any], current_count: int) -> int:
     """Proportional Gem cost to skip the remaining points of a Heroic Race node."""
     target = max(1, int(spec["target"]))
     rem = max(1, target - max(0, int(current_count)))
+    if spec.get("task_type") == "spend_gems":
+        return rem
     return max(1, math.ceil(int(spec["skip_gems"]) * rem / target))
 
 
 def compute_pool_status(spec: dict[str, Any], pool_json: str | None, ts: int) -> tuple[int, int, int]:
     """Return (available, new_last_regen_at, next_regen_in_sec) for a race node's anti-farm pool."""
-    pool = json.loads(pool_json or "{}")
     pmax = int(spec["pool_max"])
+    if spec.get("task_type") == "spend_gems":
+        return pmax, ts, 0
+    pool = json.loads(pool_json or "{}")
     regen_sec = max(1, int(spec["pool_regen_sec"]))
     avail = int(pool.get("available", pmax))
     last_regen = int(pool.get("last_regen_at", ts))
@@ -303,6 +318,97 @@ async def _ensure_race_participant_in_tx(
     return dict(await cur2.fetchone())
 
 
+async def record_race_action_in_tx(
+    db: aiosqlite.Connection,
+    user_id: int,
+    task_type: str,
+    amount: int = 1,
+    ts: int | None = None,
+) -> dict[str, Any]:
+    """Credit progress toward current Heroic Race node inside an already-open transaction."""
+    now_ts = int(ts if ts is not None else time.time())
+    rc = await db.execute(
+        "SELECT * FROM heroic_races WHERE status = 'ACTIVE' ORDER BY race_id DESC LIMIT 1"
+    )
+    race = await rc.fetchone()
+    if race is None or now_ts > int(race["ends_at"]):
+        return {"active": False, "credited": 0}
+
+    race_id = int(race["race_id"])
+    max_lap = get_race_max_lap(race)
+    row = await _ensure_race_participant_in_tx(db, race_id, user_id, now_ts)
+    if row["finished_at"] is not None:
+        return {"active": True, "finished": True, "credited": 0, "lap": max_lap, "node": NODES_PER_LAP, "max_lap": max_lap}
+
+    lap, node = int(row["lap"]), int(row["node"])
+    spec = get_node_spec(lap, node, max_lap=max_lap)
+    if spec["task_type"] != task_type:
+        return {"active": True, "credited": 0, "lap": lap, "node": node, "max_lap": max_lap, "expected_task": spec["task_type"]}
+
+    prog = json.loads(row["task_progress_json"] or '{"count":0}')
+    avail, last_regen, next_regen_in = compute_pool_status(spec, row["pool_json"], now_ts)
+
+    credited = min(amount, avail, spec["target"] - int(prog.get("count", 0)))
+    if credited <= 0:
+        return {
+            "active": True,
+            "credited": 0,
+            "pool_empty": avail <= 0,
+            "pool_regen_in_sec": next_regen_in,
+            "lap": lap,
+            "node": node,
+            "max_lap": max_lap,
+            "progress": int(prog.get("count", 0)),
+            "target": spec["target"],
+        }
+
+    prev_avail = avail
+    new_count = int(prog.get("count", 0)) + credited
+    avail -= credited
+    if prev_avail >= spec["pool_max"] and avail < spec["pool_max"]:
+        last_regen = now_ts
+
+    node_completed = new_count >= spec["target"]
+    finished_at = None
+    if node_completed:
+        next_lap, next_node, finished = _next_step(lap, node, max_lap=max_lap)
+        if finished:
+            finished_at = now_ts
+            prog = {"count": spec["target"]}
+            pool = {"available": 0, "last_regen_at": now_ts}
+        else:
+            lap, node = next_lap, next_node
+            nspec = get_node_spec(lap, node, max_lap=max_lap)
+            prog = {"count": 0}
+            pool = {"available": nspec["pool_max"], "last_regen_at": now_ts}
+    else:
+        prog = {"count": new_count}
+        pool = {"available": avail, "last_regen_at": last_regen}
+
+    await db.execute(
+        """
+        UPDATE race_progress
+        SET lap = ?, node = ?, task_progress_json = ?, pool_json = ?, finished_at = ?
+        WHERE race_id = ? AND user_id = ?
+        """,
+        (lap, node, json.dumps(prog), json.dumps(pool), finished_at, race_id, user_id),
+    )
+    regen_after = max(1, int(spec["pool_regen_sec"]) - max(0, now_ts - last_regen)) if (not node_completed and avail <= 0) else 0
+    return {
+        "active": True,
+        "credited": credited,
+        "node_completed": node_completed,
+        "finished": finished_at is not None,
+        "pool_empty_after": (not node_completed and avail <= 0),
+        "pool_regen_in_sec": regen_after,
+        "lap": lap,
+        "node": node,
+        "max_lap": max_lap,
+        "progress": prog["count"],
+        "target": get_node_spec(lap, node, max_lap=max_lap)["target"],
+    }
+
+
 async def record_race_action(
     db: aiosqlite.Connection,
     user_id: int,
@@ -314,91 +420,9 @@ async def record_race_action(
     ts = int(now if now is not None else time.time())
     await db.execute("BEGIN IMMEDIATE")
     try:
-        rc = await db.execute(
-            "SELECT * FROM heroic_races WHERE status = 'ACTIVE' ORDER BY race_id DESC LIMIT 1"
-        )
-        race = await rc.fetchone()
-        if race is None or ts > int(race["ends_at"]):
-            await db.execute("COMMIT")
-            return {"active": False, "credited": 0}
-
-        race_id = int(race["race_id"])
-        max_lap = get_race_max_lap(race)
-        row = await _ensure_race_participant_in_tx(db, race_id, user_id, ts)
-        if row["finished_at"] is not None:
-            await db.execute("COMMIT")
-            return {"active": True, "finished": True, "credited": 0, "lap": max_lap, "node": NODES_PER_LAP, "max_lap": max_lap}
-
-        lap, node = int(row["lap"]), int(row["node"])
-        spec = get_node_spec(lap, node, max_lap=max_lap)
-        if spec["task_type"] != task_type:
-            await db.execute("COMMIT")
-            return {"active": True, "credited": 0, "lap": lap, "node": node, "max_lap": max_lap, "expected_task": spec["task_type"]}
-
-        prog = json.loads(row["task_progress_json"] or '{"count":0}')
-        avail, last_regen, next_regen_in = compute_pool_status(spec, row["pool_json"], ts)
-
-        credited = min(amount, avail, spec["target"] - int(prog.get("count", 0)))
-        if credited <= 0:
-            await db.execute("COMMIT")
-            return {
-                "active": True,
-                "credited": 0,
-                "pool_empty": avail <= 0,
-                "pool_regen_in_sec": next_regen_in,
-                "lap": lap,
-                "node": node,
-                "max_lap": max_lap,
-                "progress": int(prog.get("count", 0)),
-                "target": spec["target"],
-            }
-
-        prev_avail = avail
-        new_count = int(prog.get("count", 0)) + credited
-        avail -= credited
-        if prev_avail >= spec["pool_max"] and avail < spec["pool_max"]:
-            last_regen = ts
-
-        node_completed = new_count >= spec["target"]
-        finished_at = None
-        if node_completed:
-            next_lap, next_node, finished = _next_step(lap, node, max_lap=max_lap)
-            if finished:
-                finished_at = ts
-                prog = {"count": spec["target"]}
-                pool = {"available": 0, "last_regen_at": ts}
-            else:
-                lap, node = next_lap, next_node
-                nspec = get_node_spec(lap, node, max_lap=max_lap)
-                prog = {"count": 0}
-                pool = {"available": nspec["pool_max"], "last_regen_at": ts}
-        else:
-            prog = {"count": new_count}
-            pool = {"available": avail, "last_regen_at": last_regen}
-
-        await db.execute(
-            """
-            UPDATE race_progress
-            SET lap = ?, node = ?, task_progress_json = ?, pool_json = ?, finished_at = ?
-            WHERE race_id = ? AND user_id = ?
-            """,
-            (lap, node, json.dumps(prog), json.dumps(pool), finished_at, race_id, user_id),
-        )
+        res = await record_race_action_in_tx(db, user_id, task_type, amount=amount, ts=ts)
         await db.execute("COMMIT")
-        regen_after = max(1, int(spec["pool_regen_sec"]) - max(0, ts - last_regen)) if (not node_completed and avail <= 0) else 0
-        return {
-            "active": True,
-            "credited": credited,
-            "node_completed": node_completed,
-            "finished": finished_at is not None,
-            "pool_empty_after": (not node_completed and avail <= 0),
-            "pool_regen_in_sec": regen_after,
-            "lap": lap,
-            "node": node,
-            "max_lap": max_lap,
-            "progress": prog["count"],
-            "target": get_node_spec(lap, node, max_lap=max_lap)["target"],
-        }
+        return res
     except Exception:
         if db.in_transaction:
             await db.execute("ROLLBACK")
@@ -432,7 +456,7 @@ async def skip_race_node_with_gems(
         cost = calc_node_skip_gems(spec, int(cur_prog.get("count", 0)))
 
         new_gems = await mutate_currency_in_tx(
-            db, user_id, "gems", -cost, reason=f"race_skip:{race_id}:L{lap}N{node}", ts=ts
+            db, user_id, "gems", -cost, reason=f"race_skip:{race_id}:L{lap}N{node}", ts=ts, track_gem_spend=False
         )
         next_lap, next_node, finished = _next_step(lap, node, max_lap=max_lap)
         finished_at = ts if finished else None

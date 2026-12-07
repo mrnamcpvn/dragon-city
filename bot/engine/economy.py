@@ -115,6 +115,8 @@ async def mutate_currency_in_tx(
     reason: str,
     ref_id: str | None = None,
     ts: int | None = None,
+    *,
+    track_gem_spend: bool = True,
 ) -> int:
     """
     Execute currency mutation + ledger insert INSIDE an already-open BEGIN IMMEDIATE transaction.
@@ -153,6 +155,10 @@ async def mutate_currency_in_tx(
         """,
         (user_id, currency, int(delta), new_balance, reason, ref_id, now_ts),
     )
+    if track_gem_spend and currency == "gems" and int(delta) < 0:
+        from bot.engine.race_engine import record_race_action_in_tx
+
+        await record_race_action_in_tx(db, user_id, "spend_gems", amount=abs(int(delta)), ts=now_ts)
     return new_balance
 
 
@@ -164,6 +170,8 @@ async def apply_currency_delta(
     reason: str,
     ref_id: str | None = None,
     now: int | None = None,
+    *,
+    track_gem_spend: bool = False,
 ) -> int:
     """
     Single Source of Truth for standalone gold/food/gems mutations.
@@ -173,7 +181,9 @@ async def apply_currency_delta(
     ts = int(now if now is not None else time.time())
     await db.execute("BEGIN IMMEDIATE")
     try:
-        new_balance = await mutate_currency_in_tx(db, user_id, currency, delta, reason, ref_id=ref_id, ts=ts)
+        new_balance = await mutate_currency_in_tx(
+            db, user_id, currency, delta, reason, ref_id=ref_id, ts=ts, track_gem_spend=track_gem_spend
+        )
         await db.execute("COMMIT")
         return new_balance
     except Exception:

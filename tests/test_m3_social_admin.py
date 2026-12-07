@@ -321,6 +321,75 @@ async def test_heroic_race_dynamic_laps_7d_and_21d(tmp_path: Path):
 
 
 @pytest.mark.asyncio
+async def test_heroic_race_lap7_and_lap14_node4_spend_200_gems(tmp_path: Path):
+    """Lap 7 Node 4 and Lap 14 Node 4 require spending 200 system Gems (excludes P2P market/admin; 1:1 skip cost)."""
+    from bot.engine.market_engine import buy_market_listing, list_dragon_for_sale
+    from bot.engine.race_engine import calc_node_skip_gems, get_node_spec
+
+    for lap in (7, 14):
+        sp = get_node_spec(lap, 4, max_lap=14)
+        assert sp["task_type"] == "spend_gems"
+        assert sp["target"] == 200 and sp["pool_max"] == 200 and sp["skip_gems"] == 200
+        assert calc_node_skip_gems(sp, 0) == 200
+        assert calc_node_skip_gems(sp, 145) == 55
+    assert get_node_spec(7, 3, max_lap=14)["task_type"] != "spend_gems"
+    assert get_node_spec(8, 4, max_lap=14)["task_type"] != "spend_gems"
+
+    catalog = load_catalog(ROOT / "data", active_phase=2)
+    db = await open_db(tmp_path / "race_gem_gate.db")
+    t0 = 1_700_000_000
+    try:
+        await ensure_player(db, 6201, "GemSpender", now=t0)
+        await ensure_player(db, 6202, "SellerP2P", now=t0)
+        await apply_currency_delta(db, 6201, "gems", 2_000, "seed_gems", now=t0)
+        await apply_currency_delta(db, 6202, "gold", 50_000, "seed_gold", now=t0)
+
+        race = await start_heroic_race(db, season_no=1, heroic_species_id="056", duration_days=14, now=t0)
+        rid = race["race_id"]
+
+        # Place GemSpender directly at Lap 7 Node 4
+        await db.execute(
+            "UPDATE race_progress SET lap = 7, node = 4, task_progress_json = '{\"count\":0}' WHERE race_id = ? AND user_id = 6201",
+            (rid,),
+        )
+        s_drag = (await list_player_dragons(db, catalog, 6202))[0]
+        lst = await list_dragon_for_sale(db, catalog, 6202, s_drag["dragon_uid"], "gems", 50, now=t0 + 5)
+        await db.commit()
+
+        # P2P Market Gem purchase MUST NOT count toward spend_gems!
+        await buy_market_listing(db, catalog, int(lst["listing_id"]), 6201, now=t0 + 10)
+        lb0 = await get_race_leaderboard(db, rid)
+        me0 = next(r for r in lb0 if r["user_id"] == 6201)
+        assert me0["lap"] == 7 and me0["node"] == 4 and me0["progress_count"] == 0 and me0["skip_gems"] == 200
+
+        # System Gem sinks (Shop: Golden Net 30 + Storage +50 100 = 130) DO count -> 130/200, skip_gems drops to 70!
+        await buy_gem_shop_item(db, catalog, 6201, "golden_net", now=t0 + 20)
+        await buy_gem_shop_item(db, catalog, 6201, "storage_50", now=t0 + 25)
+        lb1 = await get_race_leaderboard(db, rid)
+        me1 = next(r for r in lb1 if r["user_id"] == 6201)
+        assert me1["lap"] == 7 and me1["node"] == 4 and me1["progress_count"] == 130 and me1["skip_gems"] == 70
+
+        # Buying another Storage +50 (100 Gems) completes 200/200 -> advances cleanly to Lap 8 Node 1!
+        await buy_gem_shop_item(db, catalog, 6201, "storage_50", now=t0 + 30)
+        lb2 = await get_race_leaderboard(db, rid)
+        me2 = next(r for r in lb2 if r["user_id"] == 6201)
+        assert me2["lap"] == 8 and me2["node"] == 1 and me2["progress_count"] == 0
+
+        # Place at Lap 14 Node 4 -> buying Monthly Pass (300 Gems >= 200) completes 200/200 and finishes the race!
+        await db.execute(
+            "UPDATE race_progress SET lap = 14, node = 4, task_progress_json = '{\"count\":0}', finished_at = NULL WHERE race_id = ? AND user_id = 6201",
+            (rid,),
+        )
+        await db.commit()
+        await buy_gem_shop_item(db, catalog, 6201, "monthly_pass", now=t0 + 40)
+        lb3 = await get_race_leaderboard(db, rid)
+        me3 = next(r for r in lb3 if r["user_id"] == 6201)
+        assert me3["lap"] == 14 and me3["node"] == 4 and me3["finished_at"] is not None
+    finally:
+        await db.close()
+
+
+@pytest.mark.asyncio
 async def test_dragon_storage_limit_50_and_100gem_expansion(tmp_path: Path):
     """Storage caps at 50 dragons by default; unassign/hatch-to-storage/market-buy block at 50/50 until buying +50 for 100 Gems."""
     from bot.engine.breeding_engine import hatch_egg

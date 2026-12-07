@@ -174,11 +174,11 @@ async def place_auction_bid(
             # Self-raise: only deduct the positive delta
             delta = bid - cur_bid
             await mutate_currency_in_tx(
-                db, user_id, "gold", -delta, "auction_bid_raise", ref_id=f"auc:{auction_id}:b{new_bid_count}", ts=ts
+                db, user_id, "gold", -delta, "auction_bid_raise", ref_id=f"auc:{auction_id}:b{new_bid_count}", ts=ts, track_gem_spend=False
             )
         else:
             await mutate_currency_in_tx(
-                db, user_id, "gold", -bid, "auction_bid_escrow", ref_id=f"auc:{auction_id}:b{new_bid_count}", ts=ts
+                db, user_id, "gold", -bid, "auction_bid_escrow", ref_id=f"auc:{auction_id}:b{new_bid_count}", ts=ts, track_gem_spend=False
             )
             if prev_bidder_id is not None and cur_bid > 0:
                 await mutate_currency_in_tx(

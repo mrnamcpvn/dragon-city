@@ -276,7 +276,7 @@ async def buy_market_listing(
         ref_base = f"market_buy:{listing_id}"
         item_label = "Trade rồng" if item_type == "DRAGON" else "Trade trái cây"
         await mutate_currency_in_tx(
-            db, buyer_id, curr, -price, reason=f"Mua {item_label} #{listing_id}", ref_id=f"{ref_base}:pay", ts=ts
+            db, buyer_id, curr, -price, reason=f"Mua {item_label} #{listing_id}", ref_id=f"{ref_base}:pay", ts=ts, track_gem_spend=False
         )
         if tax > 0:
             await mutate_currency_in_tx(
@@ -290,6 +290,7 @@ async def buy_market_listing(
                 reason=f"Thuế sàn {item_label} #{listing_id} ({int(round(rate * 100))}%)",
                 ref_id=f"{ref_base}:tax",
                 ts=ts,
+                track_gem_spend=False,
             )
         else:
             await mutate_currency_in_tx(
