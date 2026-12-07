@@ -10,7 +10,7 @@ import aiosqlite
 
 from bot.engine.catalog import DragonSpecies, ElementCode, GameCatalog, RARITY_META
 from bot.engine.economy import mutate_currency_in_tx
-from bot.engine.island_engine import habitat_max_dragons
+from bot.engine.island_engine import assert_storage_space_in_tx, habitat_max_dragons
 from bot.engine.market_engine import is_dragon_listed, is_dragon_on_expedition
 from bot.engine.perk_rank_engine import extract_breeding_perk_bonus, get_dragons_rank_perk_map
 from bot.engine.skill_engine import is_dragon_training
@@ -549,6 +549,9 @@ async def hatch_egg(
             if int((await cnt_cur.fetchone())[0]) < habitat_max_dragons(catalog, el_code, int(h["level"])):
                 chosen_hab_id = int(h["habitat_id"])
                 break
+
+        if chosen_hab_id is None:
+            await assert_storage_space_in_tx(db, user_id, needed=1)
 
         dragon_uid = uuid.uuid4().hex
         await db.execute("UPDATE hatchery_slots SET claimed = 1 WHERE slot_id = ?", (slot_id,))

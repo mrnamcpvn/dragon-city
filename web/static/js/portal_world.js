@@ -1308,6 +1308,7 @@
           <div class="hub-hero-lead">Huấn luyện cấp độ, khai mở sao rồng và khảm ngọc tăng sức mạnh chiến đấu</div>
           <div class="hub-stats-row">
             <span class="hub-chip">Tổng đàn rồng: <b>${DRAGONS_FULL.dragons.length}</b></span>
+            <span class="hub-chip">📦 Kho Rồng: <b>${DRAGONS_FULL.player.storage_used ?? 0}/${DRAGONS_FULL.player.max_storage_slots ?? 50}</b></span>
             <span class="hub-chip">${DRAGONS_FULL.happy_hour ? '<b style="color:#34d399 !important;">Happy Hour Cuối Tuần: Dùng tới 99 Mảnh Vạn Năng</b>' : 'Mảnh Vạn Năng: tối đa 20% (Cuối tuần 99!)'}</span>
           </div>
         </div>

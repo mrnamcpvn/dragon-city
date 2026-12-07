@@ -292,6 +292,7 @@ def build_inventory_embed(
             f"🏝️ Số Đảo mở khóa: **`{inf['max_islands']}/5`**\n"
             f"❤️ Ô Hang Lai: **`{inf['max_breed_slots']}/2`**\n"
             f"🥚 Ô Nhà Ấp Trứng: **`{inf['max_hatch_slots']}/4`**\n"
+            f"📦 Kho Rồng: **`{dr['in_storage']}/{inf.get('max_storage_slots', 50)}`**\n"
             f"🌾 Ô Trang Trại: **`{inf['farm_slots']}/6`**"
         ),
         inline=True,

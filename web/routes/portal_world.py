@@ -624,7 +624,7 @@ async def api_portal_dragons_full(request: Request) -> JSONResponse:
     db = await open_db(_db_path(request))
     try:
         pcur = await db.execute(
-            "SELECT user_id, username, gold, food, gems, max_islands, max_hatch_slots FROM players WHERE user_id = ?",
+            "SELECT user_id, username, gold, food, gems, max_islands, max_hatch_slots, max_storage_slots FROM players WHERE user_id = ?",
             (uid,),
         )
         prow = await pcur.fetchone()
@@ -786,6 +786,8 @@ async def api_portal_dragons_full(request: Request) -> JSONResponse:
     finally:
         await db.close()
 
+    storage_used = sum(1 for d in dragons_out if d["habitat_info"] is None)
+    max_storage = int(p.get("max_storage_slots", 50))
     return JSONResponse(
         {
             "ok": True,
@@ -798,6 +800,8 @@ async def api_portal_dragons_full(request: Request) -> JSONResponse:
                 "food": int(p["food"]),
                 "gems": int(p["gems"]),
                 "max_islands": int(p["max_islands"]),
+                "storage_used": storage_used,
+                "max_storage_slots": max_storage,
             },
             "dragons": dragons_out,
             "joker_orbs": joker_map,

@@ -438,6 +438,7 @@
             <span class="hub-chip">💎 <b>${fmtNum(p.gems)}</b></span>
             <span class="hub-chip">🕸️ Lưới Vàng: <b>${p.golden_nets}</b></span>
             <span class="hub-chip">🪨 Đá Lai: <b>${p.breed_stones}</b></span>
+            <span class="hub-chip">📦 Kho Rồng: <b>${p.storage_used ?? 0}/${p.max_storage_slots ?? 50}</b></span>
             <span class="hub-chip">${vip.badge ? esc(vip.badge) : '▫️ Thành Viên'}</span>
           </div>
         </div>

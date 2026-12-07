@@ -245,6 +245,9 @@ async def buy_market_listing(
             cnt_cur = await db.execute("SELECT COUNT(*) FROM player_dragons WHERE user_id = ?", (seller_id,))
             if int((await cnt_cur.fetchone())[0]) <= 1:
                 raise ValueError("Người bán hiện chỉ còn duy nhất 1 con rồng — giao dịch đã bị chặn để bảo vệ tài khoản.")
+            from bot.engine.island_engine import assert_storage_space_in_tx
+
+            await assert_storage_space_in_tx(db, buyer_id, needed=1)
             d_cur = await db.execute(
                 "SELECT * FROM player_dragons WHERE dragon_uid = ? AND user_id = ?",
                 (duid, seller_id),

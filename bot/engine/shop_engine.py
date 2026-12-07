@@ -28,6 +28,11 @@ SHOP_ITEMS: dict[str, dict[str, Any]] = {
         "cost_gems": 220,
         "desc": "Tăng sức chứa Nhà Ấp Trứng lên tối đa 4 ô.",
     },
+    "storage_50": {
+        "name_vi": "Mở Rộng Kho Rồng (+50 Ô)",
+        "cost_gems": 100,
+        "desc": "Tăng sức chứa Kho Rồng thêm +50 con (có thể mua nhiều lần).",
+    },
     "golden_net": {
         "name_vi": "Lưới Hoàng Kim (Bắt 100%)",
         "cost_gems": 30,
@@ -130,6 +135,19 @@ async def buy_gem_shop_item(
             )
             await db.execute("UPDATE players SET max_hatch_slots = 4, updated_at = ? WHERE user_id = ?", (ts, user_id))
             reward_summary = "Đã mở khóa vĩnh viễn **Ô Ấp Trứng Thứ 4**!"
+
+        elif item_id == "storage_50":
+            new_gems = await mutate_currency_in_tx(
+                db, user_id, "gems", -cost, "shop:storage_50", ts=ts
+            )
+            await db.execute(
+                "UPDATE players SET max_storage_slots = max_storage_slots + 50, updated_at = ? WHERE user_id = ?",
+                (ts, user_id),
+            )
+            st_cur = await db.execute("SELECT max_storage_slots FROM players WHERE user_id = ?", (user_id,))
+            new_cap = int((await st_cur.fetchone())[0])
+            reward_summary = f"📦 Đã mở rộng **Kho Rồng thêm +50 ô** (Sức chứa mới: **{new_cap}** con)!"
+            extra["max_storage_slots"] = new_cap
 
         elif item_id == "golden_net":
             new_gems = await mutate_currency_in_tx(db, user_id, "gems", -cost, "shop:golden_net", ts=ts)

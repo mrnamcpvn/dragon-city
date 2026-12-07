@@ -505,12 +505,39 @@ async def assign_dragon_to_habitat(
         raise
 
 
+DEFAULT_STORAGE_SLOTS = 50
+
+
+async def get_storage_usage_in_tx(db: aiosqlite.Connection, user_id: int) -> tuple[int, int]:
+    """Return (dragons_in_storage, max_storage_slots) for a player inside an active transaction."""
+    p_cur = await db.execute("SELECT max_storage_slots FROM players WHERE user_id = ?", (user_id,))
+    prow = await p_cur.fetchone()
+    max_cap = int(prow["max_storage_slots"]) if prow is not None else DEFAULT_STORAGE_SLOTS
+    c_cur = await db.execute(
+        "SELECT COUNT(*) FROM player_dragons WHERE user_id = ? AND habitat_id IS NULL",
+        (user_id,),
+    )
+    used = int((await c_cur.fetchone())[0])
+    return used, max_cap
+
+
+async def assert_storage_space_in_tx(db: aiosqlite.Connection, user_id: int, needed: int = 1) -> tuple[int, int]:
+    """Raise a clear error if Storage (Kho Rồng) has reached max_storage_slots."""
+    used, max_cap = await get_storage_usage_in_tx(db, user_id)
+    if used + needed > max_cap:
+        raise ValueError(
+            f"📦 Kho Rồng đã đầy ({used}/{max_cap} con)! "
+            "Hãy xếp rồng lên Chuồng, Phân Rã bớt hoặc vào `/shop` mua thêm **+50 ô Kho Rồng (100 💎)**."
+        )
+    return used, max_cap
+
+
 async def unassign_dragon_to_storage(
     db: aiosqlite.Connection,
     user_id: int,
     dragon_uid: str,
 ) -> dict[str, Any]:
-    """Move a dragon from its habitat back into Storage (habitat_id = NULL)."""
+    """Move a dragon from its habitat back into Storage (habitat_id = NULL), enforcing max_storage_slots."""
     await db.execute("BEGIN IMMEDIATE")
     try:
         cur = await db.execute(
@@ -520,6 +547,8 @@ async def unassign_dragon_to_storage(
         row = await cur.fetchone()
         if row is None:
             raise ValueError("Không tìm thấy con rồng này.")
+        if row["habitat_id"] is not None:
+            await assert_storage_space_in_tx(db, user_id, needed=1)
         await db.execute(
             "UPDATE player_dragons SET habitat_id = NULL WHERE dragon_uid = ?",
             (dragon_uid,),

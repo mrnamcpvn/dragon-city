@@ -172,6 +172,7 @@ async def get_player_inventory_snapshot(
             "max_islands": int(prow["max_islands"]),
             "max_breed_slots": int(prow["max_breed_slots"]),
             "max_hatch_slots": int(prow["max_hatch_slots"]),
+            "max_storage_slots": int(prow["max_storage_slots"]) if "max_storage_slots" in prow.keys() else 50,
             "farm_slots": farm_slots,
         },
         "dragons": {

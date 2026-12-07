@@ -321,6 +321,79 @@ async def test_heroic_race_dynamic_laps_7d_and_21d(tmp_path: Path):
 
 
 @pytest.mark.asyncio
+async def test_dragon_storage_limit_50_and_100gem_expansion(tmp_path: Path):
+    """Storage caps at 50 dragons by default; unassign/hatch-to-storage/market-buy block at 50/50 until buying +50 for 100 Gems."""
+    from bot.engine.breeding_engine import hatch_egg
+    from bot.engine.island_engine import unassign_dragon_to_storage
+    from bot.engine.market_engine import buy_market_listing, list_dragon_for_sale
+
+    catalog = load_catalog(ROOT / "data", active_phase=2)
+    db = await open_db(tmp_path / "storage_cap.db")
+    t0 = 1_700_000_000
+    try:
+        await ensure_player(db, 7701, "Hoarder", now=t0)
+        await ensure_player(db, 7702, "Seller", now=t0)
+        await apply_currency_delta(db, 7701, "gold", 200_000, "seed_gold", now=t0)
+        await apply_currency_delta(db, 7701, "gems", 250, "seed_gems", now=t0)
+        await apply_currency_delta(db, 7702, "gold", 50_000, "seed_gold", now=t0)
+
+        # Seed 50 dragons directly into Hoarder's storage (habitat_id IS NULL)
+        for i in range(50):
+            await db.execute(
+                "INSERT INTO player_dragons (dragon_uid, user_id, species_id, level, stars, is_shiny, habitat_id, status, created_at) "
+                "VALUES (?, 7701, '001', 1, 0, 0, NULL, 'IDLE', ?)",
+                (f"st_{i}", t0 + i),
+            )
+        # Fill Hoarder's FL habitat (cap 2) by adding 1 extra FL dragon so #001 hatch cannot go to habitat
+        await db.execute(
+            "INSERT INTO player_dragons (dragon_uid, user_id, species_id, level, stars, is_shiny, habitat_id, status, created_at) "
+            "VALUES ('hab_extra_fl', 7701, '001', 1, 0, 0, (SELECT habitat_id FROM habitats WHERE user_id = 7701 AND element = 'FL' LIMIT 1), 'IDLE', ?)",
+            (t0 + 60,),
+        )
+        # Ready egg #001 in hatchery (would go to storage because FL habitat is 2/2) & ready egg #004 (TE habitat is 1/2!)
+        await db.execute(
+            "INSERT INTO hatchery_slots (user_id, slot_index, species_id, is_shiny, source, started_at, finish_at, claimed) "
+            "VALUES (7701, 1, '001', 0, 'BREED', ?, ?, 0), (7701, 2, '004', 0, 'BREED', ?, ?, 0)",
+            (t0, t0 + 1, t0, t0 + 1),
+        )
+        # Seller lists a dragon on Market
+        s_drag = (await list_player_dragons(db, catalog, 7702))[0]
+        lst = await list_dragon_for_sale(db, catalog, 7702, s_drag["dragon_uid"], "gold", 5_000, now=t0 + 10)
+        await db.commit()
+
+        # 1) Unassigning a dragon from habitat fails at 50/50
+        with pytest.raises(ValueError, match="Kho Rồng đã đầy"):
+            await unassign_dragon_to_storage(db, 7701, "hab_extra_fl")
+
+        # 2) Hatching #001 fails because FL habitat is full AND storage is 50/50
+        with pytest.raises(ValueError, match="Kho Rồng đã đầy"):
+            await hatch_egg(db, catalog, 7701, 1, now=t0 + 100)
+
+        # 3) Hatching #004 SUCCEEDS because TE habitat has space (1/2) — does not need storage!
+        h_te = await hatch_egg(db, catalog, 7701, 2, now=t0 + 100)
+        assert h_te["placed_in_storage"] is False
+
+        # 4) Market buy dragon fails at 50/50 storage
+        with pytest.raises(ValueError, match="Kho Rồng đã đầy"):
+            await buy_market_listing(db, catalog, int(lst["listing_id"]), 7701, now=t0 + 110)
+
+        # 5) Buy +50 Storage Slots for 100 Gems -> capacity becomes 100, repeatable -> 150!
+        sh1 = await buy_gem_shop_item(db, catalog, 7701, "storage_50", now=t0 + 120)
+        assert sh1["cost_gems"] == 100 and sh1["max_storage_slots"] == 100
+        sh2 = await buy_gem_shop_item(db, catalog, 7701, "storage_50", now=t0 + 125)
+        assert sh2["max_storage_slots"] == 150
+
+        # Now unassign, hatch-to-storage, and market buy ALL succeed!
+        await unassign_dragon_to_storage(db, 7701, "hab_extra_fl")
+        h_fl = await hatch_egg(db, catalog, 7701, 1, now=t0 + 130)
+        assert h_fl["species_id"] == "001"
+        mb = await buy_market_listing(db, catalog, int(lst["listing_id"]), 7701, now=t0 + 140)
+        assert mb["species_id"] == s_drag["species_id"]
+    finally:
+        await db.close()
+
+
+@pytest.mark.asyncio
 async def test_gem_shop_mythic_pity_and_party_fireworks(tmp_path: Path):
     catalog = load_catalog(ROOT / "data", active_phase=1)
     db = await open_db(tmp_path / "shop.db")

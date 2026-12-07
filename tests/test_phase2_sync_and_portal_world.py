@@ -162,6 +162,8 @@ async def test_portal_dragons_feed_empower_recall_summon_and_habitat_flows(tmp_p
 
         df = client.get("/api/portal/me/dragons_full").json()
         assert df["ok"] is True
+        assert df["player"]["max_storage_slots"] == 50
+        assert df["player"]["storage_used"] == 1
         d_main = next(d for d in df["dragons"] if d["species_id"] == "001" and d["habitat_id"] is not None)
 
         # Feed main #001 +9 levels (Lv.1 -> Lv.10 triggers Warrior evolution!)

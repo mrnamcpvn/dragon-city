@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS players (
     vip_farm_unlocked  INTEGER NOT NULL DEFAULT 0,
     max_breed_slots    INTEGER NOT NULL DEFAULT 1,
     max_hatch_slots    INTEGER NOT NULL DEFAULT 2,
+    max_storage_slots  INTEGER NOT NULL DEFAULT 50,
     pity_breed         INTEGER NOT NULL DEFAULT 0,
     pity_gacha         INTEGER NOT NULL DEFAULT 0,
     golden_nets        INTEGER NOT NULL DEFAULT 0 CHECK (golden_nets >= 0),
@@ -982,5 +983,11 @@ async def open_db(db_path: Path | str) -> SerializedTxConnection:
         await conn.execute("ALTER TABLE trade_offers ADD COLUMN acceptor_tax INTEGER NOT NULL DEFAULT 0")
     if "completed_at" not in to_cols:
         await conn.execute("ALTER TABLE trade_offers ADD COLUMN completed_at INTEGER")
+
+    # Additive migration for players.max_storage_slots (default 50, expandable +50 per 100 Gems)
+    pl_cur = await conn.execute("PRAGMA table_info(players)")
+    pl_cols = {str(r["name"]) for r in await pl_cur.fetchall()}
+    if "max_storage_slots" not in pl_cols:
+        await conn.execute("ALTER TABLE players ADD COLUMN max_storage_slots INTEGER NOT NULL DEFAULT 50")
 
     return SerializedTxConnection(conn)

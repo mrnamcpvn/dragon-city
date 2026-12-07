@@ -803,7 +803,12 @@ async def api_portal_progression(request: Request) -> JSONResponse:
                 }
             )
 
-        # 4. VIP Info
+        # 4. Storage usage & VIP Info
+        st_cur = await db.execute(
+            "SELECT COUNT(*) FROM player_dragons WHERE user_id = ? AND habitat_id IS NULL",
+            (uid,),
+        )
+        storage_used = int((await st_cur.fetchone())[0])
         vip_info = await get_player_vip_info(db, uid)
         vip_out = {
             "vip_level": vip_info["vip_level"],
@@ -832,6 +837,8 @@ async def api_portal_progression(request: Request) -> JSONResponse:
                 "pity_gacha": int(p.get("pity_gacha", 0)),
                 "max_breed_slots": max_breed,
                 "max_hatch_slots": max_hatch,
+                "storage_used": storage_used,
+                "max_storage_slots": int(p.get("max_storage_slots", 50)),
                 "monthly_pass_days": monthly_rem_days,
             },
             "collections": {
