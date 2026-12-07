@@ -32,6 +32,7 @@ from bot.engine.empower_engine import deduct_orbs_in_tx, grant_orbs_in_tx
 from bot.engine.race_engine import (
     enroll_all_players_in_race,
     get_active_race,
+    get_next_race_season_no,
     get_race_leaderboard,
     get_race_max_lap,
     get_race_qualify_lap,
@@ -183,6 +184,7 @@ async def admin_dashboard(
         )
 
         active_race = await get_active_race(db)
+        next_season_no = await get_next_race_season_no(db)
         active_race_max_lap = None
         active_race_qualify_lap = None
         if active_race:
@@ -231,6 +233,7 @@ async def admin_dashboard(
             "heroics": heroics,
             "elements": catalog.elements,
             "active_race": active_race,
+            "next_season_no": next_season_no,
             "active_race_max_lap": active_race_max_lap,
             "active_race_qualify_lap": active_race_qualify_lap,
             "race_lb": race_lb,
@@ -704,22 +707,26 @@ async def admin_grant_orbs(
 @app.post("/admin/race/start")
 async def admin_start_race(
     request: Request,
-    season_no: int = Form(...),
+    season_no: str = Form(""),
     heroic_species_id: str = Form("056"),
     duration_days: int = Form(7),
 ):
     if not _is_authed(request):
         return JSONResponse({"ok": False, "error": "Unauthorized"}, status_code=401)
+    from urllib.parse import quote_plus
+
     db = await open_db(_get_db_path(request))
     try:
+        parsed_season = int(season_no.strip()) if season_no.strip().isdigit() else None
         safe_days = max(1, min(30, int(duration_days)))
-        res = await start_heroic_race(db, season_no, heroic_species_id.zfill(3), safe_days)
+        res = await start_heroic_race(db, parsed_season, heroic_species_id.zfill(3), safe_days)
+        msg_txt = f"Đã mở Heroic Race Mùa {res['season_no']} ({res['max_lap']} Vòng / {res['duration_days']} Ngày)"
         return RedirectResponse(
-            url=f"/admin?tab=events&msg=Đã+mở+Heroic+Race+Mùa+#{res['season_no']}+({res['max_lap']}+Vòng+/+{res['duration_days']}+Ngày)",
+            url=f"/admin?tab=events&msg={quote_plus(msg_txt)}",
             status_code=303,
         )
     except Exception as exc:
-        return RedirectResponse(url=f"/admin?tab=events&err={exc}", status_code=303)
+        return RedirectResponse(url=f"/admin?tab=events&err={quote_plus(str(exc))}", status_code=303)
     finally:
         await db.close()
 

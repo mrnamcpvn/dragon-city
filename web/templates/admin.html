@@ -922,8 +922,8 @@
         </form>
       {% else %}
         <form method="post" action="/admin/race/start" style="max-width:440px;">
-          <label>Số Mùa (Season #)</label>
-          <input type="number" name="season_no" min="1" value="1" required>
+          <label>Số Mùa (Season # — Tự động đề xuất Mùa {{ next_season_no }})</label>
+          <input type="number" name="season_no" min="1" value="{{ next_season_no }}">
           <label>Rồng Thần Giải Nhất (Heroic)</label>
           <select name="heroic_species_id">
             {% for h in heroics %}

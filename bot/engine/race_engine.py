@@ -111,9 +111,16 @@ def _next_step(lap: int, node: int, max_lap: int = MAX_RACE_LAP) -> tuple[int, i
     return eff_max, NODES_PER_LAP, True
 
 
+async def get_next_race_season_no(db: aiosqlite.Connection) -> int:
+    """Return the next Heroic Race season number (MAX(season_no) + 1, starting at 1)."""
+    cur = await db.execute("SELECT COALESCE(MAX(season_no), 0) + 1 FROM heroic_races")
+    row = await cur.fetchone()
+    return max(1, int(row[0])) if row is not None else 1
+
+
 async def start_heroic_race(
     db: aiosqlite.Connection,
-    season_no: int,
+    season_no: int | None = None,
     heroic_species_id: str = "056",
     duration_days: int = 7,
     now: int | None = None,
@@ -124,12 +131,27 @@ async def start_heroic_race(
     ends_at = ts + dur * 86400
     await db.execute("BEGIN IMMEDIATE")
     try:
+        act_cur = await db.execute("SELECT season_no FROM heroic_races WHERE status = 'ACTIVE' LIMIT 1")
+        act_row = await act_cur.fetchone()
+        if act_row is not None:
+            raise ValueError(f"Đang có Heroic Race Mùa {act_row[0]} hoạt động, hãy chốt sổ trước khi mở mùa mới.")
+
+        if season_no is None or int(season_no) <= 0:
+            eff_season = await get_next_race_season_no(db)
+        else:
+            eff_season = int(season_no)
+            dup_cur = await db.execute("SELECT 1 FROM heroic_races WHERE season_no = ? LIMIT 1", (eff_season,))
+            if await dup_cur.fetchone() is not None:
+                raise ValueError(
+                    f"Mùa {eff_season} đã tồn tại — gợi ý tiếp theo là Mùa {await get_next_race_season_no(db)}."
+                )
+
         cur = await db.execute(
             """
             INSERT INTO heroic_races (season_no, heroic_species_id, starts_at, ends_at, max_lap, status)
             VALUES (?, ?, ?, ?, ?, 'ACTIVE')
             """,
-            (season_no, heroic_species_id, ts, ends_at, max_lap),
+            (eff_season, heroic_species_id, ts, ends_at, max_lap),
         )
         race_id = cur.lastrowid
         # Auto-enroll all existing players at Lap 1 Node 1 so the starting grid is populated immediately
@@ -146,7 +168,7 @@ async def start_heroic_race(
         await db.execute("COMMIT")
         return {
             "race_id": race_id,
-            "season_no": season_no,
+            "season_no": eff_season,
             "heroic_species_id": heroic_species_id,
             "starts_at": ts,
             "ends_at": ends_at,

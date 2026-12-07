@@ -289,9 +289,9 @@ async def test_heroic_race_dynamic_laps_7d_and_21d(tmp_path: Path):
         assert "orbs:077x30" in pmap[6102]  # qualified at Lap 3!
         assert "food:+15000" in pmap[6103] and "orbs:077x30" not in pmap[6103]
 
-        # 3-week (21 days) -> 21 laps (84 nodes total, verifies lap > 15 works cleanly!)
-        r21 = await start_heroic_race(db, season_no=2, heroic_species_id="078", duration_days=21, now=t0 + 10000)
-        assert r21["max_lap"] == 21
+        # 3-week (21 days) -> 21 laps (84 nodes total, auto-increments season_no=2!)
+        r21 = await start_heroic_race(db, season_no=None, heroic_species_id="078", duration_days=21, now=t0 + 10000)
+        assert r21["max_lap"] == 21 and r21["season_no"] == 2
         for step in range(84):
             sk21 = await skip_race_node_with_gems(db, 6101, now=t0 + 10010 + step)
         assert sk21["finished"] is True and sk21["lap"] == 21 and sk21["max_lap"] == 21
@@ -510,6 +510,20 @@ def test_web_admin_dashboard_auth_grants_and_css_resilience(tmp_path: Path):
         assert "openPlayerClawback(" in page.text
         assert "text-overflow: ellipsis" in page.text
         assert "max-width: 100%" in page.text
+
+        # Settle Season 1 -> Admin /admin?tab=events MUST auto-suggest season_no=2 & allow empty season_no to auto-increment
+        r_settle = client.post("/admin/race/settle", data={"race_id": 1}, follow_redirects=False)
+        assert r_settle.status_code == 303 and "msg=" in r_settle.headers["location"]
+        page_ev = client.get("/admin?tab=events")
+        assert page_ev.status_code == 200
+        assert 'name="season_no" min="1" value="2"' in page_ev.text
+        r_race2 = client.post(
+            "/admin/race/start",
+            data={"season_no": "", "heroic_species_id": "077", "duration_days": 7},
+            follow_redirects=False,
+        )
+        assert r_race2.status_code == 303 and "msg=" in r_race2.headers["location"]
+        assert "M%C3%B9a+2" in r_race2.headers["location"] or "Mùa+2" in r_race2.headers["location"]
 
 
 @pytest.mark.asyncio
