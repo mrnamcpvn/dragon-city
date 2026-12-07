@@ -195,6 +195,8 @@ async def test_arena_settlement_idempotent_and_elo_bounds(tmp_path: Path):
             db, "m-001", "2026-W48", "open_masters", 4001, None, 1, {"turns": 5}, now=1_700_000_100
         )
         assert res1["already_settled"] is False
+        assert res1["is_pvp"] is False
+        assert res1["p1_elo_after"] == 1000 and res1["p1_elo_before"] == 1000
         assert (await get_balances(db, 4001))["gold"] == g_before + 600
 
         # Calling settle a second time MUST NOT double-reward!
@@ -203,6 +205,18 @@ async def test_arena_settlement_idempotent_and_elo_bounds(tmp_path: Path):
         )
         assert res2["already_settled"] is True
         assert (await get_balances(db, 4001))["gold"] == g_before + 600
+
+        # Real PvP match (p2_id != None) DOES update both players' ELO!
+        await ensure_player(db, 4002, "Loser", now=1_700_000_000)
+        res_pvp = await settle_arena_match(
+            db, "m-pvp-001", "2026-W48", "open_masters", 4001, 4002, 1, {"turns": 5}, now=1_700_000_200
+        )
+        assert res_pvp["is_pvp"] is True
+        assert res_pvp["p1_elo_after"] > 1000
+        assert res_pvp["p2_elo_after"] < 1000
+        cur_e = await db.execute("SELECT user_id, arena_elo FROM players WHERE user_id IN (4001, 4002)")
+        elos = {int(r["user_id"]): int(r["arena_elo"]) for r in await cur_e.fetchall()}
+        assert elos[4001] == res_pvp["p1_elo_after"] and elos[4002] == res_pvp["p2_elo_after"]
     finally:
         await db.close()
 

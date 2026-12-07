@@ -1144,8 +1144,9 @@ async def settle_arena_match(
 
         p1_cur = await db.execute("SELECT arena_elo FROM players WHERE user_id = ?", (p1_id,))
         p1_elo = int((await p1_cur.fetchone())["arena_elo"])
+        is_pvp = p2_id is not None and int(p2_id) != int(p1_id)
         p2_elo = 1000
-        if p2_id is not None:
+        if is_pvp:
             p2_cur = await db.execute("SELECT arena_elo FROM players WHERE user_id = ?", (p2_id,))
             p2_row = await p2_cur.fetchone()
             if p2_row is not None:
@@ -1154,17 +1155,22 @@ async def settle_arena_match(
         vip_lv = await get_player_vip_level(db, p1_id)
         prosp_mult = await get_prosperity_combat_gold_mult(db, p1_id, now=ts)
         if winner_side == 1:
-            new_p1_elo, new_p2_elo = calc_elo_change(p1_elo, p2_elo)
             sweep_mult = 1.20 if sweep_bonus else 1.0
             gold_reward = int(round(apply_vip_reward(600, vip_lv) * prosp_mult * sweep_mult))
             food_reward = apply_vip_reward(350, vip_lv)
         else:
-            new_p2_elo, new_p1_elo = calc_elo_change(p2_elo, p1_elo)
             gold_reward = int(round(apply_vip_reward(150, vip_lv) * prosp_mult))
             food_reward = apply_vip_reward(100, vip_lv)
 
-        await db.execute("UPDATE players SET arena_elo = ?, updated_at = ? WHERE user_id = ?", (new_p1_elo, ts, p1_id))
-        if p2_id is not None:
+        # ELO only updates on real PvP matches (p2_id is not None); Bot Arena never awards or deducts ELO.
+        new_p1_elo = p1_elo
+        new_p2_elo = p2_elo
+        if is_pvp:
+            if winner_side == 1:
+                new_p1_elo, new_p2_elo = calc_elo_change(p1_elo, p2_elo)
+            else:
+                new_p2_elo, new_p1_elo = calc_elo_change(p2_elo, p1_elo)
+            await db.execute("UPDATE players SET arena_elo = ?, updated_at = ? WHERE user_id = ?", (new_p1_elo, ts, p1_id))
             await db.execute("UPDATE players SET arena_elo = ?, updated_at = ? WHERE user_id = ?", (new_p2_elo, ts, p2_id))
 
         await mutate_currency_in_tx(db, p1_id, "gold", gold_reward, f"arena:{match_id}", ref_id=f"arena_g:{match_id}:{p1_id}", ts=ts)
@@ -1180,8 +1186,11 @@ async def settle_arena_match(
         await db.execute("COMMIT")
         return {
             "already_settled": False,
+            "is_pvp": is_pvp,
             "p1_elo_before": p1_elo,
             "p1_elo_after": new_p1_elo,
+            "p2_elo_before": p2_elo,
+            "p2_elo_after": new_p2_elo,
             "gold_reward": gold_reward,
             "food_reward": food_reward,
             "winner_side": winner_side,

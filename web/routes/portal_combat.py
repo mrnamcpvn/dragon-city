@@ -699,7 +699,8 @@ async def api_portal_arena_fight(request: Request) -> JSONResponse:
             sweep_bonus=sweep_win,
         )
         if bo3["winner_side"] == 1 and not settled.get("already_settled"):
-            await record_race_action(db, uid, "win_arena", amount=1, now=ts)
+            if p2_id is not None:
+                await record_race_action(db, uid, "win_arena", amount=1, now=ts)
             await record_alliance_action(db, uid, "arena_win", amount=1, opponent_user_id=p2_id, now=ts)
             if played_uids:
                 await record_dragon_kills(db, list(dict.fromkeys(played_uids)), kills_delta=1, now=ts)
@@ -712,10 +713,11 @@ async def api_portal_arena_fight(request: Request) -> JSONResponse:
     won = bo3["winner_side"] == 1
     elo_delta = int(settled.get("p1_elo_after", 1000)) - int(settled.get("p1_elo_before", 1000))
     sign = "+" if elo_delta >= 0 else ""
+    elo_tag = f"({sign}{elo_delta} ELO)" if settled.get("is_pvp") else "(Bot Arena: không tính ELO/Đua Rồng)"
     sweep_tag = " • 🔥 +20% Vàng Quét Sạch 2-0!" if sweep_win else ""
     msg = (
         f"{'🏆 CHIẾN THẮNG' if won else '💀 THẤT BẠI'} Bo3 ({bo3['p1_wins']}-{bo3['p2_wins']}) • "
-        f"({sign}{elo_delta} ELO) • +{settled.get('gold_reward', 0):,} 🪙 • +{settled.get('food_reward', 0):,} 🍖{sweep_tag}"
+        f"{elo_tag} • +{settled.get('gold_reward', 0):,} 🪙 • +{settled.get('food_reward', 0):,} 🍖{sweep_tag}"
     )
     return JSONResponse({"ok": True, "won": won, "settled": settled, "replay": replay, "message": msg})
 

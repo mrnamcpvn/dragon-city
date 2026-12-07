@@ -498,7 +498,7 @@
                 <div style="font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#fca5a5;">Đấu Tập Bo3 Tức Thì</div>
                 <div style="font-family:var(--font-display);font-size:18px;color:#fef0c7;">Vệ Binh Đấu Trường</div>
                 <div class="arena-pad-ring enemy" style="margin:2px auto;"></div>
-                <div style="font-size:12px;color:#b6aec4;text-align:center;">Thắng 2/3 ván trước Bot ngang cấp • Quét sạch 2-0 thưởng +20% Vàng</div>
+                <div style="font-size:12px;color:#b6aec4;text-align:center;">Thắng 2/3 ván trước Bot ngang cấp • Không tính ELO &amp; Đua Rồng (chỉ PvP mới tính)</div>
                 <button class="wg-cta-collect" onclick="fightArenaPortal(null, this)">Đấu Bo3 Bot Arena</button>
               </div>
             </div>

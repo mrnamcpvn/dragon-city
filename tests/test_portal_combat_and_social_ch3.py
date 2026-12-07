@@ -170,3 +170,71 @@ async def test_portal_social_alliance_race_quests_expedition_raid(tmp_path: Path
         assert rd["ok"] is True and rd["outcome"] in ("SUCCESS", "CAUGHT")
     finally:
         app.state.db_path = old_db
+
+
+@pytest.mark.asyncio
+async def test_portal_arena_bot_no_elo_or_race_but_pvp_counts(tmp_path: Path):
+    """Bot Arena never awards ELO or Heroic Race win_arena progress; real PvP counts for both."""
+    from bot.engine.race_engine import get_race_leaderboard
+
+    db_path = tmp_path / "arena_bot_vs_pvp.db"
+    db = await open_db(db_path)
+    p1, p2 = 820101, 820102
+    ts = int(time.time())
+    try:
+        await ensure_player(db, p1, "HeroP1", now=ts)
+        await ensure_player(db, p2, "RivalP2", now=ts)
+        # Boost P1 dragons to Lv.40 (5 stars) so P1 beats both Bot Arena and RivalP2 cleanly
+        await db.execute("UPDATE player_dragons SET level = 40, stars = 5 WHERE user_id = ?", (p1,))
+        race = await start_heroic_race(db, season_no=1, heroic_species_id="056", duration_days=7, now=ts)
+        # Advance P1 to Lap 1 Node 4 (win_arena task)
+        await db.execute(
+            "UPDATE race_progress SET lap = 1, node = 4, task_progress_json = '{\"count\":0}' WHERE race_id = ? AND user_id = ?",
+            (race["race_id"], p1),
+        )
+        await db.commit()
+        otp = await issue_web_login_code(db, p1)
+    finally:
+        await db.close()
+
+    old_db = getattr(app.state, "db_path", None)
+    app.state.db_path = db_path
+    try:
+        client = TestClient(app)
+        assert client.post("/api/portal/auth/otp", json={"code": otp["code"]}).status_code == 200
+        client.headers.update({"Origin": "http://testserver", "X-CSRF-Token": client.cookies.get("dr_csrf", "")})
+        assert client.post("/api/portal/me/arena/auto_fix_team").json()["ok"] is True
+
+        # 1) Fight Bot Arena -> win -> NO ELO gain & NO Heroic Race progress!
+        bot_res = client.post("/api/portal/me/arena/fight", json={"target_user_id": None}).json()
+        assert bot_res["ok"] is True and bot_res["won"] is True
+        assert bot_res["settled"]["is_pvp"] is False
+        assert bot_res["settled"]["p1_elo_after"] == 1000
+        assert "không tính ELO/Đua Rồng" in bot_res["message"]
+
+        db_chk1 = await open_db(db_path)
+        try:
+            lb1 = await get_race_leaderboard(db_chk1, race["race_id"])
+            me1 = next(r for r in lb1 if r["user_id"] == p1)
+            assert me1["lap"] == 1 and me1["node"] == 4 and me1["progress_count"] == 0
+            # Reset inter-match cooldown before running the PvP match
+            await db_chk1.execute("UPDATE arena_energy SET last_battle_at = 0 WHERE user_id = ?", (p1,))
+            await db_chk1.commit()
+        finally:
+            await db_chk1.close()
+
+        # 2) Fight real PvP RivalP2 -> win -> ELO gains AND Heroic Race credits +1 win_arena!
+        pvp_res = client.post("/api/portal/me/arena/fight", json={"target_user_id": str(p2)}).json()
+        assert pvp_res["ok"] is True and pvp_res["won"] is True
+        assert pvp_res["settled"]["is_pvp"] is True
+        assert pvp_res["settled"]["p1_elo_after"] > 1000
+
+        db_chk2 = await open_db(db_path)
+        try:
+            lb2 = await get_race_leaderboard(db_chk2, race["race_id"])
+            me2 = next(r for r in lb2 if r["user_id"] == p1)
+            assert me2["progress_count"] == 1
+        finally:
+            await db_chk2.close()
+    finally:
+        app.state.db_path = old_db

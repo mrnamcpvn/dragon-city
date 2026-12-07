@@ -27,7 +27,7 @@ _NODE_TEMPLATES = [
     ("collect_gold", "Thu Vàng Chuồng", 4, 3, 1800, 15),
     ("harvest_food", "Thu Hoạch Trái Cây", 3, 2, 1800, 18),
     ("feed_dragon", "Cho Rồng Ăn", 6, 4, 1500, 18),
-    ("win_arena", "Thắng Đấu Trường 3v3", 2, 2, 2400, 25),
+    ("win_arena", "Thắng Đấu Trường PvP (Đánh Người)", 2, 2, 2400, 25),
     ("breed_or_hatch", "Lai Tạo / Ấp Nở Rồng", 2, 1, 3600, 28),
     ("catch_wild", "Bắt Rồng Lạc", 2, 1, 2700, 25),
 ]

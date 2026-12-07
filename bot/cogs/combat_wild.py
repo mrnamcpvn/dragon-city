@@ -453,7 +453,7 @@ class CombatWildCog(commands.Cog):
         )
         race_note = ""
         if bo3["winner_side"] == 1 and not settled.get("already_settled"):
-            r_res = await record_race_action(self.bot.db, interaction.user.id, "win_arena", amount=1)
+            r_res = await record_race_action(self.bot.db, interaction.user.id, "win_arena", amount=1) if p2_id is not None else {}
             a_res = await record_alliance_action(
                 self.bot.db, interaction.user.id, "arena_win", amount=1, opponent_user_id=p2_id
             )
@@ -471,11 +471,16 @@ class CombatWildCog(commands.Cog):
         last_state = next((rnd["state"] for rnd in reversed(bo3["rounds"]) if rnd.get("state") is not None), None)
         round_lines = "\n".join(rnd["note"] for rnd in bo3["rounds"])
         sweep_tag = "\n🔥 **THƯỞNG QUÉT SẠCH 2-0:** +20% Vàng!" if sweep_win else ""
+        elo_line = (
+            f"🎖️ ELO: **{settled['p1_elo_before']} → {settled['p1_elo_after']}**"
+            if settled.get("is_pvp")
+            else f"🤖 **Bot Arena:** ELO giữ nguyên (**{settled['p1_elo_before']}**) *(chỉ PvP mới tính ELO & Đua Rồng)*"
+        )
         emb = discord.Embed(
             title=f"⚔️ Kết Quả Đấu Trường Bo3: {interaction.user.display_name} ({bo3['p1_wins']} - {bo3['p2_wins']}) {p2_name}",
             description=(
                 f"{round_lines}{sweep_tag}\n\n"
-                f"🎖️ ELO: **{settled['p1_elo_before']} → {settled['p1_elo_after']}** | "
+                f"{elo_line} | "
                 f"Thưởng: **+{settled['gold_reward']:,} 🪙**, **+{settled['food_reward']:,} 🍖** | {energy_tag}{race_note}"
             ),
             color=discord.Color.green() if bo3["winner_side"] == 1 else discord.Color.red(),

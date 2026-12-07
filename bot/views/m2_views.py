@@ -379,7 +379,7 @@ class Battle3v3View(discord.ui.View):
                 if not settled.get("already_settled"):
                     race_note = ""
                     if self.state.winner_side == 1:
-                        r_res = await record_race_action(self.bot.db, self.owner_id, "win_arena", amount=1)
+                        r_res = await record_race_action(self.bot.db, self.owner_id, "win_arena", amount=1) if self.p2_id is not None else {}
                         a_res = await record_alliance_action(
                             self.bot.db, self.owner_id, "arena_win", amount=1, opponent_user_id=self.p2_id
                         )
@@ -392,8 +392,13 @@ class Battle3v3View(discord.ui.View):
                             + format_quest_credit_note(q_res)
                             + rk_note
                         )
+                    elo_txt = (
+                        f"🎖️ ELO: **{settled['p1_elo_before']} → {settled['p1_elo_after']}**"
+                        if settled.get("is_pvp")
+                        else f"🤖 Bot Arena: ELO giữ nguyên (**{settled['p1_elo_before']}**)"
+                    )
                     note += (
-                        f"\n🎖️ ELO: **{settled['p1_elo_before']} → {settled['p1_elo_after']}** | "
+                        f"\n{elo_txt} | "
                         f"Thưởng: **+{settled['gold_reward']:,} 🪙**, **+{settled['food_reward']:,} 🍖**{race_note}"
                     )
         if self.fast_mode and self.state.winner_side is None:
