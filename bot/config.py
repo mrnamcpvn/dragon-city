@@ -24,7 +24,7 @@ class Settings:
     render_cache_dir: Path = Path(os.getenv("RENDER_CACHE_DIR", str(ROOT_DIR / "cache" / "renders")))
     data_dir: Path = ROOT_DIR / "data"
     assets_dir: Path = ROOT_DIR / "assets"
-    active_phase: int = int(os.getenv("ACTIVE_PHASE", "1"))
+    active_phase: int = int(os.getenv("ACTIVE_PHASE", "2"))
     render_format: str = os.getenv("RENDER_FORMAT", "webp")
     render_quality: int = int(os.getenv("RENDER_QUALITY", "86"))
     render_max_pages: int = int(os.getenv("RENDER_MAX_PAGES", "4"))

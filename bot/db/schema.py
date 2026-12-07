@@ -157,13 +157,14 @@ CREATE TABLE IF NOT EXISTS heroic_races (
     heroic_species_id TEXT   NOT NULL,
     starts_at        INTEGER NOT NULL,
     ends_at          INTEGER NOT NULL,
+    max_lap          INTEGER NOT NULL DEFAULT 15,
     status           TEXT    NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('SCHEDULED', 'ACTIVE', 'SETTLED'))
 );
 
 CREATE TABLE IF NOT EXISTS race_progress (
     race_id            INTEGER NOT NULL REFERENCES heroic_races(race_id) ON DELETE CASCADE,
     user_id            INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
-    lap                INTEGER NOT NULL DEFAULT 1 CHECK (lap BETWEEN 1 AND 15),
+    lap                INTEGER NOT NULL DEFAULT 1 CHECK (lap >= 1),
     node               INTEGER NOT NULL DEFAULT 1 CHECK (node BETWEEN 1 AND 4),
     task_progress_json TEXT    NOT NULL DEFAULT '{}',
     pool_json          TEXT    NOT NULL DEFAULT '{}',
@@ -919,21 +920,30 @@ async def open_db(db_path: Path | str) -> SerializedTxConnection:
             """
         )
 
-    # Migrate legacy race_progress CHECK (lap BETWEEN 1 AND 5) -> (lap BETWEEN 1 AND 15) without losing progress
+    # Additive migration for heroic_races.max_lap (dynamic lap count based on duration)
+    hr_cur = await conn.execute("PRAGMA table_info(heroic_races)")
+    hr_cols = {str(r["name"]) for r in await hr_cur.fetchall()}
+    if "max_lap" not in hr_cols:
+        await conn.execute("ALTER TABLE heroic_races ADD COLUMN max_lap INTEGER NOT NULL DEFAULT 15")
+        await conn.execute(
+            "UPDATE heroic_races SET max_lap = MAX(1, CAST(ROUND((ends_at - starts_at) / 86400.0) AS INTEGER))"
+        )
+
+    # Migrate legacy race_progress CHECK (lap BETWEEN 1 AND 5 / 15) -> (lap >= 1) without losing progress
     rp_cur = await conn.execute(
         "SELECT sql FROM sqlite_master WHERE type='table' AND name='race_progress'"
     )
     rp_row = await rp_cur.fetchone()
-    if rp_row is not None and "BETWEEN 1 AND 5" in str(rp_row["sql"]):
+    if rp_row is not None and ("BETWEEN 1 AND 5" in str(rp_row["sql"]) or "BETWEEN 1 AND 15" in str(rp_row["sql"])):
         await conn.execute("PRAGMA foreign_keys = OFF")
         try:
             await conn.execute("BEGIN IMMEDIATE")
             await conn.execute(
                 """
-                CREATE TABLE race_progress_v15 (
+                CREATE TABLE race_progress_v_dyn (
                     race_id            INTEGER NOT NULL REFERENCES heroic_races(race_id) ON DELETE CASCADE,
                     user_id            INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
-                    lap                INTEGER NOT NULL DEFAULT 1 CHECK (lap BETWEEN 1 AND 15),
+                    lap                INTEGER NOT NULL DEFAULT 1 CHECK (lap >= 1),
                     node               INTEGER NOT NULL DEFAULT 1 CHECK (node BETWEEN 1 AND 4),
                     task_progress_json TEXT    NOT NULL DEFAULT '{}',
                     pool_json          TEXT    NOT NULL DEFAULT '{}',
@@ -945,14 +955,14 @@ async def open_db(db_path: Path | str) -> SerializedTxConnection:
             )
             await conn.execute(
                 """
-                INSERT INTO race_progress_v15
+                INSERT INTO race_progress_v_dyn
                     (race_id, user_id, lap, node, task_progress_json, pool_json, finished_at, rewarded)
                 SELECT race_id, user_id, lap, node, task_progress_json, pool_json, finished_at, rewarded
                 FROM race_progress
                 """
             )
             await conn.execute("DROP TABLE race_progress")
-            await conn.execute("ALTER TABLE race_progress_v15 RENAME TO race_progress")
+            await conn.execute("ALTER TABLE race_progress_v_dyn RENAME TO race_progress")
             await conn.execute("COMMIT")
         except Exception:
             if conn.in_transaction:

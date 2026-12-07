@@ -933,6 +933,7 @@ class CardRenderer:
         heroic_species_id: str,
         remaining_sec: int,
         leaderboard: list[dict[str, Any]],
+        max_lap: int | None = None,
         use_cache: bool = True,
     ) -> bytes:
         """Render 1200x680 13-Player Heroic Race Track & Standings (shared 15s TTL cache)."""
@@ -943,13 +944,26 @@ class CardRenderer:
             "#a78bfa", "#2dd4bf", "#f87171", "#fde047", "#60a5fa",
             "#c084fc", "#34d399", "#fbbf24",
         ]
-        from bot.engine.race_engine import MAX_RACE_LAP, QUALIFY_LAP, TOTAL_RACE_NODES
+        from bot.engine.race_engine import (
+            MAX_RACE_LAP,
+            NODES_PER_LAP,
+            get_race_milestone_lap,
+            get_race_qualify_lap,
+        )
+
+        inferred_max_lap = max_lap
+        if inferred_max_lap is None and leaderboard:
+            inferred_max_lap = leaderboard[0].get("max_lap")
+        eff_max_lap = max(1, int(inferred_max_lap or MAX_RACE_LAP))
+        total_nodes = eff_max_lap * NODES_PER_LAP
+        qualify_lap = get_race_qualify_lap(eff_max_lap)
+        milestone_lap = get_race_milestone_lap(eff_max_lap)
 
         racers = []
         for idx, r in enumerate(leaderboard[:14]):
             nodes = int(r["nodes_cleared"])
             frac = r["progress_count"] / max(1, r["target_count"]) if not r.get("finished_at") else 0.0
-            pct = max(4, min(97, int(((nodes + frac) / float(TOTAL_RACE_NODES)) * 100)))
+            pct = max(4, min(97, int(((nodes + frac) / float(total_nodes)) * 100)))
             uname = r.get("username") or f"P{r['user_id']}"
             racers.append(
                 {
@@ -970,9 +984,10 @@ class CardRenderer:
         # Shared 15s TTL cache keyed by standings (so 13 players opening /duarong share 1 render)
         race_sig = self._cache_key(
             {
-                "v": 2,
+                "v": 3,
                 "kind": "heroic_race",
                 "season_no": int(season_no),
+                "max_lap": eff_max_lap,
                 "heroic_species_id": heroic_species_id,
                 "total": len(leaderboard),
                 "racers": racers,
@@ -988,13 +1003,22 @@ class CardRenderer:
         days, rem = divmod(rem_int, 86400)
         hrs = rem // 3600
         time_left_str = f"{days} ngày {hrs} giờ" if days > 0 else self._fmt_duration(rem)
+        qualify_pct = max(5, min(90, round(((qualify_lap - 1) * NODES_PER_LAP / float(total_nodes)) * 100)))
+        milestone_pct = (
+            max(10, min(95, round(((milestone_lap - 1) * NODES_PER_LAP / float(total_nodes)) * 100)))
+            if milestone_lap is not None
+            else None
+        )
 
         tpl = self.env.get_template("heroic_race.html")
         html_str = tpl.render(
             season_no=season_no,
             total_racers=len(leaderboard),
-            max_lap=MAX_RACE_LAP,
-            qualify_lap=QUALIFY_LAP,
+            max_lap=eff_max_lap,
+            qualify_lap=qualify_lap,
+            milestone_lap=milestone_lap,
+            qualify_pct=qualify_pct,
+            milestone_pct=milestone_pct,
             heroic_name=sp.name_vi,
             heroic_uri=self._to_data_uri(heroic_path, max_dim=160),
             time_left_str=time_left_str,

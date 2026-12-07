@@ -1698,7 +1698,7 @@ async function loadLive() {
   document.getElementById('race-box').innerHTML = race ? `
     <div style="display:flex;align-items:center;gap:12px;margin-bottom:10px;">
       <img src="${race.heroic_sprite}" style="width:64px;height:64px;object-fit:contain;">
-      <div><strong>Mùa #${race.season_no} — Giải Nhất: ${race.heroic_name}</strong><br><small style="color:#7dd3fc;">${race.leaderboard.length} tay đua đang tranh tài</small></div>
+      <div><strong>Mùa #${race.season_no} — Giải Nhất: ${race.heroic_name}</strong><br><small style="color:#7dd3fc;">${race.max_lap ? `${race.max_lap} Vòng • ` : ''}${race.leaderboard.length} tay đua đang tranh tài</small></div>
     </div>
     <table><thead><tr><th>#</th><th>Tay Đua</th><th>Tiến Độ</th><th>Nhiệm Vụ</th></tr></thead><tbody>
       ${race.leaderboard.map(r => `<tr><td><strong>${rankMedal(r.rank)}</strong></td><td>${r.username}</td><td>Vòng ${r.lap} • C${r.node}</td><td>${r.task_label} (${r.progress_count}/${r.target_count})</td></tr>`).join('')}

@@ -131,6 +131,7 @@ async def test_heroic_race_full_lifecycle_anti_farm_and_idempotent_settle(tmp_pa
             await apply_currency_delta(db, uid, "gems", 5000, "test_gems", now=t0)
 
         race = await start_heroic_race(db, season_no=1, heroic_species_id="056", duration_days=14, now=t0)
+        assert race["max_lap"] == 14 and race["qualify_lap"] == 5 and race["milestone_lap"] == 10
         rid = race["race_id"]
 
         # Lap 1 Node 1 is collect_gold (target=4, pool_max=3, regen=1800s) -> anti-farm caps at 3 immediately!
@@ -142,15 +143,15 @@ async def test_heroic_race_full_lifecycle_anti_farm_and_idempotent_settle(tmp_pa
         r3 = await record_race_action(db, 6001, "collect_gold", amount=1, now=t0 + 1800)
         assert r3["node_completed"] is True and r3["lap"] == 1 and r3["node"] == 2
 
-        # Racer 6001 rushes all the way to Lap 15 Node 4 finish (59 remaining nodes)!
-        for step in range(59):
+        # Racer 6001 rushes all the way to Lap 14 Node 4 finish (14 days = 14 laps = 56 nodes -> 55 skips remaining)!
+        for step in range(55):
             sk = await skip_race_node_with_gems(db, 6001, now=t0 + 2000 + step)
-        assert sk["finished"] is True and sk["lap"] == 15
+        assert sk["finished"] is True and sk["lap"] == 14
 
-        # Racer 6002 ALSO reaches Lap 15 finish slightly later (Rank 2) -> MUST get random Legendary (NOT Heroic!)
-        for step in range(60):
+        # Racer 6002 ALSO reaches Lap 14 finish slightly later (Rank 2) -> MUST get random Legendary (NOT Heroic!)
+        for step in range(56):
             sk2 = await skip_race_node_with_gems(db, 6002, now=t0 + 3000 + step)
-        assert sk2["finished"] is True
+        assert sk2["finished"] is True and sk2["lap"] == 14
 
         # Racer 6003 reaches Lap 5 Node 1 (16 skips -> qualifies for Rank 3 random Epic + 20 Joker L)
         for step in range(16):
@@ -240,10 +241,60 @@ async def test_race_progress_legacy_5lap_schema_migrates_to_15_laps(tmp_path: Pa
         cur = await db.execute("SELECT lap, node FROM race_progress WHERE race_id = 1 AND user_id = 7001")
         row = await cur.fetchone()
         assert int(row["lap"]) == 4 and int(row["node"]) == 2
-        # Updating to Lap 8 must now succeed!
+        # Updating to Lap 8 and Lap 21 must now succeed!
         await db.execute("UPDATE race_progress SET lap = 8, node = 1 WHERE race_id = 1 AND user_id = 7001")
+        await db.execute("UPDATE race_progress SET lap = 21, node = 1 WHERE race_id = 1 AND user_id = 7001")
         cur2 = await db.execute("SELECT lap FROM race_progress WHERE race_id = 1 AND user_id = 7001")
-        assert int((await cur2.fetchone())["lap"]) == 8
+        assert int((await cur2.fetchone())["lap"]) == 21
+        rcur = await db.execute("SELECT max_lap FROM heroic_races WHERE race_id = 1")
+        assert int((await rcur.fetchone())["max_lap"]) >= 1
+    finally:
+        await db.close()
+
+
+@pytest.mark.asyncio
+async def test_heroic_race_dynamic_laps_7d_and_21d(tmp_path: Path):
+    """7-day race -> 7 laps (qualify Lap 3, milestone Lap 5); 21-day race -> 21 laps (beyond old 15-lap cap)."""
+    import random
+
+    catalog = load_catalog(ROOT / "data", active_phase=2)
+    db = await open_db(tmp_path / "race_dyn.db")
+    t0 = 1_700_000_000
+    try:
+        for uid in (6101, 6102, 6103):
+            await ensure_player(db, uid, f"Dyn{uid}", now=t0)
+            await apply_currency_delta(db, uid, "gems", 15000, "test_gems", now=t0)
+
+        # 1-week (7 days) -> 7 laps (28 nodes total)
+        r7 = await start_heroic_race(db, season_no=1, heroic_species_id="077", duration_days=7, now=t0)
+        assert r7["max_lap"] == 7 and r7["qualify_lap"] == 3 and r7["milestone_lap"] == 5
+
+        for step in range(28):
+            sk = await skip_race_node_with_gems(db, 6101, now=t0 + 10 + step)
+        assert sk["finished"] is True and sk["lap"] == 7 and sk["max_lap"] == 7
+
+        # 6102 reaches Lap 3 Node 1 (8 skips -> qualifies for Top 2 prize on 7-lap race!)
+        for step in range(8):
+            sk2 = await skip_race_node_with_gems(db, 6102, now=t0 + 100 + step)
+        assert sk2["lap"] == 3 and sk2["finished"] is False
+
+        # 6103 stays at Lap 2 Node 1 (4 skips -> below qualify Lap 3 -> participation tier)
+        for step in range(4):
+            await skip_race_node_with_gems(db, 6103, now=t0 + 200 + step)
+
+        settled = await settle_heroic_race(db, catalog, r7["race_id"], now=t0 + 5000, rng=random.Random(7))
+        pmap = {p["user_id"]: p["items"] for p in settled["payouts"]}
+        assert any(it in ("egg:077", "orbs:077x200") for it in pmap[6101])
+        assert "joker:Lx25" in pmap[6101] and "perk:phoenixx1" in pmap[6101]
+        assert "orbs:077x30" in pmap[6102]  # qualified at Lap 3!
+        assert "food:+15000" in pmap[6103] and "orbs:077x30" not in pmap[6103]
+
+        # 3-week (21 days) -> 21 laps (84 nodes total, verifies lap > 15 works cleanly!)
+        r21 = await start_heroic_race(db, season_no=2, heroic_species_id="078", duration_days=21, now=t0 + 10000)
+        assert r21["max_lap"] == 21
+        for step in range(84):
+            sk21 = await skip_race_node_with_gems(db, 6101, now=t0 + 10010 + step)
+        assert sk21["finished"] is True and sk21["lap"] == 21 and sk21["max_lap"] == 21
     finally:
         await db.close()
 
@@ -484,7 +535,7 @@ async def test_render_heroic_race_track_13_players(tmp_path: Path):
             }
             for i in range(13)
         ]
-        png = await renderer.render_heroic_race(1, "056", 2 * 86400 + 5 * 3600, lb)
+        png = await renderer.render_heroic_race(1, "056", 2 * 86400 + 5 * 3600, lb, max_lap=7)
         assert png[:8] == b"\x89PNG\r\n\x1a\n" and len(png) > 35_000
     finally:
         await pool.close()

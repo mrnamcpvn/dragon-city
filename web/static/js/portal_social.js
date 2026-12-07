@@ -179,7 +179,7 @@
                 <img src="${esc(rc.heroic_sprite)}" alt="${esc(rc.heroic_name)}" style="width:136px;height:136px;object-fit:contain;position:relative;z-index:2;animation:wgDragonIdle 3s ease-in-out infinite;filter:drop-shadow(0 12px 20px rgba(0,0,0,0.8));">
               </div>
               <div style="flex:1;min-width:260px;">
-                <div style="font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:#f6d58e;">Giải Thưởng Quán Quân Heroic</div>
+                <div style="font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:#f6d58e;">Giải Thưởng Quán Quân Heroic • ${rc.max_lap} Vòng (Mốc Vòng ${rc.qualify_lap || 1})</div>
                 <h2 style="font-family:var(--font-display);font-size:25px;color:#fef0c7;margin:2px 0 4px;">Heroic Race Mùa ${rc.season_no} — #${esc(rc.heroic_id)} ${esc(rc.heroic_name)}</h2>
                 <div style="font-size:12.5px;color:#d6d0e3;">Thời gian còn lại: <b style="color:#f6d58e;" data-social-cd="${rc.remaining_sec}">${fmtCountdown(rc.remaining_sec)}</b></div>
                 ${trackNodes ? `<div class="race-track-nodes">${trackNodes}</div>` : ''}

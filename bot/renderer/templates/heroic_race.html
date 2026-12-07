@@ -103,13 +103,12 @@
       <div class="laps-hdr">
         <span>VÒNG 1 (XUẤT PHÁT)</span>
         <span style="color:#86efac;">🎯 MỐC THƯỞNG (VÒNG {{ qualify_lap }})</span>
-        <span style="color:#c4b5fd;">⭐ VÒNG 10 (+NGỌC PHƯỢNG)</span>
+        {% if milestone_lap %}<span style="color:#c4b5fd;">⭐ VÒNG {{ milestone_lap }} (+NGỌC PHƯỢNG)</span>{% endif %}
         <span style="color:#fde047;">🏁 VÒNG {{ max_lap }} (ĐÍCH)</span>
       </div>
       <div class="track-rail">
-        <div class="lap-mark qual" style="left:27%"></div>
-        <div class="lap-mark" style="left:60%"></div>
-        <div class="lap-mark" style="left:80%"></div>
+        <div class="lap-mark qual" style="left:{{ qualify_pct }}%"></div>
+        {% if milestone_pct is not none %}<div class="lap-mark" style="left:{{ milestone_pct }}%"></div>{% endif %}
         {% for r in racers %}
           <div class="racer-dot {% if r.rank == 1 %}top1{% endif %}" style="left:{{ r.track_pct }}%; background:{{ r.badge_color }};">
             {% if r.rank == 1 %}👑{% else %}{{ r.initials }}{% endif %}

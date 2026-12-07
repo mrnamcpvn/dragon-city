@@ -36,7 +36,6 @@ from bot.engine.quest_engine import (
     record_quest_action,
 )
 from bot.engine.race_engine import (
-    MAX_RACE_LAP,
     NODES_PER_LAP,
     calc_node_skip_gems,
     compute_pool_status,
@@ -44,6 +43,9 @@ from bot.engine.race_engine import (
     get_active_race,
     get_node_spec,
     get_race_leaderboard,
+    get_race_max_lap,
+    get_race_milestone_lap,
+    get_race_qualify_lap,
     skip_race_node_with_gems,
 )
 from bot.engine.raid_engine import (
@@ -132,6 +134,9 @@ async def api_portal_social_hub(request: Request) -> JSONResponse:
         race_out = None
         if race is not None:
             rid = int(race["race_id"])
+            max_lap = get_race_max_lap(race)
+            qualify_lap = get_race_qualify_lap(max_lap)
+            milestone_lap = get_race_milestone_lap(max_lap)
             await enroll_all_players_in_race(db, rid, now=ts)
             lb = await get_race_leaderboard(db, rid)
             me_cur = await db.execute(
@@ -145,7 +150,7 @@ async def api_portal_social_hub(request: Request) -> JSONResponse:
                 lap = int(me_r["lap"])
                 node = int(me_r["node"])
                 finished = me_r["finished_at"] is not None
-                spec = get_node_spec(min(lap, MAX_RACE_LAP), min(node, NODES_PER_LAP))
+                spec = get_node_spec(min(lap, max_lap), min(node, NODES_PER_LAP), max_lap=max_lap)
                 prog_data = json.loads(me_r["task_progress_json"] or "{}")
                 cur_cnt = int(prog_data.get("count", 0))
                 avail, _, next_regen_in = compute_pool_status(spec, str(me_r["pool_json"]), ts)
@@ -167,7 +172,9 @@ async def api_portal_social_hub(request: Request) -> JSONResponse:
                 "heroic_name": sp.name_vi,
                 "heroic_sprite": _sprite_url(sp.id, sp.slug, "lord"),
                 "remaining_sec": max(0, int(race["ends_at"]) - ts),
-                "max_lap": MAX_RACE_LAP,
+                "max_lap": max_lap,
+                "qualify_lap": qualify_lap,
+                "milestone_lap": milestone_lap,
                 "nodes_per_lap": NODES_PER_LAP,
                 "my_progress": my_prog,
                 "leaderboard": lb,

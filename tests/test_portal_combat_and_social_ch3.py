@@ -120,6 +120,8 @@ async def test_portal_social_alliance_race_quests_expedition_raid(tmp_path: Path
         soc = client.get("/api/portal/me/social").json()
         assert soc["ok"] is True
         assert soc["race"] is not None
+        assert soc["race"]["max_lap"] == 10
+        assert soc["race"]["qualify_lap"] == 4
         assert len(soc["alliance"]["factions"]) == 2
         assert len(soc["expeditions"]["zones"]) == 4
 

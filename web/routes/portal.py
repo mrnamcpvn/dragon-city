@@ -40,7 +40,14 @@ from bot.engine.market_engine import (
     list_food_for_sale,
 )
 from bot.engine.quest_engine import get_quest_hub_state, record_quest_action
-from bot.engine.race_engine import enroll_all_players_in_race, get_active_race, get_race_leaderboard, record_race_action
+from bot.engine.race_engine import (
+    enroll_all_players_in_race,
+    get_active_race,
+    get_race_leaderboard,
+    get_race_max_lap,
+    get_race_qualify_lap,
+    record_race_action,
+)
 from bot.engine.shop_engine import buy_gem_shop_item
 from bot.engine.team_engine import clear_team_slot, get_player_team, set_team_slot
 from bot.engine.trade_hub_engine import get_unified_trades_snapshot
@@ -265,12 +272,15 @@ async def api_live_state(request: Request) -> dict[str, Any]:
             await enroll_all_players_in_race(db, int(race["race_id"]))
             lb = await get_race_leaderboard(db, int(race["race_id"]))
             sp = catalog.dragons[str(race["heroic_species_id"])]
+            max_lap = get_race_max_lap(race)
             race_data = {
                 "season_no": int(race["season_no"]),
                 "heroic_id": sp.id,
                 "heroic_name": sp.name_vi,
                 "heroic_sprite": f"/assets/dragons/{sp.id}_{sp.slug}/lord.webp",
                 "remaining_sec": max(0, int(race["ends_at"]) - int(time.time())),
+                "max_lap": max_lap,
+                "qualify_lap": get_race_qualify_lap(max_lap),
                 "leaderboard": lb,
             }
         dragon_bxh = await get_dragon_leaderboards(db, catalog, limit=15)

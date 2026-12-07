@@ -33,6 +33,8 @@ from bot.engine.race_engine import (
     enroll_all_players_in_race,
     get_active_race,
     get_race_leaderboard,
+    get_race_max_lap,
+    get_race_qualify_lap,
     settle_heroic_race,
     start_heroic_race,
 )
@@ -181,9 +183,13 @@ async def admin_dashboard(
         )
 
         active_race = await get_active_race(db)
+        active_race_max_lap = None
+        active_race_qualify_lap = None
         if active_race:
             await enroll_all_players_in_race(db, int(active_race["race_id"]))
             race_lb = await get_race_leaderboard(db, int(active_race["race_id"]))
+            active_race_max_lap = get_race_max_lap(active_race)
+            active_race_qualify_lap = get_race_qualify_lap(active_race_max_lap)
         else:
             race_lb = []
 
@@ -225,6 +231,8 @@ async def admin_dashboard(
             "heroics": heroics,
             "elements": catalog.elements,
             "active_race": active_race,
+            "active_race_max_lap": active_race_max_lap,
+            "active_race_qualify_lap": active_race_qualify_lap,
             "race_lb": race_lb,
             "selected_uid": selected_uid.strip(),
             "msg": msg,
@@ -704,9 +712,10 @@ async def admin_start_race(
         return JSONResponse({"ok": False, "error": "Unauthorized"}, status_code=401)
     db = await open_db(_get_db_path(request))
     try:
-        res = await start_heroic_race(db, season_no, heroic_species_id.zfill(3), duration_days)
+        safe_days = max(1, min(30, int(duration_days)))
+        res = await start_heroic_race(db, season_no, heroic_species_id.zfill(3), safe_days)
         return RedirectResponse(
-            url=f"/admin?tab=events&msg=Đã+mở+Heroic+Race+Mùa+#{res['season_no']}",
+            url=f"/admin?tab=events&msg=Đã+mở+Heroic+Race+Mùa+#{res['season_no']}+({res['max_lap']}+Vòng+/+{res['duration_days']}+Ngày)",
             status_code=303,
         )
     except Exception as exc:
