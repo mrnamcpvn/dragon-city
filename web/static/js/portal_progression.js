@@ -1,6 +1,6 @@
 /* Chặng 2: Dragon Armory (Perks & Skills), Collections, Bag, Gem Shop, VIP & Dragon Lookup */
 (function () {
-  const { esc, fmtNum, fmtCountdown, toast, burst, apiJson, showCelebModal } = window.DRFX;
+  const { esc, fmtNum, fmtCompact, fmtCountdown, toast, burst, apiJson, showCelebModal } = window.DRFX;
 
   let PROG_DATA = null;
   let PROG_SUBTAB = 'collections';

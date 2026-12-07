@@ -145,3 +145,21 @@ async def test_portal_collections_bag_shop_vip_and_lookup(tmp_path: Path):
         assert ph_bag["amount"] >= 1
     finally:
         app.state.db_path = old_db
+
+
+def test_portal_js_drfx_imports_complete():
+    """Every portal_*.js calling a window.DRFX helper must destructure it at the top of its IIFE."""
+    import re
+
+    js_dir = Path(__file__).resolve().parents[1] / "web" / "static" / "js"
+    exports = ("esc", "fmtNum", "fmtCompact", "fmtCountdown", "toast", "burst", "apiJson", "showCelebModal")
+    for p in sorted(js_dir.glob("portal_*.js")):
+        if p.name == "portal_fx.js":
+            continue
+        txt = p.read_text(encoding="utf-8")
+        m = re.search(r"const\s*\{([^}]+)\}\s*=\s*window\.DRFX", txt)
+        if not m:
+            continue
+        imported = {x.strip() for x in m.group(1).split(",")}
+        missing = [e for e in exports if re.search(r"(?<!\.)\b" + e + r"\s*\(", txt) and e not in imported]
+        assert not missing, f"{p.name} calls {missing} without importing from window.DRFX"
