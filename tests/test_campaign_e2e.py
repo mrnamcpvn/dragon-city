@@ -371,3 +371,32 @@ async def test_campaign_discord_view_emojis_and_command_limits(tmp_path):
         assert len(cmd.description) <= 100
     finally:
         await db.close()
+
+
+@pytest.mark.asyncio
+async def test_campaign_fight_all_cooldown_swapped_skills_no_indexerror(tmp_path):
+    """Dragons swapping all unlocked slots to high-cooldown skills (*4/*3) must not crash with IndexError."""
+    catalog = load_catalog(settings.data_dir, active_phase=2)
+    db = await open_db(str(tmp_path / "camp_all_cd.db"))
+    try:
+        uid = 70006
+        await ensure_player(db, uid, "SkillSwapper")
+        t0 = 1_700_030_000
+        # Give player a Lv.12 dragon whose unlocked slots (0, 1, 2) ALL have cooldown > 0
+        duid = await _add_dragon(db, uid, "054", level=12, stars=1)
+        await db.execute(
+            """
+            INSERT INTO dragon_custom_skills (dragon_uid, slot_index, skill_id, skill_level, updated_at)
+            VALUES (?, 0, 'FL4', 1, ?), (?, 1, 'TE4', 1, ?), (?, 2, 'LI4', 1, ?)
+            ON CONFLICT(dragon_uid, slot_index) DO UPDATE SET skill_id = excluded.skill_id
+            """,
+            (duid, t0, duid, t0, duid, t0),
+        )
+        await save_player_squads_bulk(
+            db, catalog, uid, {1: {1: duid}}, now=t0, table_name="campaign_squads"
+        )
+        res = await fight_campaign_node(db, catalog, uid, 1, 1, now=t0 + 10)
+        assert res["ok"] is True
+        assert res["lane_states"][0].winner_side in (1, 2)
+    finally:
+        await db.close()

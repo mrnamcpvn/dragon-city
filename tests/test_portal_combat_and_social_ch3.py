@@ -85,10 +85,21 @@ async def test_portal_combat_arena_dungeon_roguelike_boss_replay(tmp_path: Path)
             rj = r_locked.json()
             assert rj["ok"] is False and rj["locked"] is True
 
-        # World Boss attack with replay
+        # World Boss attack with replay + claim clear reward when defeated
         wb = client.post("/api/portal/me/boss/attack").json()
         assert wb["ok"] is True and wb["damage_dealt"] > 0
         assert wb["replay"]["turns"] >= 1
+
+        db_wb = await open_db(db_path)
+        try:
+            await db_wb.execute("UPDATE world_bosses SET status = 'DEFEATED', current_hp = 0")
+            await db_wb.commit()
+        finally:
+            await db_wb.close()
+        wb_cl = client.post("/api/portal/me/boss/claim_clear")
+        assert wb_cl.status_code == 200
+        wb_cl_j = wb_cl.json()
+        assert wb_cl_j["ok"] is True and wb_cl_j["gold_reward"] > 0 and "Nhận quà hạ Boss" in wb_cl_j["message"]
     finally:
         app.state.db_path = old_db
 

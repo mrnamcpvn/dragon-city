@@ -164,6 +164,7 @@ async def test_admin_top_suspects_ranking_and_flexible_duration_ban(tmp_path: Pa
     app.state.admin_password = "admin-pw-test"
     try:
         client = TestClient(app)
+        assert client.post("/login", data={"password": "mật khẩu tiếng việt"}, follow_redirects=False).status_code == 401
         assert client.post("/login", data={"password": "admin-pw-test"}, follow_redirects=False).status_code == 303
         client.headers.update({"Origin": "http://testserver"})
 

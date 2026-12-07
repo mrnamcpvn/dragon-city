@@ -61,6 +61,12 @@ class _BlindMoveSelectView(discord.ui.View):
         self.side = side
         u = parent.state.active_unit(side)
         unlocked = set(u.unlocked_skills())
+        has_avail = bool(u.available_skills())
+        fallback_sk = (
+            min(u.unlocked_skills(), key=lambda s: u.cooldowns.get(s, 0))
+            if not has_avail and u.unlocked_skills()
+            else None
+        )
         for idx, sk_id in enumerate(u.skills):
             sk = parent.bot.catalog.skills[sk_id]
             el = parent.bot.catalog.elements[sk.element]
@@ -72,7 +78,7 @@ class _BlindMoveSelectView(discord.ui.View):
                 label=f"{sk.name_vi} ({suffix})"[:80],
                 emoji=el.emoji,
                 style=discord.ButtonStyle.primary,
-                disabled=(locked or cd > 0),
+                disabled=(locked or (cd > 0 and sk_id != fallback_sk)),
                 row=0 if idx < 2 else 1,
             )
             btn.callback = self._make_skill_cb(sk_id, sk.name_vi)

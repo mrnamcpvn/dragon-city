@@ -110,7 +110,7 @@ async def login_page(request: Request, error: str = "") -> HTMLResponse:
 @app.post("/login")
 async def login_submit(request: Request, password: str = Form(...)):
     expected = getattr(request.app.state, "admin_password", settings.web_admin_password)
-    if hmac.compare_digest(password, expected):
+    if hmac.compare_digest(password.encode("utf-8"), expected.encode("utf-8")):
         resp = RedirectResponse(url="/admin", status_code=303)
         resp.set_cookie(
             "dr_admin_session",

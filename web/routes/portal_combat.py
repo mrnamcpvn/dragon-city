@@ -958,7 +958,12 @@ async def api_portal_boss_claim_clear(request: Request) -> JSONResponse:
         {
             "ok": True,
             **res,
-            "message": f"🎁 Nhận quà hạ Boss: +{res['gold_gained']:,} 🪙 • +{res['food_gained']:,} 🍖 • +{res['orbs_gained']} Mảnh!",
+            "message": (
+                f"🎁 Nhận quà hạ Boss: +{int(res.get('gems_reward', 0)):,} 💎"
+                f" • +{int(res.get('gold_reward', 0)):,} 🪙"
+                f" • +{int(res.get('food_reward', 0)):,} 🍖"
+                f" • +{int(res.get('orbs_reward', 0))} Mảnh!"
+            ),
         }
     )
 

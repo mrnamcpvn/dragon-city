@@ -300,12 +300,18 @@ class Battle3v3View(discord.ui.View):
             return
         u = self.state.active_unit(1)
         unlocked = set(u.unlocked_skills())
+        has_avail = bool(u.available_skills())
+        fallback_sk = (
+            min(u.unlocked_skills(), key=lambda s: u.cooldowns.get(s, 0))
+            if not has_avail and u.unlocked_skills()
+            else None
+        )
         for idx, sk_id in enumerate(u.skills):
             sk = self.bot.catalog.skills[sk_id]
             el = self.bot.catalog.elements[sk.element]
             cd = u.cooldowns.get(sk_id, 0)
             is_locked = sk_id not in unlocked
-            disabled = is_locked or cd > 0
+            disabled = is_locked or (cd > 0 and sk_id != fallback_sk)
             sk_lv = u.skill_level(sk_id)
             eff_p = u.effective_skill_power(self.bot.catalog, sk_id)
             lv_tag = f" Lv{sk_lv}" if sk_lv > 1 else ""

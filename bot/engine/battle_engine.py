@@ -357,10 +357,19 @@ def _auto_swap_if_ko(state: BattleState, side: int, logs: list[str]) -> bool:
     return True
 
 
+def _fallback_skill_pool(attacker: CombatUnit) -> list[str]:
+    """Return shortest-cooldown unlocked skill(s) when every unlocked skill is on cooldown."""
+    pool = attacker.unlocked_skills() or attacker.skills[:1]
+    if not pool:
+        return []
+    min_cd = min(attacker.cooldowns.get(sk, 0) for sk in pool)
+    return [sk for sk in pool if attacker.cooldowns.get(sk, 0) <= min_cd] or pool[:1]
+
+
 def choose_ai_action(catalog: GameCatalog, state: BattleState, side: int) -> dict[str, Any]:
     attacker = state.active_unit(side)
     defender = state.active_unit(2 if side == 1 else 1)
-    avail = attacker.available_skills() or [attacker.skills[0]]
+    avail = attacker.available_skills() or _fallback_skill_pool(attacker)
 
     best_sk = avail[0]
     best_score = -1.0
@@ -415,9 +424,15 @@ def _execute_single_attack(
             state.logs.append(f"{cc_lbl}: **{attacker.name_vi}** bị khống chế, mất lượt!")
             return
 
-    skill_id = action.get("skill_id") or attacker.available_skills()[0]
-    if skill_id not in attacker.available_skills():
-        skill_id = attacker.available_skills()[0]
+    avail = attacker.available_skills()
+    if avail:
+        skill_id = action.get("skill_id") or avail[0]
+        if skill_id not in avail:
+            skill_id = avail[0]
+    else:
+        fallback = _fallback_skill_pool(attacker)
+        req_skill = action.get("skill_id")
+        skill_id = req_skill if req_skill in (attacker.unlocked_skills() or fallback) else fallback[0]
     sk = catalog.skills[skill_id]
     if sk.cooldown > 0:
         attacker.cooldowns[skill_id] = sk.cooldown + 1
