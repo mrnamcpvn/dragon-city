@@ -438,9 +438,9 @@
         const oid = esc(o.user_id_str || String(o.user_id));
         return `
         <div class="opp-card">
-          <div>
-            <div style="font-family:var(--font-display);font-weight:700;color:#fff;font-size:16px;">${esc(o.username)}</div>
-            <div style="font-size:12px;color:#f6d58e;font-weight:700;">🏆 ${fmtNum(o.arena_elo)} ELO</div>
+          <div class="opp-card-head">
+            <div class="opp-card-name" title="${esc(o.username)}">${esc(o.username)}</div>
+            <div class="opp-card-elo">🏆 ${fmtNum(o.arena_elo)} ELO</div>
           </div>
           <div class="opp-card-actions">
             <button class="btn-tcg-duel" onclick="startCardDuelPortal('${oid}', this)" title="Cầm 4 thẻ kỹ năng &amp; đổi rồng chiến thuật từng lượt">🃏 Đấu Thẻ Bài</button>
@@ -547,7 +547,7 @@
           <h3 style="font-family:var(--font-display);font-size:18px;color:#fef0c7;margin:0;">Khiêu Chiến Bo3 Người Chơi</h3>
           <span style="font-size:12px;color:#94a3b8;">Hồi chiêu 30 phút/lần cùng 1 đối thủ</span>
         </div>
-        <div class="bag-grid">${oppCards || '<div class="live-card">Chưa có đối thủ PvP khác.</div>'}</div>`;
+        <div class="pvp-opp-grid">${oppCards || '<div class="live-card">Chưa có đối thủ PvP khác.</div>'}</div>`;
       return;
     }
 
