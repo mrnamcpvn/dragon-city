@@ -185,5 +185,27 @@ async def test_interactive_card_battle_pvp_full_lifecycle_and_antihack(tmp_path:
         first_frame = quick["replay"]["frames"][0]
         assert "events" in first_frame and len(first_frame["events"]) >= 1
         assert len(quick["replay"]["p1_team"][0]["skills"]) == 4
+
+        # 9. Verify Phase 1/3/4/5 Pro UI assets, Match History & Public Player Profile API
+        assert c1.get("/static/css/portal-pro-ui.css").status_code == 200
+        assert c1.get("/static/js/portal_deck_builder.js").status_code == 200
+        assert c1.get("/static/js/portal_live_pro.js").status_code == 200
+        assert "portal-pro-ui.css" in portal_html
+        assert "portal_deck_builder.js" in portal_html
+        assert "portal_live_pro.js" in portal_html
+
+        hub_after = c1.get("/api/portal/me/combat").json()
+        assert len(hub_after["arena"]["match_history"]) >= 2
+        assert "atk" in hub_after["arena"]["squad_dragons"][0]
+
+        prof = c1.get(f"/api/portal/player/{p1}/profile").json()
+        assert prof["ok"] is True
+        assert prof["profile"]["username"] == "CardMasterP1"
+        assert prof["profile"]["pvp_wins"] >= 1
+        assert len(prof["profile"]["top_dragons"]) >= 3
+        assert c1.get("/api/portal/player/999999999/profile").status_code == 404
+
+        live = c1.get("/api/portal/live").json()
+        assert any(pl.get("user_id_str") == str(p1) for pl in live["players"])
     finally:
         app.state.db_path = old_db

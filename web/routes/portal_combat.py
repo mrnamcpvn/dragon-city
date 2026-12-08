@@ -244,14 +244,25 @@ def _serialize_squad_dragon_options(catalog, rule, all_dragons: list[dict[str, A
             "rarity_color": RARITY_META[d["rarity"]]["color"],
             "level": int(d["level"]),
             "stars": int(d["stars"]),
+            "is_shiny": bool(d["is_shiny"]),
             "cp": calc_dragon_power(d["stats"], crit_pct=d.get("crit_pct", 0.0)),
+            "hp": int(d["stats"]["hp"]),
+            "atk": int(d["stats"]["atk"]),
             "spd": int(d["stats"]["spd"]),
             "banned": (
                 catalog.dragons[d["species_id"]].rarity in rule.banned_rarities
                 or any(el in rule.banned_elements for el in catalog.dragons[d["species_id"]].elements)
             ),
             "sprite": _sprite_url(d["species_id"], catalog.dragons[d["species_id"]].slug, "lord"),
-            "elements": [{"emoji": catalog.elements[e].emoji, "name_vi": catalog.elements[e].name_vi} for e in catalog.dragons[d["species_id"]].elements],
+            "elements": [
+                {
+                    "code": e,
+                    "emoji": catalog.elements[e].emoji,
+                    "name_vi": catalog.elements[e].name_vi,
+                    "color": catalog.elements[e].color,
+                }
+                for e in catalog.dragons[d["species_id"]].elements
+            ],
         }
         for d in sorted(all_dragons, key=lambda x: calc_dragon_power(x["stats"], crit_pct=x.get("crit_pct", 0.0)), reverse=True)
     ]
@@ -317,6 +328,49 @@ async def api_portal_combat_hub(request: Request) -> JSONResponse:
             }
             for r in await opp_cur.fetchall()
         ]
+
+        # Recent 10 Arena Matches History for Player (both Offense & Defense)
+        hist_cur = await db.execute(
+            """
+            SELECT m.match_id, m.week_id, m.rule_id, m.p1_id, m.p2_id, m.winner_id, m.state_json, m.created_at,
+                   p1.username AS p1_name, p2.username AS p2_name
+            FROM arena_matches m
+            LEFT JOIN players p1 ON p1.user_id = m.p1_id
+            LEFT JOIN players p2 ON p2.user_id = m.p2_id
+            WHERE m.p1_id = ? OR m.p2_id = ?
+            ORDER BY m.created_at DESC
+            LIMIT 10
+            """,
+            (uid, uid),
+        )
+        import json as _json
+        from datetime import datetime as _dt
+        match_history: list[dict[str, Any]] = []
+        for hr in await hist_cur.fetchall():
+            is_att = int(hr["p1_id"]) == uid
+            opp_uid = hr["p2_id"] if is_att else hr["p1_id"]
+            opp_name = (hr["p2_name"] if is_att else hr["p1_name"]) or ("Vệ Binh Arena (Bot)" if opp_uid is None else f"Player {opp_uid}")
+            won_m = hr["winner_id"] is not None and int(hr["winner_id"]) == uid
+            score_txt = ""
+            try:
+                stj = _json.loads(hr["state_json"] or "{}")
+                score_txt = str(stj.get("score") or "")
+            except Exception:
+                score_txt = ""
+            c_ts = int(hr["created_at"] or 0)
+            match_history.append(
+                {
+                    "match_id": str(hr["match_id"]),
+                    "role": "ATK" if is_att else "DEF",
+                    "is_pvp": opp_uid is not None,
+                    "opponent_uid_str": str(opp_uid) if opp_uid is not None else "",
+                    "opponent_name": str(opp_name),
+                    "won": bool(won_m),
+                    "score": score_txt or ("Thắng" if won_m else "Thua"),
+                    "created_at": c_ts,
+                    "created_at_str": _dt.fromtimestamp(c_ts).strftime("%d/%m %H:%M") if c_ts > 0 else "",
+                }
+            )
 
         # Dungeons overview (serialized cleanly)
         dg = await get_dungeon_overview(db, uid, now=ts)
@@ -477,6 +531,7 @@ async def api_portal_combat_hub(request: Request) -> JSONResponse:
                     for d in team_preview_src
                 ],
                 "opponents": opponents,
+                "match_history": match_history,
                 "active_card_session": (
                     {
                         "session_id": active_sess.session_id,

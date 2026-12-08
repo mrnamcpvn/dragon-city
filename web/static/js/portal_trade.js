@@ -75,6 +75,18 @@
       `<option value="${esc(pl.user_id_str)}">Riêng: ${esc(pl.username)}</option>`
     ).join('');
 
+    const visualDragonStrip = sellableDragons.length
+      ? `<div class="mkt-visual-strip">
+           ${sellableDragons.slice(0, 18).map((d, idx) => `
+             <div class="mkt-pick-chip ${idx === 0 ? 'selected' : ''}" data-pick-dr="${esc(d.dragon_uid)}"
+                  onclick="selectMarketDragonChip('${esc(d.dragon_uid)}', this)"
+                  title="#${esc(d.species_id)} ${esc(d.name_vi)} (Lv.${d.level})">
+               <img src="${esc(d.sprite || '')}" alt="${esc(d.name_vi)}">
+               <span>${esc(d.name_vi)}</span>
+             </div>`).join('')}
+         </div>`
+      : '';
+
     box.innerHTML = `
       <div style="font-size:12.5px; color:#86efac; margin-bottom:10px;">
         👤 Đang giao dịch: <strong>${esc(p.username)}</strong> • 🪙 <strong>${fmtNum(p.gold)}</strong> • 🍖 <strong>${fmtNum(p.food)}</strong> • 💎 <strong>${fmtNum(p.gems)}</strong>
@@ -83,27 +95,28 @@
       <div class="trade-form-grid">
         <div class="trade-form-box">
           <strong style="color:#fde047; font-size:13.5px;">🐉 Đăng Bán Rồng Nhanh</strong>
-          <select id="pt-sell-dragon-uid">${drOpts}</select>
-          <div style="display:flex; gap:8px; margin-top:6px;">
-            <select id="pt-sell-dragon-curr" style="margin-top:0; max-width:120px;">
+          ${visualDragonStrip}
+          <select id="pt-sell-dragon-uid" onchange="syncMarketDragonChip(this.value)">${drOpts}</select>
+          <div style="display:flex; gap:6px; margin-top:6px; align-items:center;">
+            <select id="pt-sell-dragon-curr" style="margin-top:0; width:96px; flex:0 0 96px;">
               <option value="gold">🪙 Vàng</option>
               <option value="gems">💎 Gems</option>
             </select>
-            <input id="pt-sell-dragon-price" type="number" min="1" placeholder="Giá bán" value="5000" style="margin-top:0;">
-            <button class="btn-sm" style="white-space:nowrap;" onclick="portalSellDragon(this)">Đăng Bán</button>
+            <input id="pt-sell-dragon-price" type="number" min="1" placeholder="Giá bán" value="5000" style="margin-top:0; flex:1 1 80px; min-width:0;">
+            <button class="btn-sm" style="white-space:nowrap; flex:0 0 auto;" onclick="portalSellDragon(this)">Đăng Bán</button>
           </div>
         </div>
 
         <div class="trade-form-box">
           <strong style="color:#4ade80; font-size:13.5px;">🍖 Đăng Bán Trái Cây Nhanh</strong>
           <input id="pt-sell-food-amt" type="number" min="500" max="200000" step="500" value="5000" placeholder="Số Trái Cây (500–200,000)">
-          <div style="display:flex; gap:8px; margin-top:6px;">
-            <select id="pt-sell-food-curr" style="margin-top:0; max-width:120px;">
+          <div style="display:flex; gap:6px; margin-top:6px; align-items:center;">
+            <select id="pt-sell-food-curr" style="margin-top:0; width:96px; flex:0 0 96px;">
               <option value="gold">🪙 Vàng</option>
               <option value="gems">💎 Gems</option>
             </select>
-            <input id="pt-sell-food-price" type="number" min="1" placeholder="Giá bán" value="10000" style="margin-top:0;">
-            <button class="btn-sm" style="white-space:nowrap;" onclick="portalSellFood(this)">Đăng Bán</button>
+            <input id="pt-sell-food-price" type="number" min="1" placeholder="Giá bán" value="10000" style="margin-top:0; flex:1 1 80px; min-width:0;">
+            <button class="btn-sm" style="white-space:nowrap; flex:0 0 auto;" onclick="portalSellFood(this)">Đăng Bán</button>
           </div>
         </div>
 
@@ -171,69 +184,107 @@
       return `<span class="pt-st cancel">ĐÃ HỦY</span>`;
     };
 
-    const trs = rows.map(item => {
+    const cards = rows.map(item => {
       if (item.kind === 'market') {
         const m = item.data;
-        const typeTxt = m.item_type === 'DRAGON' ? '🐉 Rồng' : '🍖 Trái Cây';
-        const itemCell = m.item_type === 'DRAGON'
-          ? `${m.sprite ? `<img src="${esc(m.sprite)}" style="width:34px;height:34px;object-fit:contain;vertical-align:middle;margin-right:6px;">` : ''}<strong style="color:${esc(m.rarity_color)};">${esc(m.title)}</strong>`
-          : `<strong style="color:#4ade80;">${esc(m.title)}</strong>`;
+        const isDr = m.item_type === 'DRAGON';
+        const col = isDr ? (m.rarity_color || '#f59e0b') : '#4ade80';
         const sellerIdStr = String(m.seller_id_str || m.seller_id || '');
+        const sellerBtn = sellerIdStr
+          ? `<button type="button" class="player-link-btn" style="font-size:12px;color:#cbd5e1;" onclick="openPlayerProfile('${esc(sellerIdStr)}')">👤 ${esc(m.seller_name)}</button>`
+          : `<span style="font-size:12px;color:#cbd5e1;">👤 ${esc(m.seller_name)}</span>`;
         let act = statusPill(m.status);
         if (m.status === 'OPEN') {
-          if (!meUid) act = `<span style="color:#64748b; font-size:12px;">Đăng nhập /web để mua</span>`;
+          if (!meUid) act = `<span style="color:#64748b; font-size:11.5px;">Đăng nhập để mua</span>`;
           else if (meUid === sellerIdStr) act = `<button class="btn-sm sec" style="color:#fca5a5;" onclick="portalCancelMarket(${m.listing_id}, this)">❌ Hủy Tin</button>`;
-          else act = `<button class="btn-sm" onclick="portalBuyMarket(${m.listing_id}, this)">🛒 Mua Ngay</button>`;
+          else act = `<button class="btn-tcg-duel" style="padding:6px 12px;font-size:12px;" onclick="portalBuyMarket(${m.listing_id}, this)">🛒 Mua Ngay</button>`;
         } else if (m.buyer_name) {
-          act += `<div style="font-size:11px;color:#94a3b8;margin-top:2px;">Mua bởi ${esc(m.buyer_name)}</div>`;
+          act = `<span style="font-size:11px;color:#94a3b8;">Mua bởi <b>${esc(m.buyer_name)}</b></span>`;
         }
         return `
-          <tr>
-            <td><strong>${typeTxt}</strong> <code style="color:#94a3b8;">#${m.listing_id}</code> ${statusPill(m.status)}</td>
-            <td>${itemCell}</td>
-            <td>${esc(m.seller_name)}</td>
-            <td style="font-weight:900; color:${m.price_currency === 'gems' ? '#f9a8d4' : '#fde047'};">${esc(m.price_label)}</td>
-            <td style="color:#94a3b8; font-size:12px;">${esc(m.created_at_str)}</td>
-            <td>${act}</td>
-          </tr>`;
+          <div class="mkt-card ${m.status !== 'OPEN' ? 'closed' : ''}" style="--mkt-col:${esc(col)};">
+            <div>
+              <div class="mkt-card-top">
+                <span style="font-weight:900;color:${esc(col)};">${isDr ? '🐉 Rồng' : '🍖 Trái Cây'} <code style="color:#94a3b8;">#${m.listing_id}</code></span>
+                ${statusPill(m.status)}
+              </div>
+              <div class="mkt-card-stage" style="margin-top:8px;">
+                ${isDr && m.sprite
+                  ? `<img src="${esc(m.sprite)}" alt="${esc(m.title)}">`
+                  : `<div style="width:56px;height:56px;display:flex;align-items:center;justify-content:center;font-size:34px;flex-shrink:0;">🍖</div>`}
+                <div style="min-width:0;">
+                  <div style="font-family:var(--font-display);font-size:14.5px;font-weight:700;color:#fff;line-height:1.25;">${esc(m.title)}</div>
+                  <div style="margin-top:4px;">${sellerBtn}</div>
+                  <div style="font-size:10.5px;color:#64748b;margin-top:2px;">🕒 ${esc(m.created_at_str)}</div>
+                </div>
+              </div>
+            </div>
+            <div class="mkt-card-foot">
+              <span class="mkt-price-tag" style="color:${m.price_currency === 'gems' ? '#f9a8d4' : '#fde047'};">${esc(m.price_label)}</span>
+              ${act}
+            </div>
+          </div>`;
       } else {
         const o = item.data;
-        const itemCell = `${o.give_sprite ? `<img src="${esc(o.give_sprite)}" style="width:32px;height:32px;object-fit:contain;vertical-align:middle;margin-right:6px;">` : ''}<strong style="color:${esc(o.give_rarity_color)};">${o.amount}x #${esc(o.give_species_id)} ${esc(o.give_name)}</strong> <span style="color:#94a3b8;">⇄</span> <strong style="color:${esc(o.want_rarity_color)};">${o.amount}x #${esc(o.want_species_id)} ${esc(o.want_name)}</strong>`;
         const proposerIdStr = String(o.proposer_id_str || o.proposer_id || '');
         const targetIdStr = String(o.target_id_str || (o.target_id || ''));
+        const proposerBtn = proposerIdStr
+          ? `<button type="button" class="player-link-btn" style="font-size:12px;color:#cbd5e1;" onclick="openPlayerProfile('${esc(proposerIdStr)}')">👤 ${esc(o.proposer_name)}</button>`
+          : `<span style="font-size:12px;color:#cbd5e1;">👤 ${esc(o.proposer_name)}</span>`;
         let act = statusPill(o.status);
         if (o.status === 'OPEN') {
-          if (!meUid) act = `<span style="color:#64748b; font-size:12px;">Đăng nhập /web để khớp</span>`;
+          if (!meUid) act = `<span style="color:#64748b; font-size:11.5px;">Đăng nhập để khớp</span>`;
           else if (meUid === proposerIdStr) act = `<button class="btn-sm sec" style="color:#fca5a5;" onclick="portalCancelOrb(${o.trade_id}, this)">❌ Hủy Lệnh</button>`;
-          else if (targetIdStr && meUid !== targetIdStr) act = `<span style="color:#f59e0b; font-size:12px;">🔒 Riêng: ${esc(o.target_name)}</span>`;
+          else if (targetIdStr && meUid !== targetIdStr) act = `<span style="color:#f59e0b; font-size:11.5px;">🔒 Riêng: ${esc(o.target_name)}</span>`;
           else act = `<button class="btn-sm" onclick="portalAcceptOrb(${o.trade_id}, this)">🤝 Khớp Lệnh</button>`;
         } else if (o.status === 'COMPLETED') {
-          const partnerTxt = o.acceptor_name ? `⇄ ${esc(o.acceptor_name)}` : 'Đã khớp lệnh';
-          const taxTxt = (o.proposer_tax || o.acceptor_tax)
-            ? `<div style="font-size:11px;color:#94a3b8;margin-top:2px;">Thuế sàn: ${o.proposer_tax || 0}/${o.acceptor_tax || 0} mảnh</div>`
-            : '';
-          act += `<div style="font-size:11.5px;color:#7dd3fc;margin-top:2px;font-weight:700;">${esc(o.proposer_name)} ${partnerTxt}</div>${taxTxt}`;
+          act = `<span style="font-size:11px;color:#7dd3fc;font-weight:700;">⇄ ${esc(o.acceptor_name || 'Đã khớp')}</span>`;
         }
-        const partyCol = o.status === 'COMPLETED' && o.acceptor_name
-          ? `<strong>${esc(o.proposer_name)}</strong> <span style="color:#7dd3fc;">⇄</span> <strong>${esc(o.acceptor_name)}</strong>`
-          : `${esc(o.proposer_name)}${targetIdStr ? `<div style="font-size:11px;color:#f59e0b;">🔒 Riêng: ${esc(o.target_name)}</div>` : ''}`;
         return `
-          <tr>
-            <td><strong>🔮 Đổi Mảnh</strong> <code style="color:#94a3b8;">#${o.trade_id}</code> ${statusPill(o.status)}</td>
-            <td>${itemCell}</td>
-            <td>${partyCol}</td>
-            <td style="color:#7dd3fc; font-weight:800;">Đổi 1:1 (${o.amount} mảnh)</td>
-            <td style="color:#94a3b8; font-size:12px;">${esc(o.completed_at_str && o.status === 'COMPLETED' ? o.completed_at_str : o.created_at_str)}</td>
-            <td>${act}</td>
-          </tr>`;
+          <div class="mkt-card ${o.status !== 'OPEN' ? 'closed' : ''}" style="--mkt-col:#38bdf8;">
+            <div>
+              <div class="mkt-card-top">
+                <span style="font-weight:900;color:#7dd3fc;">🔮 Đổi Mảnh 1:1 <code style="color:#94a3b8;">#${o.trade_id}</code></span>
+                ${statusPill(o.status)}
+              </div>
+              <div class="mkt-card-stage" style="margin-top:8px;justify-content:space-between;gap:6px;">
+                <div style="text-align:center;flex:1;min-width:0;">
+                  ${o.give_sprite ? `<img src="${esc(o.give_sprite)}" style="width:46px;height:46px;margin:0 auto;display:block;" alt="">` : ''}
+                  <div style="font-size:11px;font-weight:900;color:${esc(o.give_rarity_color)};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${o.amount}× ${esc(o.give_name)}</div>
+                </div>
+                <span style="font-size:18px;color:#7dd3fc;font-weight:900;">⇄</span>
+                <div style="text-align:center;flex:1;min-width:0;">
+                  ${o.want_sprite ? `<img src="${esc(o.want_sprite)}" style="width:46px;height:46px;margin:0 auto;display:block;" alt="">` : ''}
+                  <div style="font-size:11px;font-weight:900;color:${esc(o.want_rarity_color)};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${o.amount}× ${esc(o.want_name)}</div>
+                </div>
+              </div>
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px;">
+                ${proposerBtn}
+                ${targetIdStr ? `<span style="font-size:10.5px;color:#f59e0b;">🔒 ${esc(o.target_name)}</span>` : `<span style="font-size:10.5px;color:#64748b;">🕒 ${esc(o.completed_at_str && o.status === 'COMPLETED' ? o.completed_at_str : o.created_at_str)}</span>`}
+              </div>
+            </div>
+            <div class="mkt-card-foot">
+              <span style="color:#7dd3fc;font-size:12.5px;font-weight:900;">${o.amount} mảnh ⇄ ${o.amount} mảnh</span>
+              ${act}
+            </div>
+          </div>`;
       }
     }).join('');
 
-    wrap.innerHTML = `
-      <table>
-        <thead><tr><th>Loại / Mã</th><th>Vật Phẩm</th><th>Người Đăng</th><th>Giá / Đổi</th><th>Thời Gian</th><th>Thao Tác</th></tr></thead>
-        <tbody>${trs}</tbody>
-      </table>`;
+    wrap.innerHTML = `<div class="mkt-card-grid">${cards}</div>`;
+  };
+
+  window.selectMarketDragonChip = function (uid, chipEl) {
+    const sel = document.getElementById('pt-sell-dragon-uid');
+    if (sel) sel.value = uid;
+    document.querySelectorAll('.mkt-pick-chip').forEach(c => c.classList.remove('selected'));
+    if (chipEl) chipEl.classList.add('selected');
+  };
+
+  window.syncMarketDragonChip = function (uid) {
+    document.querySelectorAll('.mkt-pick-chip').forEach(c => {
+      c.classList.toggle('selected', c.getAttribute('data-pick-dr') === uid);
+    });
   };
 
   async function refreshAfterTradeAction() {

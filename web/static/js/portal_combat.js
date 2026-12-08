@@ -439,7 +439,7 @@
         return `
         <div class="opp-card">
           <div class="opp-card-head">
-            <div class="opp-card-name" title="${esc(o.username)}">${esc(o.username)}</div>
+            <button type="button" class="player-link-btn opp-card-name" title="Xem hồ sơ ${esc(o.username)}" onclick="openPlayerProfile('${oid}')">${esc(o.username)}</button>
             <div class="opp-card-elo">🏆 ${fmtNum(o.arena_elo)} ELO</div>
           </div>
           <div class="opp-card-actions">
@@ -449,59 +449,13 @@
         </div>`;
       }).join('');
 
-      const slotSelectOpts = (selectedUid) => {
-        const emptyOpt = `<option value="">-- Trống --</option>`;
-        return emptyOpt + squadDragons.map(d => {
-          const banMark = d.banned ? '🚫 ' : '';
-          const starTxt = d.stars ? ` ${d.stars}★` : '';
-          return `<option value="${esc(d.dragon_uid)}" ${d.dragon_uid === selectedUid ? 'selected' : ''}>${banMark}#${d.species_id} ${esc(d.name_vi)} (Lv.${d.level}${starTxt} • ⚡${d.spd} • ${fmtNum(d.cp)} CP)</option>`;
-        }).join('');
-      };
+      const squadsBuilderHtml = window.DragonDeckBuilder
+        ? `<div id="dr-deck-builder-host"></div>`
+        : `<div class="live-card">Đang tải Deck Builder...</div>`;
 
-      const squadsBuilderHtml = `
-        <div style="margin-top:16px;padding:16px;background:rgba(15,23,42,0.78);border:1px solid rgba(229,184,92,0.28);border-radius:16px;">
-          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
-            <div>
-              <h3 style="font-family:var(--font-display);font-size:17.5px;color:#fef0c7;margin:0;">🛡️ Bố Trí 3 Đội Bo3 (Trước / Giữa / Sau • Tối Đa 9 Rồng)</h3>
-              <div style="font-size:12px;color:#cbd5e1;margin-top:2px;">Thắng 2/3 ván sẽ thắng trận • Quét sạch 2-0 nhận <b style="color:#fde047;">+20% Vàng</b> • Thứ tự trận này: <span style="color:#6ee7b7;">${orderStr}</span></div>
-            </div>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              <button type="button" class="btn-sm sec" onclick="swapMatchOrder(0, 1)" title="Đảo vị trí Ván 1 và Ván 2 trước khi đánh">⇄ Đảo Trước↔Giữa</button>
-              <button type="button" class="btn-sm sec" onclick="swapMatchOrder(1, 2)" title="Đảo vị trí Ván 2 và Ván 3 trước khi đánh">⇄ Đảo Giữa↔Sau</button>
-              <button type="button" class="btn-sm sec" onclick="swapMatchOrder(0, 2)" title="Đảo vị trí Ván 1 và Ván 3 trước khi đánh">⇄ Đảo Trước↔Sau</button>
-              <button type="button" class="btn-sm" onclick="autoFillBo3Squads(this)">⚡ Auto Xếp 9 Rồng</button>
-              <button type="button" class="btn-rpg empower" onclick="saveBo3Squads(this)">💾 Lưu 3 Đội</button>
-            </div>
-          </div>
-          <div class="bo3-squads-grid">
-            ${[0, 1, 2].map(roundPos => {
-              const sqIdx = MATCH_SQUAD_ORDER[roundPos];
-              const sq = squads.find(s => s.squad_index === sqIdx) || { squad_index: sqIdx, name_vi: 'Đội ' + SQUAD_SHORT[sqIdx], total_power: 0, valid: true, error: '', slots: [null, null, null] };
-              const roundTitles = ['Ván 1 · Tiên Phong', 'Ván 2 · Trung Quân', 'Ván 3 · Hậu Vệ'];
-              return `
-                <div class="bo3-squad-card ${sq.valid ? '' : 'invalid'}" data-sq-card="${sq.squad_index}">
-                  <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
-                    <div>
-                      <div style="font-size:11px;font-weight:800;color:#e5b85c;text-transform:uppercase;">${roundTitles[roundPos]}</div>
-                      <div style="font-family:var(--font-display);font-size:15px;color:#fff;font-weight:700;">${esc(sq.name_vi)}</div>
-                    </div>
-                    <span class="hub-chip">${fmtNum(sq.total_power)} CP</span>
-                  </div>
-                  ${[1, 2, 3].map(slIdx => {
-                    const sl = (sq.slots && sq.slots[slIdx - 1]) || null;
-                    return `
-                      <div class="bo3-slot-row">
-                        ${sl ? `<img src="${esc(sl.sprite)}" alt="${esc(sl.name_vi)}">` : '<span style="width:38px;text-align:center;color:#64748b;font-size:11px;">S' + slIdx + '</span>'}
-                        <select class="bo3-slot-select" data-squad="${sq.squad_index}" data-slot="${slIdx}" onchange="onBo3SlotChange(this)">
-                          ${slotSelectOpts(sl ? sl.dragon_uid : '')}
-                        </select>
-                      </div>`;
-                  }).join('')}
-                  ${sq.error ? `<div style="font-size:11px;color:#f87171;">⚠️ ${esc(sq.error)}</div>` : ''}
-                </div>`;
-            }).join('')}
-          </div>
-        </div>`;
+      const matchHistoryHtml = window.DragonDeckBuilder
+        ? window.DragonDeckBuilder.renderMatchHistoryHtml(ar.match_history || [])
+        : '';
 
       root.innerHTML = `
         ${topHtml}
@@ -545,9 +499,13 @@
 
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
           <h3 style="font-family:var(--font-display);font-size:18px;color:#fef0c7;margin:0;">Khiêu Chiến Bo3 Người Chơi</h3>
-          <span style="font-size:12px;color:#94a3b8;">Hồi chiêu 30 phút/lần cùng 1 đối thủ</span>
+          <span style="font-size:12px;color:#94a3b8;">Hồi chiêu 30 phút/lần cùng 1 đối thủ • Bấm tên để soi hồ sơ</span>
         </div>
-        <div class="pvp-opp-grid">${oppCards || '<div class="live-card">Chưa có đối thủ PvP khác.</div>'}</div>`;
+        <div class="pvp-opp-grid">${oppCards || '<div class="live-card">Chưa có đối thủ PvP khác.</div>'}</div>
+        ${matchHistoryHtml}`;
+      if (window.DragonDeckBuilder) {
+        window.DragonDeckBuilder.mount(ar, MATCH_SQUAD_ORDER);
+      }
       return;
     }
 

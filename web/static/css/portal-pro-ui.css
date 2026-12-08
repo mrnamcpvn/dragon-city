@@ -1,0 +1,804 @@
+/* ==========================================================================
+   DRAGON REALM — PRO WEBGAME UI SYSTEM (Phases 1, 3, 4, 5)
+   Deck Builder • Match History • 3D Podium BXH • Heroic Track • TCG Market • Raid Radar • Player Profile
+   ========================================================================== */
+
+/* ---------- SHARED CLICKABLE PLAYER LINK ---------- */
+.player-link-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  margin: 0;
+  color: inherit;
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+  text-align: left;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: color 0.15s ease;
+}
+
+.player-link-btn:hover {
+  color: #fde047 !important;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* ==========================================================================
+   PHASE 1: VISUAL TCG DECK BUILDER (Bo3 9 DRAGONS) & PVP MATCH HISTORY
+   ========================================================================== */
+.db-shell {
+  margin-top: 16px;
+  padding: 16px;
+  border-radius: 18px;
+  background: linear-gradient(165deg, rgba(16, 20, 42, 0.90), rgba(9, 12, 26, 0.95));
+  border: 1.5px solid rgba(246, 213, 142, 0.30);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+}
+
+.db-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.db-coverage-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: rgba(8, 11, 24, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  margin-bottom: 12px;
+  font-size: 12px;
+}
+
+.db-el-chips {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.db-el-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+}
+
+.db-trays-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.db-tray {
+  border-radius: 15px;
+  padding: 11px;
+  background: linear-gradient(160deg, rgba(22, 27, 54, 0.92), rgba(11, 14, 30, 0.96));
+  border: 1.5px solid rgba(246, 213, 142, 0.24);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.db-tray.invalid {
+  border-color: rgba(248, 113, 113, 0.72);
+  box-shadow: 0 0 18px rgba(239, 68, 68, 0.18);
+}
+
+.db-tray-slots {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 7px;
+}
+
+.db-slot {
+  position: relative;
+  min-height: 118px;
+  border-radius: 12px;
+  padding: 6px 5px 5px;
+  background: rgba(8, 10, 22, 0.82);
+  border: 1.5px dashed rgba(148, 163, 184, 0.34);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  cursor: pointer;
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+  overflow: hidden;
+}
+
+.db-slot.filled {
+  border-style: solid;
+  border-color: var(--slot-col, #f6d58e);
+  background: linear-gradient(165deg, rgba(26, 30, 56, 0.95), rgba(10, 13, 26, 0.98));
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.45);
+}
+
+.db-slot.selected-target {
+  border-color: #4ade80 !important;
+  border-style: solid !important;
+  box-shadow: 0 0 0 2px rgba(74, 222, 128, 0.55), 0 0 20px rgba(74, 222, 128, 0.35);
+  transform: translateY(-2px);
+}
+
+.db-slot.drag-over {
+  border-color: #fde047 !important;
+  background: rgba(245, 158, 11, 0.16);
+  transform: scale(1.03);
+}
+
+.db-slot img {
+  width: 56px;
+  height: 56px;
+  object-fit: contain;
+  filter: drop-shadow(0 6px 8px rgba(0, 0, 0, 0.75));
+  pointer-events: none;
+}
+
+.db-slot-name {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #fff;
+  width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 2px;
+}
+
+.db-slot-meta {
+  font-size: 9.5px;
+  font-weight: 800;
+  color: #fde047;
+  margin-top: 1px;
+}
+
+.db-slot-remove {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(127, 29, 29, 0.88);
+  color: #fecaca;
+  font-size: 10px;
+  font-weight: 900;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0.85;
+}
+
+.db-slot-remove:hover { opacity: 1; background: #dc2626; color: #fff; }
+
+/* Vault Picker Drawer */
+.db-vault-bar {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.db-vault-bar input {
+  flex: 1 1 180px;
+  min-width: 140px;
+  padding: 7px 11px;
+  border-radius: 10px;
+  background: #0a0f22;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #f8fafc;
+  font-size: 12.5px;
+}
+
+.db-vault-bar label {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.db-vault-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(126px, 1fr));
+  gap: 8px;
+  max-height: 248px;
+  overflow-y: auto;
+  padding: 4px 2px;
+}
+
+.db-vault-card {
+  position: relative;
+  border-radius: 12px;
+  padding: 7px 6px;
+  background: linear-gradient(160deg, rgba(22, 26, 48, 0.94), rgba(10, 13, 25, 0.97));
+  border: 1.5px solid var(--vc-col, #475569);
+  text-align: center;
+  cursor: grab;
+  transition: transform 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease;
+}
+
+.db-vault-card:hover:not(.is-banned) {
+  transform: translateY(-3px);
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.55), 0 0 14px color-mix(in srgb, var(--vc-col, #fde047) 35%, transparent);
+}
+
+.db-vault-card.is-assigned {
+  opacity: 0.52;
+  border-style: dashed;
+}
+
+.db-vault-card.is-banned {
+  opacity: 0.35;
+  filter: grayscale(0.9);
+  cursor: not-allowed;
+}
+
+.db-vault-card img {
+  width: 54px;
+  height: 54px;
+  object-fit: contain;
+  display: block;
+  margin: 2px auto;
+  pointer-events: none;
+}
+
+.db-assigned-tag {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  font-size: 9px;
+  font-weight: 900;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.88);
+  color: #052e16;
+}
+
+/* PvP Match History Strip */
+.pvp-history-box {
+  margin-top: 18px;
+  padding: 15px 16px;
+  border-radius: 16px;
+  background: rgba(13, 17, 34, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+}
+
+.pvp-history-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.pvp-hist-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: rgba(8, 11, 24, 0.86);
+  border-left: 4px solid #34d399;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  border-right: 1px solid rgba(255, 255, 255, 0.06);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.pvp-hist-item.lost { border-left-color: #ef4444; }
+
+/* ==========================================================================
+   PHASE 3: 3D TOP-3 PODIUM LEADERBOARDS & VISUAL HEROIC RACE TRACK
+   ========================================================================== */
+.bxh-podium {
+  display: grid;
+  grid-template-columns: 1fr 1.16fr 1fr;
+  gap: 10px;
+  align-items: end;
+  margin: 10px 0 14px;
+  padding: 6px 4px 2px;
+}
+
+.podium-slot {
+  position: relative;
+  border-radius: 16px;
+  padding: 12px 10px 11px;
+  text-align: center;
+  background: linear-gradient(170deg, rgba(25, 28, 54, 0.94), rgba(11, 13, 26, 0.98));
+  border: 1.5px solid rgba(148, 163, 184, 0.35);
+  box-shadow: 0 12px 26px rgba(0, 0, 0, 0.5);
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+  min-width: 0;
+}
+
+.podium-slot:hover { transform: translateY(-4px); }
+
+.podium-slot.rank-1 {
+  padding-top: 16px;
+  padding-bottom: 16px;
+  border-color: #fde047;
+  background: linear-gradient(168deg, rgba(66, 44, 12, 0.92), rgba(18, 15, 34, 0.98) 65%);
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.62), 0 0 28px rgba(250, 204, 21, 0.25);
+}
+
+.podium-slot.rank-2 {
+  border-color: #cbd5e1;
+  background: linear-gradient(168deg, rgba(36, 45, 68, 0.92), rgba(12, 15, 30, 0.98) 65%);
+}
+
+.podium-slot.rank-3 {
+  border-color: #d97706;
+  background: linear-gradient(168deg, rgba(54, 30, 18, 0.90), rgba(12, 14, 28, 0.98) 65%);
+}
+
+.podium-crown {
+  font-size: 22px;
+  line-height: 1;
+  margin-bottom: 4px;
+}
+
+.podium-slot.rank-1 .podium-crown {
+  font-size: 28px;
+  filter: drop-shadow(0 0 12px rgba(250, 204, 21, 0.75));
+}
+
+.podium-avatar {
+  width: 62px;
+  height: 62px;
+  object-fit: contain;
+  margin: 2px auto 6px;
+  display: block;
+  filter: drop-shadow(0 8px 12px rgba(0, 0, 0, 0.8));
+}
+
+.podium-slot.rank-1 .podium-avatar { width: 78px; height: 78px; }
+
+.podium-name {
+  font-family: var(--font-display, serif);
+  font-size: 14.5px;
+  font-weight: 700;
+  color: #fff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.podium-metric {
+  font-size: 14px;
+  font-weight: 900;
+  color: #fde047;
+  margin-top: 3px;
+  font-variant-numeric: tabular-nums;
+}
+
+.podium-sub {
+  font-size: 11px;
+  color: #94a3b8;
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bxh-rank-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.bxh-rank-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 11px;
+  border-radius: 11px;
+  background: rgba(9, 13, 28, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  transition: border-color 0.15s ease, transform 0.15s ease;
+}
+
+.bxh-rank-row:hover {
+  border-color: rgba(246, 213, 142, 0.36);
+  transform: translateX(2px);
+}
+
+.bxh-rank-num {
+  width: 28px;
+  font-weight: 900;
+  color: #94a3b8;
+  font-size: 12.5px;
+  text-align: center;
+  flex-shrink: 0;
+}
+
+.bxh-mini-sprites {
+  display: flex;
+  gap: 3px;
+  align-items: center;
+}
+
+.bxh-mini-sprites img {
+  width: 26px;
+  height: 26px;
+  object-fit: contain;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+/* Interactive Visual Heroic Race Lap Track */
+.race-visual-track {
+  position: relative;
+  margin: 12px 0 14px;
+  padding: 14px 14px 12px;
+  border-radius: 15px;
+  background: linear-gradient(90deg, rgba(14, 22, 48, 0.90), rgba(34, 20, 56, 0.92) 70%, rgba(70, 44, 12, 0.90));
+  border: 1px solid rgba(246, 213, 142, 0.30);
+  overflow: hidden;
+}
+
+.race-track-rail {
+  position: relative;
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(7, 10, 22, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  margin: 10px 0 8px;
+}
+
+.race-track-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #38bdf8, #a855f7 55%, #fde047);
+}
+
+.race-racer-lanes {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: 8px;
+}
+
+.race-racer-row {
+  display: grid;
+  grid-template-columns: 128px 1fr 78px;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+}
+
+.race-lane-bar {
+  position: relative;
+  height: 12px;
+  border-radius: 999px;
+  background: rgba(7, 10, 22, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  overflow: visible;
+}
+
+.race-lane-prog {
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #0ea5e9, #f59e0b);
+  transition: width 0.4s ease;
+}
+
+.race-lane-dot {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fde047;
+  border: 2px solid #0b0f1e;
+  box-shadow: 0 0 12px rgba(250, 204, 21, 0.75);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+}
+
+/* ==========================================================================
+   PHASE 4: TCG MARKETPLACE CARDS & LIVE AUCTION HAMMER STAGE
+   ========================================================================== */
+.mkt-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(272px, 1fr));
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.mkt-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 13px 14px;
+  border-radius: 16px;
+  background: linear-gradient(160deg, rgba(22, 26, 48, 0.95), rgba(10, 13, 27, 0.98));
+  border: 1.5px solid var(--mkt-col, rgba(246, 213, 142, 0.28));
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.48);
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+  overflow: hidden;
+}
+
+.mkt-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 16px 32px rgba(0, 0, 0, 0.62), 0 0 20px color-mix(in srgb, var(--mkt-col, #fde047) 25%, transparent);
+}
+
+.mkt-card.closed { opacity: 0.68; }
+
+.mkt-card-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+}
+
+.mkt-card-stage {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 10px;
+  border-radius: 12px;
+  background: radial-gradient(circle at 22% 50%, color-mix(in srgb, var(--mkt-col, #f59e0b) 20%, transparent), rgba(7, 10, 22, 0.88) 70%);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.mkt-card-stage img {
+  width: 62px;
+  height: 62px;
+  object-fit: contain;
+  flex-shrink: 0;
+  filter: drop-shadow(0 8px 12px rgba(0, 0, 0, 0.78));
+}
+
+.mkt-card-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.mkt-price-tag {
+  font-size: 15px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+
+.mkt-visual-strip {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 4px 2px 6px;
+  margin-top: 6px;
+}
+
+.mkt-pick-chip {
+  flex: 0 0 auto;
+  width: 72px;
+  padding: 5px 4px;
+  border-radius: 10px;
+  background: rgba(8, 11, 24, 0.9);
+  border: 1.5px solid rgba(255, 255, 255, 0.14);
+  text-align: center;
+  cursor: pointer;
+  transition: border-color 0.15s ease, transform 0.15s ease;
+}
+
+.mkt-pick-chip.selected {
+  border-color: #fde047;
+  background: rgba(245, 158, 11, 0.16);
+  transform: translateY(-2px);
+}
+
+.mkt-pick-chip img {
+  width: 40px;
+  height: 40px;
+  object-fit: contain;
+  display: block;
+  margin: 0 auto 2px;
+}
+
+.mkt-pick-chip span {
+  display: block;
+  font-size: 9.5px;
+  font-weight: 800;
+  color: #e2e8f0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Auction Live Urgent Pulse */
+.auc-card.anti-snipe {
+  border-color: #ef4444 !important;
+  box-shadow: 0 0 28px rgba(239, 68, 68, 0.35) !important;
+  animation: aucUrgentPulse 1.2s ease-in-out infinite;
+}
+
+@keyframes aucUrgentPulse {
+  0%, 100% { box-shadow: 0 0 16px rgba(239, 68, 68, 0.25); }
+  50% { box-shadow: 0 0 34px rgba(239, 68, 68, 0.60); }
+}
+
+/* ==========================================================================
+   PHASE 5: NEIGHBOR RAID RADAR & PLAYER PROFILE MODAL & MOBILE POLISH
+   ========================================================================== */
+.raid-radar-hero {
+  position: relative;
+  overflow: hidden;
+  border-radius: 18px;
+  padding: 16px 18px;
+  margin-bottom: 16px;
+  background: radial-gradient(circle at 86% 50%, rgba(16, 185, 129, 0.18), rgba(11, 15, 32, 0.95) 62%);
+  border: 1.5px solid rgba(52, 211, 153, 0.34);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.raid-radar-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(265px, 1fr));
+  gap: 12px;
+}
+
+.raid-island-card {
+  position: relative;
+  padding: 14px 15px;
+  border-radius: 15px;
+  background: linear-gradient(158deg, rgba(20, 26, 48, 0.94), rgba(10, 13, 25, 0.98));
+  border: 1.5px solid rgba(148, 163, 184, 0.22);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  transition: transform 0.18s ease, border-color 0.18s ease;
+}
+
+.raid-island-card.raidable {
+  border-color: rgba(52, 211, 153, 0.45);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.44);
+}
+
+.raid-island-card.revenge {
+  border-color: rgba(239, 68, 68, 0.72);
+  box-shadow: 0 10px 24px rgba(239, 68, 68, 0.16);
+}
+
+.raid-island-card:hover { transform: translateY(-2px); }
+
+.raid-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.raid-status-pill.ok { color: #6ee7b7; border-color: rgba(52, 211, 153, 0.45); background: rgba(6, 78, 59, 0.4); }
+.raid-status-pill.shielded { color: #7dd3fc; border-color: rgba(56, 189, 248, 0.4); }
+.raid-status-pill.revenge { color: #fecaca; border-color: rgba(248, 113, 113, 0.6); background: rgba(127, 29, 29, 0.48); }
+
+/* Player Profile Overlay Modal */
+.profile-modal-bg {
+  position: fixed;
+  inset: 0;
+  z-index: 1150;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(4, 6, 15, 0.84);
+  backdrop-filter: blur(8px);
+}
+
+.profile-modal-card {
+  width: min(680px, 95vw);
+  max-height: 92vh;
+  overflow-y: auto;
+  border-radius: 22px;
+  padding: 20px 22px;
+  background: linear-gradient(162deg, rgba(22, 24, 48, 0.98), rgba(10, 12, 24, 0.99));
+  border: 2px solid rgba(246, 213, 142, 0.55);
+  box-shadow: 0 26px 80px rgba(0, 0, 0, 0.85), 0 0 40px rgba(245, 158, 11, 0.16);
+  color: #f8fafc;
+}
+
+.profile-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin: 14px 0;
+}
+
+.profile-stat-tile {
+  padding: 10px 8px;
+  border-radius: 12px;
+  text-align: center;
+  background: rgba(8, 11, 24, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+}
+
+.profile-stat-val {
+  font-size: 16px;
+  font-weight: 900;
+  color: #fde047;
+  font-variant-numeric: tabular-nums;
+}
+
+.profile-stat-lbl {
+  font-size: 10.5px;
+  color: #94a3b8;
+  margin-top: 2px;
+}
+
+.profile-dragons-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+
+.profile-dragon-card {
+  border-radius: 13px;
+  padding: 8px;
+  text-align: center;
+  background: rgba(9, 13, 28, 0.88);
+  border: 1.5px solid var(--pd-col, #64748b);
+}
+
+.profile-dragon-card img {
+  width: 66px;
+  height: 66px;
+  object-fit: contain;
+  display: block;
+  margin: 2px auto 4px;
+}
+
+/* ---------- RESPONSIVE MOBILE POLISH ---------- */
+@media (max-width: 960px) {
+  .db-trays-grid { grid-template-columns: 1fr; }
+  .live-grid { grid-template-columns: 1fr !important; }
+}
+
+@media (max-width: 720px) {
+  .bxh-podium { grid-template-columns: 1fr; align-items: stretch; }
+  .podium-slot.rank-1 { order: -1; }
+  .race-racer-row { grid-template-columns: 1fr auto; gap: 5px 8px; }
+  .race-racer-row .race-lane-bar { grid-column: 1 / -1; order: 3; }
+  .profile-stats-grid { grid-template-columns: repeat(2, 1fr); }
+  .profile-dragons-grid { grid-template-columns: repeat(2, 1fr); }
+  .mkt-card-grid, .raid-radar-grid, .pvp-opp-grid { grid-template-columns: 1fr; }
+}

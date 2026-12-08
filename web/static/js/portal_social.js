@@ -189,8 +189,8 @@
           </div>
         </div>
         <div class="live-card">
-          <h2>Bảng Xếp Hạng Đường Đua</h2>
-          <table><thead><tr><th>#</th><th>Người Chơi</th><th>Tiến Độ</th><th>Trạng Thái</th></tr></thead><tbody>${lbRows}</tbody></table>
+          <h2>🏁 Bản Đồ Đường Đua &amp; Bảng Xếp Hạng</h2>
+          ${window.DragonLivePro ? window.DragonLivePro.renderRaceVisualTrackHtml(rc) : `<table><thead><tr><th>#</th><th>Người Chơi</th><th>Tiến Độ</th><th>Trạng Thái</th></tr></thead><tbody>${lbRows}</tbody></table>`}
         </div>`;
       return;
     }
@@ -276,33 +276,46 @@
       return;
     }
 
-    // Raid Radar Subtab
-    const targetsHtml = rd.targets.map(t => `
-      <div class="bag-tile" style="display:flex;justify-content:space-between;align-items:center;gap:10px;border-color:${t.is_revenge ? '#ef4444' : 'rgba(255,255,255,0.1)'};">
-        <div style="min-width:0;">
-          <div style="font-weight:900;color:#fff;font-size:13.5px;">${t.is_revenge ? '🔥 ' : ''}${esc(t.username)}</div>
-          <div style="font-size:12px;color:${t.can_raid ? '#34d399' : '#94a3b8'};">${esc(t.status_note)}</div>
-        </div>
-        <button class="btn-rpg ${t.can_raid ? (t.is_revenge ? 'recall' : 'empower') : ''}" ${t.can_raid && rd.attacks_left > 0 ? '' : 'disabled'} onclick="attackRaidPortal('${esc(t.user_id_str || String(t.user_id))}', this)">
-          ${t.is_revenge ? '⚔️ Báo Thù' : '🥷 Lẻn Trộm'}
-        </button>
-      </div>`).join('');
+    // Phase 5: Neighbor Island Raid Radar Subtab
+    const targetsHtml = rd.targets.map(t => {
+      const tid = esc(t.user_id_str || String(t.user_id));
+      const cardCls = t.is_revenge ? 'revenge' : (t.can_raid ? 'raidable' : '');
+      const pillCls = t.is_revenge ? 'revenge' : (t.can_raid ? 'ok' : 'shielded');
+      return `
+        <div class="raid-island-card ${cardCls}">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+            <button type="button" class="player-link-btn" style="color:#fff;font-size:15px;" onclick="openPlayerProfile('${tid}')">
+              ${t.is_revenge ? '🔥 ' : '🏝️ '}${esc(t.username)}
+            </button>
+            <span class="raid-status-pill ${pillCls}">${t.is_revenge ? '⚔️ Báo Thù' : (t.can_raid ? '🟢 Mở Cửa' : '🛡️ Đang Bảo Vệ')}</span>
+          </div>
+          <div style="font-size:12px;color:${t.can_raid ? '#6ee7b7' : '#94a3b8'};">${esc(t.status_note)}</div>
+          <div style="display:grid;grid-template-columns:1fr auto;gap:8px;margin-top:auto;">
+            <button class="${t.can_raid ? (t.is_revenge ? 'btn-rpg recall' : 'btn-tcg-duel') : 'btn-sm sec'}" style="width:100%;" ${t.can_raid && rd.attacks_left > 0 ? '' : 'disabled'} onclick="attackRaidPortal('${tid}', this)">
+              ${t.is_revenge ? '⚔️ Lẻn Báo Thù Ngay' : '🥷 Lẻn Trộm Trái Cây'}
+            </button>
+            <button type="button" class="btn-sm sec" onclick="openPlayerProfile('${tid}')" title="Soi hồ sơ láng giềng">👤</button>
+          </div>
+        </div>`;
+    }).join('');
 
     root.innerHTML = `
       ${topHtml}
-      <div class="live-card" style="margin-bottom:16px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
+      <div class="raid-radar-hero">
         <div>
-          <h3 style="color:#fde047;margin:0;">🛡️ Radar Trộm Vườn &amp; Bảo Vệ Trái Cây</h3>
-          <div style="font-size:12.5px;color:#cbd5e1;margin-top:4px;">
-            Rồng gác vườn: <b>${esc(rd.guard_dragon.name_vi)} (Lv.${rd.guard_dragon.level})</b> •
-            Khiên của bạn: ${rd.shield_remaining_sec > 0 ? `<b style="color:#34d399;" data-social-cd="${rd.shield_remaining_sec}">${fmtCountdown(rd.shield_remaining_sec)}</b>` : '<b style="color:#fbbf24;">Chưa bật Khiên</b>'}
+          <div style="font-size:11px;font-weight:900;letter-spacing:0.1em;text-transform:uppercase;color:#34d399;">📡 Radar Đảo Láng Giềng</div>
+          <h3 style="font-family:var(--font-display);font-size:21px;color:#fef0c7;margin:2px 0 6px;">Trộm Vườn &amp; Phòng Thủ Nông Trại</h3>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;font-size:12.5px;color:#cbd5e1;">
+            <span class="hub-chip">🐉 Rồng gác vườn: <b>${esc(rd.guard_dragon.name_vi)} (Lv.${rd.guard_dragon.level})</b></span>
+            <span class="hub-chip">🛡️ Khiên: ${rd.shield_remaining_sec > 0 ? `<b style="color:#34d399;" data-social-cd="${rd.shield_remaining_sec}">${fmtCountdown(rd.shield_remaining_sec)}</b>` : '<b style="color:#fbbf24;">Chưa bật Khiên</b>'}</span>
+            <span class="hub-chip">🥷 Lượt trộm: <b>${rd.attacks_left}/${rd.attacks_max}</b></span>
           </div>
         </div>
         <button class="btn-rpg hab" ${rd.purchased_shield_remaining_sec > 0 ? 'disabled' : ''} onclick="buyRaidShieldPortal(this)">
           ${rd.purchased_shield_remaining_sec > 0 ? '🛡️ Đang có Khiên' : '🛡️ Mua Khiên 8h (5 💎)'}
         </button>
       </div>
-      <div class="bag-grid">${targetsHtml || '<div class="live-card">Chưa có nhà hàng xóm nào để do thám.</div>'}</div>`;
+      <div class="raid-radar-grid">${targetsHtml || '<div class="live-card">Chưa có nhà hàng xóm nào để do thám.</div>'}</div>`;
   }
 
   window.joinAlliancePortal = async function (alliance_id, btn) {

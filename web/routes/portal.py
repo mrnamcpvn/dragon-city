@@ -23,7 +23,7 @@ from bot.engine.breeding_engine import (
     start_breeding,
 )
 from bot.engine.catalog import RARITY_META, calc_stats, load_catalog
-from bot.engine.dragon_engine import get_dragon_leaderboards, list_player_dragons
+from bot.engine.dragon_engine import calc_dragon_power, get_dragon_leaderboards, list_player_dragons
 from bot.engine.economy import InsufficientFundsError
 from bot.engine.empower_engine import (
     TRADE_FEE_GOLD,
@@ -257,10 +257,17 @@ async def api_live_state(request: Request) -> dict[str, Any]:
                     "species_id": sp_t.id,
                     "name_vi": tr["nickname"] or sp_t.name_vi,
                     "level": int(tr["level"]),
+                    "rarity": sp_t.rarity,
+                    "rarity_color": RARITY_META[sp_t.rarity]["color"],
+                    "sprite": f"/assets/dragons/{sp_t.id}_{sp_t.slug}/lord.webp",
                 }
             )
+        al_cur = await db.execute("SELECT user_id, alliance_id FROM alliance_members")
+        al_map = {int(r["user_id"]): str(r["alliance_id"]) for r in await al_cur.fetchall()}
         for pl in players:
+            pl["user_id_str"] = str(pl["user_id"])
             pl["custom_team"] = teams_by_user.get(int(pl["user_id"]), [])
+            pl["alliance_id"] = al_map.get(int(pl["user_id"]), "")
         trades = await list_open_trades(db)
         for t in trades:
             t["give_name"] = catalog.dragons[t["give_species_id"]].name_vi
@@ -305,6 +312,18 @@ async def api_live_state(request: Request) -> dict[str, Any]:
                 for aid, f in alliance_snap["factions"].items()
             ],
         }
+        for lb_item in dragon_bxh.get("top_collectors", []) + dragon_bxh.get("top_teams", []):
+            if lb_item.get("user_id") is not None:
+                lb_item["user_id_str"] = str(lb_item["user_id"])
+        for lb_dr in dragon_bxh.get("top_dragons", []):
+            if lb_dr.get("owner_id") is not None:
+                lb_dr["owner_id_str"] = str(lb_dr["owner_id"])
+            elif lb_dr.get("user_id") is not None:
+                lb_dr["owner_id_str"] = str(lb_dr["user_id"])
+        if race_data:
+            for r_item in race_data.get("leaderboard", []):
+                if r_item.get("user_id") is not None:
+                    r_item["user_id_str"] = str(r_item["user_id"])
     finally:
         await db.close()
 
@@ -317,6 +336,101 @@ async def api_live_state(request: Request) -> dict[str, Any]:
         "top_collectors": dragon_bxh["top_collectors"],
         "alliance": alliance_out,
     }
+
+
+@router.get("/api/portal/player/{target_uid}/profile")
+async def api_portal_player_profile(request: Request, target_uid: int) -> JSONResponse:
+    """Public read-only player profile card for clickable names across Leaderboards, Alliance, Market & PvP."""
+    catalog = load_catalog(settings.data_dir, active_phase=4)
+    db = await open_db(_db_path(request))
+    try:
+        pcur = await db.execute(
+            "SELECT user_id, username, arena_elo, created_at FROM players WHERE user_id = ?",
+            (target_uid,),
+        )
+        prow = await pcur.fetchone()
+        if prow is None:
+            return JSONResponse({"ok": False, "error": "Không tìm thấy người chơi này."}, status_code=404)
+
+        dragons = await list_player_dragons(db, catalog, target_uid)
+        ranked_dragons = sorted(
+            dragons,
+            key=lambda d: calc_dragon_power(d["stats"], crit_pct=d.get("crit_pct", 0.0)),
+            reverse=True,
+        )
+        unique_species = len({d["species_id"] for d in dragons})
+        shiny_count = sum(1 for d in dragons if d.get("is_shiny"))
+        top3_power = sum(calc_dragon_power(d["stats"], crit_pct=d.get("crit_pct", 0.0)) for d in ranked_dragons[:3])
+
+        top_dragons_out = []
+        for d in ranked_dragons[:6]:
+            sp = catalog.dragons[d["species_id"]]
+            top_dragons_out.append(
+                {
+                    "species_id": sp.id,
+                    "name_vi": d.get("nickname") or sp.name_vi,
+                    "rarity": sp.rarity,
+                    "rarity_color": RARITY_META[sp.rarity]["color"],
+                    "level": int(d["level"]),
+                    "stars": int(d["stars"]),
+                    "is_shiny": bool(d["is_shiny"]),
+                    "power": calc_dragon_power(d["stats"], crit_pct=d.get("crit_pct", 0.0)),
+                    "atk": int(d["stats"]["atk"]),
+                    "hp": int(d["stats"]["hp"]),
+                    "spd": int(d["stats"]["spd"]),
+                    "sprite": f"/assets/dragons/{sp.id}_{sp.slug}/lord.webp",
+                    "elements": [
+                        {"code": e, "emoji": catalog.elements[e].emoji, "name_vi": catalog.elements[e].name_vi, "color": catalog.elements[e].color}
+                        for e in sp.elements
+                    ],
+                }
+            )
+
+        al_cur = await db.execute("SELECT alliance_id FROM alliance_members WHERE user_id = ?", (target_uid,))
+        al_row = await al_cur.fetchone()
+        al_id = str(al_row["alliance_id"]) if al_row else ""
+        al_meta = {
+            "solar_vanguard": {"name_vi": "Thái Dương Tiên Phong", "emoji": "🔥", "color": "#f97316"},
+            "frost_legion": {"name_vi": "Băng Giá Quân Đoàn", "emoji": "❄️", "color": "#38bdf8"},
+        }.get(al_id)
+
+        st_cur = await db.execute(
+            """
+            SELECT
+                COUNT(*) AS total_m,
+                SUM(CASE WHEN winner_id = ? THEN 1 ELSE 0 END) AS wins_m
+            FROM arena_matches
+            WHERE (p1_id = ? AND p2_id IS NOT NULL) OR p2_id = ?
+            """,
+            (target_uid, target_uid, target_uid),
+        )
+        st_row = await st_cur.fetchone()
+        pvp_total = int((st_row["total_m"] if st_row else 0) or 0)
+        pvp_wins = int((st_row["wins_m"] if st_row else 0) or 0)
+    finally:
+        await db.close()
+
+    return JSONResponse(
+        {
+            "ok": True,
+            "profile": {
+                "user_id": int(prow["user_id"]),
+                "user_id_str": str(prow["user_id"]),
+                "username": prow["username"] or f"Player {target_uid}",
+                "arena_elo": int(prow["arena_elo"]),
+                "dragon_count": len(dragons),
+                "unique_species": unique_species,
+                "total_species": len(catalog.dragons),
+                "shiny_count": shiny_count,
+                "top3_power": int(top3_power),
+                "pvp_total": pvp_total,
+                "pvp_wins": pvp_wins,
+                "pvp_winrate": round((pvp_wins / pvp_total) * 100, 1) if pvp_total > 0 else 0.0,
+                "alliance": al_meta,
+                "top_dragons": top_dragons_out,
+            },
+        }
+    )
 
 
 def _dragon_elements_payload(catalog, sp) -> list[dict[str, str]]:

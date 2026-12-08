@@ -84,18 +84,22 @@
           const leaderText = a.highest_bidder_id
             ? (isLeader
                 ? `<span style="color:#34d399;font-weight:900;">👑 Bạn đang dẫn đầu!</span>`
-                : `<span style="color:#7dd3fc;font-weight:800;">Dẫn đầu: ${esc(a.highest_bidder_name)}</span>`)
+                : `<span style="color:#7dd3fc;font-weight:800;">Dẫn đầu: <button type="button" class="player-link-btn" style="color:#7dd3fc;font-size:12px;" onclick="openPlayerProfile('${esc(leaderIdStr)}')">${esc(a.highest_bidder_name)}</button></span>`)
             : `<span style="color:#94a3b8;">Chưa có ai trả giá (Khởi điểm ${fmtNum(a.start_price)} 🪙)</span>`;
 
+          const curBase = Math.max(Number(a.current_bid || a.start_price || 0), Number(a.next_min_bid || 0));
+          const bidPlus5 = Math.max(Number(a.next_min_bid || 0), Math.ceil((curBase * 1.05) / 100) * 100);
+          const bidPlus10 = Math.max(Number(a.next_min_bid || 0) + Number(a.min_increment || 1000), Math.ceil((curBase * 1.10) / 100) * 100);
+
           const actionArea = a.ended
-            ? `<button class="btn-hub-master" style="width:100%;margin-top:8px;" ${myUid ? '' : 'disabled'} onclick="settlePortalAuction(${a.auction_id}, this)">
-                 ${myUid ? '🏆 Chốt Sổ &amp; Trao Quà Ngay!' : '🔑 Đăng nhập để Chốt Sổ'}
+            ? `<button class="btn-hub-master" style="width:100%;margin-top:8px;" ${myUidStr ? '' : 'disabled'} onclick="settlePortalAuction(${a.auction_id}, this)">
+                 ${myUidStr ? '🏆 Chốt Sổ &amp; Trao Quà Ngay!' : '🔑 Đăng nhập để Chốt Sổ'}
                </button>`
-            : myUid
+            : myUidStr
               ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">
-                   <button class="btn-rpg empower" onclick="bidPortalAuction(${a.auction_id}, ${a.next_min_bid}, this)">🔨 Trả Tối Thiểu (${fmtNum(a.next_min_bid)})</button>
-                   <button class="btn-rpg hab" onclick="bidPortalAuction(${a.auction_id}, ${a.next_min_bid + 5000}, this)">⚡ +5,000 (${fmtNum(a.next_min_bid + 5000)})</button>
-                   <button class="btn-rpg feed" onclick="bidPortalAuction(${a.auction_id}, ${a.next_min_bid + 20000}, this)">🔥 +20,000</button>
+                   <button class="btn-tcg-duel" style="flex:1;padding:7px 10px;font-size:12px;" onclick="bidPortalAuction(${a.auction_id}, ${a.next_min_bid}, this)">🔨 Tối Thiểu (${fmtNum(a.next_min_bid)})</button>
+                   <button class="btn-rpg hab" onclick="bidPortalAuction(${a.auction_id}, ${bidPlus5}, this)">⚡ +5% (${fmtNum(bidPlus5)})</button>
+                   <button class="btn-rpg feed" onclick="bidPortalAuction(${a.auction_id}, ${bidPlus10}, this)">🔥 +10% (${fmtNum(bidPlus10)})</button>
                  </div>
                  <div class="auc-bid-row">
                    <input id="auc-in-${a.auction_id}" type="number" min="${a.next_min_bid}" value="${a.next_min_bid}" placeholder="Nhập giá Vàng...">
@@ -133,20 +137,23 @@
          </div>`;
 
     const histRows = (AUCTION_DATA.history || []).map(h => `
-      <tr>
-        <td>#${h.auction_id}</td>
-        <td><b>${esc(h.title_vi)}</b></td>
-        <td><span class="rar-pill" style="background:${h.status === 'SETTLED' ? '#34d399' : '#64748b'};font-size:11px;">${esc(h.status)}</span></td>
-        <td>${h.highest_bidder_name ? esc(h.highest_bidder_name) : '—'}</td>
-        <td style="color:#fde047;font-weight:800;">${h.current_bid ? fmtNum(h.current_bid) + ' 🪙' : '—'}</td>
-      </tr>`).join('');
+      <div class="bxh-rank-row">
+        <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+          <span class="rar-pill" style="background:${h.status === 'SETTLED' ? '#34d399' : '#64748b'};font-size:10.5px;">#${h.auction_id} ${esc(h.status)}</span>
+          <div style="min-width:0;">
+            <div style="font-weight:800;color:#fff;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(h.title_vi)}</div>
+            <div style="font-size:11px;color:#94a3b8;">Người thắng: <b style="color:#7dd3fc;">${h.highest_bidder_name ? esc(h.highest_bidder_name) : '—'}</b></div>
+          </div>
+        </div>
+        <span style="color:#fde047;font-weight:900;font-size:13.5px;white-space:nowrap;">${h.current_bid ? fmtNum(h.current_bid) + ' 🪙' : '—'}</span>
+      </div>`).join('');
 
     root.innerHTML = `
       ${topBar}
       <div class="auction-grid">${activeCards}</div>
       <div class="live-card" style="margin-top:20px;">
         <h3 style="color:#fde047;margin-bottom:10px;">📜 Lịch Sử Phiên Đấu Giá Gần Đây</h3>
-        ${histRows ? `<div style="overflow-x:auto;"><table><thead><tr><th>Mã</th><th>Vật Phẩm</th><th>Trạng Thái</th><th>Người Thắng</th><th>Giá Chốt</th></tr></thead><tbody>${histRows}</tbody></table></div>` : '<p style="color:#94a3b8;font-size:13px;">Chưa có lịch sử đấu giá.</p>'}
+        ${histRows ? `<div class="bxh-rank-list">${histRows}</div>` : '<p style="color:#94a3b8;font-size:13px;">Chưa có lịch sử đấu giá.</p>'}
       </div>`;
   }
 
@@ -157,6 +164,7 @@
       body: JSON.stringify({ bid_amount: Number(amount) }),
     });
     if (!res.ok) { toast(res.error || 'Trả giá thất bại', false); return; }
+    if (window.DragonAudio) window.DragonAudio.play('card_play');
     burst(btn, '🔨', 12);
     toast(res.message, true);
     await Promise.all([loadPortalAuctions(), typeof loadMe === 'function' ? loadMe() : Promise.resolve()]);
