@@ -26,6 +26,7 @@ from bot.engine.perk_rank_engine import (
     extract_crit_chance_pct,
     get_dragons_rank_perk_map,
 )
+from bot.engine.resonance_engine import get_player_resonance_map
 from bot.engine.skill_engine import get_dragons_skills_map
 
 
@@ -227,16 +228,20 @@ async def list_player_dragons(
     shrines = await get_player_shrines(db, user_id)
     gold_buffs = await get_active_gold_buffs(db, user_id)
     war_mult = 1.10 if "blessing_war" in gold_buffs else 1.0
+    res_map = await get_player_resonance_map(db, user_id)
+    boosted_uids: dict[str, int] = res_map.get("boosted_uids", {})
 
     out = []
     for r in rows:
         sp = catalog.dragons.get(str(r["species_id"]))
         if sp is None:
             continue
-        lv = int(r["level"])
+        own_lv = int(r["level"])
         lcap = max(MAX_BASE_LEVEL, int(r["level_cap"] or MAX_BASE_LEVEL))
         st = int(r["stars"])
         duid = str(r["dragon_uid"])
+        eff_lv = max(own_lv, int(boosted_uids.get(duid, own_lv)))
+        is_resonant = eff_lv > own_lv
         eff_skills, eff_levels = skills_map.get(duid, (list(sp.skills), [1, 1, 1, 1]))
         rp = rp_map.get(
             duid,
@@ -250,7 +255,7 @@ async def list_player_dragons(
         )
         shrine_bonus = calc_dragon_shrine_bonus(sp.elements, shrines)
         eff_stats = apply_rank_and_perk_stats(
-            calc_stats(sp, lv, st),
+            calc_stats(sp, eff_lv, st),
             kills=rp["kills"],
             perks=rp["perks"],
             unlocked_tier=rp.get("unlocked_tier", 1),
@@ -267,10 +272,13 @@ async def list_player_dragons(
                 "nickname": r["nickname"],
                 "rarity": sp.rarity,
                 "elements": sp.elements,
-                "level": lv,
+                "level": eff_lv,
+                "own_level": own_lv,
+                "effective_level": eff_lv,
+                "is_resonant": is_resonant,
                 "level_cap": lcap,
                 "stars": st,
-                "stage": get_evolution_stage(lv),
+                "stage": get_evolution_stage(eff_lv),
                 "is_shiny": bool(r["is_shiny"]),
                 "trade_count": int(r["trade_count"] or 0),
                 "trade_locked": int(r["trade_count"] or 0) >= 1,
@@ -287,7 +295,7 @@ async def list_player_dragons(
                 "war_blessing_mult": war_mult,
                 "skills": eff_skills,
                 "skill_levels": eff_levels,
-                "next_level_food": food_cost_for_next_level(lv) if lv < lcap else 0,
+                "next_level_food": food_cost_for_next_level(own_lv) if own_lv < lcap else 0,
             }
         )
     return out

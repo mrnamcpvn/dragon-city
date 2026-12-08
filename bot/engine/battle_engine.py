@@ -20,6 +20,7 @@ from bot.engine.perk_rank_engine import (
     get_rank_spec,
 )
 from bot.engine.skill_engine import SKILL_LEVEL_POWER_BONUS, calc_effective_skill_power
+from bot.engine.synergy_engine import aggregate_synergy_modifiers, evaluate_team_synergies, serialize_synergies
 from bot.engine.vip_engine import apply_vip_reward, get_player_vip_level, get_vip_spec
 
 
@@ -92,6 +93,10 @@ class BattleState:
     logs: list[str] = field(default_factory=list)
     last_hit: dict[str, Any] = field(default_factory=dict)
     turn_events: list[dict[str, Any]] = field(default_factory=list)
+    p1_synergies: list[dict[str, Any]] = field(default_factory=list)
+    p2_synergies: list[dict[str, Any]] = field(default_factory=list)
+    p1_syn_mods: dict[str, Any] = field(default_factory=dict)
+    p2_syn_mods: dict[str, Any] = field(default_factory=dict)
 
     def active_unit(self, side: int) -> CombatUnit:
         return self.p1_team[self.p1_active] if side == 1 else self.p2_team[self.p2_active]
@@ -183,6 +188,33 @@ def build_combat_unit(
     )
 
 
+def _apply_team_synergy_stats(
+    team: list[CombatUnit],
+    opp_team: list[CombatUnit],
+    mods: dict[str, Any],
+    rule: ArenaRule,
+) -> None:
+    hp_pct = float(mods.get("hp_pct", 0.0) or 0.0)
+    atk_pct = float(mods.get("atk_pct", 0.0) or 0.0)
+    spd_pct = float(mods.get("spd_pct", 0.0) or 0.0)
+    crit_add = float(mods.get("crit_add", 0.0) or 0.0)
+    shield_pct = float(mods.get("shield_pct", 0.0) or 0.0)
+    for u in team:
+        if hp_pct > 0.0:
+            u.max_hp = max(1, int(round(u.max_hp * (1.0 + hp_pct))))
+            u.hp = u.max_hp
+        if atk_pct > 0.0:
+            u.atk = max(1, int(round(u.atk * (1.0 + atk_pct))))
+        if spd_pct > 0.0:
+            u.spd = max(10, int(round(u.spd * (1.0 + spd_pct))))
+        if crit_add > 0.0:
+            u.crit_chance = min(0.75, u.crit_chance + crit_add)
+        if shield_pct > 0.0 and not rule.disable_shields_and_heals:
+            u.shield += int(round(u.max_hp * shield_pct))
+    if mods.get("opening_burn") and opp_team:
+        opp_team[0].statuses["burn"] = {"pct": 0.06, "turns": 2}
+
+
 def create_battle(
     catalog: GameCatalog,
     rule: ArenaRule,
@@ -194,6 +226,21 @@ def create_battle(
 ) -> BattleState:
     t1 = [build_combat_unit(catalog, rule, d) for d in p1_dragons[:3]]
     t2 = [build_combat_unit(catalog, rule, d) for d in p2_dragons[:3]]
+    p1_specs = evaluate_team_synergies(catalog, t1)
+    p2_specs = evaluate_team_synergies(catalog, t2)
+    p1_mods = aggregate_synergy_modifiers(p1_specs)
+    p2_mods = aggregate_synergy_modifiers(p2_specs)
+    _apply_team_synergy_stats(t1, t2, p1_mods, rule)
+    _apply_team_synergy_stats(t2, t1, p2_mods, rule)
+
+    init_logs = [f"⚔️ Khai chiến ({rule.name_vi}): {p1_name} vs {p2_name}!"]
+    if p1_specs:
+        names = " • ".join(f"{s.emoji} {s.name_vi}" for s in p1_specs)
+        init_logs.append(f"✨ Cộng Hưởng [{p1_name}]: {names}")
+    if p2_specs:
+        names = " • ".join(f"{s.emoji} {s.name_vi}" for s in p2_specs)
+        init_logs.append(f"✨ Cộng Hưởng [{p2_name}]: {names}")
+
     return BattleState(
         match_id=match_id or uuid.uuid4().hex,
         rule_id=rule.rule_id,
@@ -201,7 +248,11 @@ def create_battle(
         p2_name=p2_name,
         p1_team=t1,
         p2_team=t2,
-        logs=[f"⚔️ Khai chiến ({rule.name_vi}): {p1_name} vs {p2_name}!"],
+        logs=init_logs,
+        p1_synergies=serialize_synergies(p1_specs),
+        p2_synergies=serialize_synergies(p2_specs),
+        p1_syn_mods=p1_mods,
+        p2_syn_mods=p2_mods,
     )
 
 
@@ -462,6 +513,26 @@ def _tick_end_of_turn(
                         }
                     )
 
+    if unit.alive and state is not None and side is not None:
+        syn_mods = state.p1_syn_mods if side == 1 else state.p2_syn_mods
+        syn_regen = float(syn_mods.get("regen_pct", 0.0) or 0.0)
+        if syn_regen > 0.0:
+            healed = _heal_unit(catalog, unit, int(round(unit.max_hp * syn_regen)), rule, opponent)
+            if healed > 0:
+                logs.append(f"🌿 [Cộng Hưởng] {unit.name_vi} hồi +{healed:,} HP cuối lượt!")
+                state.turn_events.append(
+                    {
+                        "kind": "regen_tick",
+                        "side": side,
+                        "unit_idx": int(unit_idx or 0),
+                        "unit_name": unit.name_vi,
+                        "passive_name": "Đại Địa Sinh Trường",
+                        "amount": int(healed),
+                        "hp_after": int(unit.hp),
+                        "max_hp": int(unit.max_hp),
+                    }
+                )
+
     for k in list(unit.statuses.keys()):
         unit.statuses[k]["turns"] -= 1
         if unit.statuses[k]["turns"] <= 0:
@@ -690,12 +761,19 @@ def _execute_single_attack(
     elif atk_side == 1 and elem_mult <= 1.0 and rule.non_counter_damage_mult != 1.0:
         elem_mult *= rule.non_counter_damage_mult
 
+    atk_syn = state.p1_syn_mods if atk_side == 1 else state.p2_syn_mods
+    def_syn = state.p2_syn_mods if atk_side == 1 else state.p1_syn_mods
+    if elem_mult > 1.0 and float(atk_syn.get("counter_bonus_pct", 0.0) or 0.0) > 0.0:
+        elem_mult *= 1.0 + float(atk_syn["counter_bonus_pct"])
+
     sk_lv = attacker.skill_level(skill_id)
     power_eff = float(attacker.effective_skill_power(catalog, skill_id))
     for eff in sk.effects:
         if eff.get("type") == "multi_hit":
             hits = rng.randint(int(eff["min_hits"]), int(eff["max_hits"]))
             power_eff = 42.0 * hits * (1.0 + SKILL_LEVEL_POWER_BONUS * (sk_lv - 1))
+    if float(atk_syn.get("skill_power_pct", 0.0) or 0.0) > 0.0:
+        power_eff *= 1.0 + float(atk_syn["skill_power_pct"])
 
     dmg = eff_atk * (power_eff / 100.0) * elem_mult * rule.global_damage_mult * attacker.war_blessing_mult * rng.uniform(0.95, 1.05)
 
@@ -751,6 +829,8 @@ def _execute_single_attack(
         dmg *= 1.0 + defender.statuses["vulnerable"]["pct"]
     if not ignore_dr and "buff_dr" in defender.statuses:
         dmg *= 1.0 - defender.statuses["buff_dr"]["pct"]
+    if not ignore_dr and float(def_syn.get("dr_pct", 0.0) or 0.0) > 0.0:
+        dmg *= 1.0 - float(def_syn["dr_pct"])
 
     if defender.passive_id and not ignore_dr:
         dpa = catalog.passives[defender.passive_id]
@@ -837,6 +917,12 @@ def _execute_single_attack(
             for k in list(attacker.cooldowns.keys()):
                 attacker.cooldowns[k] = max(0, attacker.cooldowns[k] - red)
             state.logs.append(f"✨ [{apa.name_vi}] {attacker.name_vi} giảm {red} lượt hồi chiêu!")
+
+    if not blocked_by_titan and final_dmg > 0 and float(atk_syn.get("lifesteal_pct", 0.0) or 0.0) > 0.0:
+        syn_heal = _heal_unit(catalog, attacker, int(round(final_dmg * float(atk_syn["lifesteal_pct"]))), rule, defender)
+        if syn_heal > 0:
+            atk_healed_total += syn_heal
+            state.logs.append(f"🩸 [Cộng Hưởng] {attacker.name_vi} hút +{syn_heal:,} HP!")
 
     if not blocked_by_titan and final_dmg > 0 and attacker.passive_id:
         apa = catalog.passives[attacker.passive_id]
@@ -1438,12 +1524,51 @@ async def settle_arena_match(
         # ELO only updates on real PvP matches (p2_id is not None); Bot Arena never awards or deducts ELO.
         new_p1_elo = p1_elo
         new_p2_elo = p2_elo
+        arena_coins_reward = 0
+        enemy_guild_hit = False
+        bounty_triggered = False
+        revenge_triggered = False
+
         if is_pvp:
+            # Check guild membership for Guild ELO War Bounty & Revenge rewards
+            a_cur = await db.execute(
+                "SELECT user_id, alliance_id FROM alliance_members WHERE user_id IN (?, ?)",
+                (p1_id, p2_id),
+            )
+            a_map = {int(r["user_id"]): str(r["alliance_id"]) for r in await a_cur.fetchall()}
+            p1_aid = a_map.get(int(p1_id))
+            p2_aid = a_map.get(int(p2_id))
+            is_enemy_guild = bool(p1_aid and p2_aid and p1_aid != p2_aid)
+
             if winner_side == 1:
-                new_p1_elo, new_p2_elo = calc_elo_change(p1_elo, p2_elo)
+                base_new_p1, base_new_p2 = calc_elo_change(p1_elo, p2_elo)
+                gain = max(1, base_new_p1 - p1_elo)
+                loss = max(1, p2_elo - base_new_p2)
+                arena_coins_reward += 10  # Base PvP victory Arena Coins
+                if is_enemy_guild:
+                    enemy_guild_hit = True
+                    arena_coins_reward += 15
+                    if p2_elo > p1_elo:
+                        bounty_triggered = True
+                        arena_coins_reward += 25
+                        gain = max(gain + 1, int(round(gain * 1.40)))
+                        loss = max(loss + 1, int(round(loss * 1.40)))
+                rev_cur = await db.execute(
+                    "SELECT 1 FROM arena_matches WHERE p1_id = ? AND p2_id = ? AND winner_id = ? AND created_at >= ? LIMIT 1",
+                    (p2_id, p1_id, p2_id, ts - 86_400),
+                )
+                if await rev_cur.fetchone() is not None:
+                    revenge_triggered = True
+                    arena_coins_reward += 20
+                new_p1_elo = p1_elo + gain
+                new_p2_elo = max(100, p2_elo - loss)
             else:
                 new_p2_elo, new_p1_elo = calc_elo_change(p2_elo, p1_elo)
-            await db.execute("UPDATE players SET arena_elo = ?, updated_at = ? WHERE user_id = ?", (new_p1_elo, ts, p1_id))
+
+            await db.execute(
+                "UPDATE players SET arena_elo = ?, arena_coins = arena_coins + ?, updated_at = ? WHERE user_id = ?",
+                (new_p1_elo, arena_coins_reward, ts, p1_id),
+            )
             await db.execute("UPDATE players SET arena_elo = ?, updated_at = ? WHERE user_id = ?", (new_p2_elo, ts, p2_id))
 
         await mutate_currency_in_tx(db, p1_id, "gold", gold_reward, f"arena:{match_id}", ref_id=f"arena_g:{match_id}:{p1_id}", ts=ts)
@@ -1466,6 +1591,10 @@ async def settle_arena_match(
             "p2_elo_after": new_p2_elo,
             "gold_reward": gold_reward,
             "food_reward": food_reward,
+            "arena_coins_reward": arena_coins_reward,
+            "enemy_guild_hit": enemy_guild_hit,
+            "bounty_triggered": bounty_triggered,
+            "revenge_triggered": revenge_triggered,
             "winner_side": winner_side,
         }
     except Exception:

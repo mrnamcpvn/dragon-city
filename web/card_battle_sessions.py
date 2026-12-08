@@ -250,6 +250,8 @@ def run_battle_with_rich_replay(catalog: GameCatalog, state: BattleState, rng: r
         "turns": len(frames),
         "p1_team": initial_p1,
         "p2_team": initial_p2,
+        "p1_synergies": list(state.p1_synergies),
+        "p2_synergies": list(state.p2_synergies),
         "frames": frames,
         "logs": [ln.replace("**", "") for ln in state.logs],
     }
@@ -490,6 +492,8 @@ def serialize_interactive_board(catalog: GameCatalog, sess: InteractiveCardSessi
         "p2_active": int(st.p2_active),
         "p1_team": p1_team,
         "p2_team": p2_team,
+        "p1_synergies": list(st.p1_synergies),
+        "p2_synergies": list(st.p2_synergies),
         "hand_skills": hand_skills,
         "swap_targets": swap_targets,
         "enemy_intent": build_enemy_intent(catalog, st),

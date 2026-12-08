@@ -67,6 +67,7 @@
           <button class="island-pill ${SOCIAL_SUBTAB === 'alliance' ? 'active' : ''}" onclick="setSocialSubtab('alliance')">Bang Hội</button>
           <button class="island-pill ${SOCIAL_SUBTAB === 'race' ? 'active' : ''}" onclick="setSocialSubtab('race')">Đua Rồng</button>
           <button class="island-pill ${SOCIAL_SUBTAB === 'quests' ? 'active' : ''}" onclick="setSocialSubtab('quests')">Nhiệm Vụ (${q.total_claimable})</button>
+          <button class="island-pill ${SOCIAL_SUBTAB === 'tavern' ? 'active' : ''}" onclick="setSocialSubtab('tavern')">🍺 Quán Rượu Ủy Thác</button>
           <button class="island-pill ${SOCIAL_SUBTAB === 'expeditions' ? 'active' : ''}" onclick="setSocialSubtab('expeditions')">Thám Hiểm (${ex.missions.length}/${ex.max_missions})</button>
           <button class="island-pill ${SOCIAL_SUBTAB === 'raid' ? 'active' : ''}" onclick="setSocialSubtab('raid')">Trộm Vườn (${rd.attacks_left})</button>
         </div>
@@ -76,6 +77,12 @@
           <button class="btn-sm sec" onclick="loadPortalSocial()">Làm Mới</button>
         </div>
       </div>`;
+
+    if (SOCIAL_SUBTAB === 'tavern') {
+      root.innerHTML = `${topHtml}<div id="tavern-subtab-root"><div class="live-card">⏳ Đang tải Quán Rượu Ủy Thác...</div></div>`;
+      if (typeof window.loadTavernSubtab === 'function') window.loadTavernSubtab();
+      return;
+    }
 
     if (SOCIAL_SUBTAB === 'alliance') {
       const fFire = al.factions.find(f => f.alliance_id === 'solar_vanguard') || al.factions[0];

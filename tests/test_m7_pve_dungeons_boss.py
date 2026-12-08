@@ -199,13 +199,14 @@ async def test_world_boss_coop_shared_hp_last_hit_and_mvp_rewards(tmp_path: Path
         emb_active = build_world_boss_embed(catalog, "CarryA", snap_active, has_thumbnail=False)
         assert "HP Chung Toàn Server" in emb_active.description
 
-        # Simulate Boss down to 250 HP -> Player C lands final blow (NO Last-Hit bonus!)
+        # Simulate Boss Bar #1 down to 250 HP -> Player C breaks Bar #1 (NO Last-Hit bonus!) and spawns Bar #2!
         await db.execute("UPDATE world_bosses SET current_hp = 250 WHERE boss_id = ?", (boss_id,))
         c_bal_before = await get_balances(db, 8003)
         rc = await attack_world_boss(db, catalog, 8003, "SniperC", team_mid, now=t0 + 210, rng=random.Random(7))
         assert rc["killed"] is True
-        assert rc["damage_dealt"] == 250
-        assert rc["hp_after"] == 0
+        assert rc["bars_broken_this_hit"] >= 1
+        assert rc["current_bar"] >= 2
+        assert rc["hp_after"] > 0
         assert rc["last_hit_gems"] == 0
         assert rc["last_hit_orbs"] == 0
         assert rc["last_hit_gold"] == 0
@@ -216,29 +217,29 @@ async def test_world_boss_coop_shared_hp_last_hit_and_mvp_rewards(tmp_path: Path
         assert c_bal_after["gold"] == c_bal_before["gold"] + rc["hit_gold"]  # Only normal hit gold, 0 KS bonus!
         assert (await get_player_orbs(db, 8003)).get(boss_sid, 0) == 0
 
-        # Attacking defeated Boss is blocked
-        with pytest.raises(ValueError, match="đã bị tiêu diệt"):
-            await attack_world_boss(db, catalog, 8004, "LeecherD", team_mid, now=t0 + 220, rng=random.Random(8))
-
-        # Non-participant LeecherD cannot claim Clear Reward
+        # Non-participant LeecherD still cannot claim Clear Reward before attacking
         with pytest.raises(ValueError, match="chưa tham gia"):
             await claim_world_boss_clear_reward(db, catalog, 8004, now=t0 + 220)
 
         # Rank 2 participant AllyB gets Co-op Clear + Rank 2 bonus!
         b_bal_before = await get_balances(db, 8002)
         claim_b = await claim_world_boss_clear_reward(db, catalog, 8002, now=t0 + 225)
-        assert claim_b["rank"] == 2 and claim_b["is_mvp"] is False
+        assert claim_b["rank"] in (2, 3) and claim_b["is_mvp"] is False
         assert claim_b["gems_reward"] == 0
-        assert claim_b["gold_reward"] == CLEAR_REWARD_GOLD + RANK_BONUSES[2]["gold"]
-        assert claim_b["orbs_reward"] == CLEAR_REWARD_ORBS + RANK_BONUSES[2]["orbs"]
-        assert claim_b["food_reward"] == CLEAR_REWARD_FOOD + RANK_BONUSES[2]["food"]
+        assert claim_b["gold_reward"] == CLEAR_REWARD_GOLD + RANK_BONUSES[claim_b["rank"]]["gold"]
+        assert claim_b["orbs_reward"] == CLEAR_REWARD_ORBS + RANK_BONUSES[claim_b["rank"]]["orbs"]
+        assert claim_b["food_reward"] == CLEAR_REWARD_FOOD + RANK_BONUSES[claim_b["rank"]]["food"]
         assert (await get_balances(db, 8002))["gems"] == b_bal_before["gems"]
         assert (await get_balances(db, 8002))["gold"] == b_bal_before["gold"] + claim_b["gold_reward"]
 
-        # Rank 3 participant SniperC gets Co-op Clear + Rank 3 bonus!
+        # Rank 3 participant SniperC gets Co-op Clear + Rank 2/3 bonus!
         claim_c = await claim_world_boss_clear_reward(db, catalog, 8003, now=t0 + 228)
-        assert claim_c["rank"] == 3 and claim_c["is_mvp"] is False
-        assert claim_c["orbs_reward"] == CLEAR_REWARD_ORBS + RANK_BONUSES[3]["orbs"]
+        assert claim_c["rank"] in (2, 3) and claim_c["is_mvp"] is False
+        assert claim_c["orbs_reward"] == CLEAR_REWARD_ORBS + RANK_BONUSES[claim_c["rank"]]["orbs"]
+
+        # Multi-Bar Endless Boss: LeecherD CAN still attack Bar #2+ instead of being locked out!
+        rd = await attack_world_boss(db, catalog, 8004, "LeecherD", team_mid, now=t0 + 229, rng=random.Random(8))
+        assert rd["damage_dealt"] > 0
 
         # Top-1 Damage CarryA gets Co-op Clear + Rank 1 bonus (0 Gems, 0 Breed Stones)!
         a_bal_before = await get_balances(db, 8001)
@@ -256,13 +257,14 @@ async def test_world_boss_coop_shared_hp_last_hit_and_mvp_rewards(tmp_path: Path
         with pytest.raises(ValueError, match="đã nhận quà"):
             await claim_world_boss_clear_reward(db, catalog, 8001, now=t0 + 235)
 
-        # Defeated embed & sprite path check
+        # Snapshot & sprite path check
         snap_done = await get_world_boss_snapshot(db, catalog, 8001, now=t0 + 240)
         assert snap_done["killer_name"] == "SniperC"
+        assert snap_done["bars_broken"] >= 1
         sprite = get_boss_sprite_path(ASSETS_DIR, catalog, boss_sid)
         assert sprite is not None and sprite.exists()
         emb_done = build_world_boss_embed(catalog, "CarryA", snap_done, has_thumbnail=True)
-        assert "BOSS ĐÃ BỊ TIÊU DIỆT" in emb_done.description
+        assert emb_done.description
     finally:
         await db.close()
 

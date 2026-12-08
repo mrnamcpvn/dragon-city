@@ -390,8 +390,8 @@ async def api_portal_player_profile(request: Request, target_uid: int) -> JSONRe
         al_row = await al_cur.fetchone()
         al_id = str(al_row["alliance_id"]) if al_row else ""
         al_meta = {
-            "solar_vanguard": {"name_vi": "Thái Dương Tiên Phong", "emoji": "🔥", "color": "#f97316"},
-            "frost_legion": {"name_vi": "Băng Giá Quân Đoàn", "emoji": "❄️", "color": "#38bdf8"},
+            "solar_vanguard": {"name_vi": "Hỏa Diệm Hội", "emoji": "🔥", "color": "#f97316"},
+            "frost_legion": {"name_vi": "Băng Nguyệt Hội", "emoji": "❄️", "color": "#38bdf8"},
         }.get(al_id)
 
         st_cur = await db.execute(

@@ -64,6 +64,14 @@ async def is_dragon_on_expedition(db: aiosqlite.Connection, dragon_uid: str) -> 
     return (await cur.fetchone()) is not None
 
 
+async def is_dragon_on_tavern_bounty(db: aiosqlite.Connection, dragon_uid: str) -> bool:
+    cur = await db.execute(
+        "SELECT 1 FROM tavern_bounties WHERE status = 'RUNNING' AND dragon_uids_json LIKE ? LIMIT 1",
+        (f'%"{dragon_uid}"%',),
+    )
+    return (await cur.fetchone()) is not None
+
+
 async def list_dragon_for_sale(
     db: aiosqlite.Connection,
     catalog: GameCatalog,
@@ -110,6 +118,8 @@ async def list_dragon_for_sale(
             raise ValueError("Rồng đang rèn luyện kỹ năng trong Trung Tâm Rèn Luyện, không thể đăng bán.")
         if await is_dragon_on_expedition(db, dragon_uid):
             raise ValueError("Rồng đang đi Thám Hiểm (`/thamhiem`), hãy thu hoạch chuyến trước khi đăng bán.")
+        if await is_dragon_on_tavern_bounty(db, dragon_uid):
+            raise ValueError("Rồng đang đi Ủy Thác Quán Rượu, hãy hoàn thành hợp đồng trước khi đăng bán.")
         if await is_dragon_listed(db, dragon_uid):
             raise ValueError("Con rồng này hiện đã được đăng bán trên Chợ rồi!")
 

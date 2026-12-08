@@ -37,9 +37,11 @@ from bot.engine.dungeon_engine import (
     get_dungeon_overview,
 )
 from bot.engine.economy import InsufficientFundsError
+from bot.engine.elo_war_engine import get_elo_war_snapshot, get_revenge_attacker_ids
 from bot.engine.perk_rank_engine import record_dragon_kills
 from bot.engine.quest_engine import record_quest_action
 from bot.engine.race_engine import record_race_action
+from bot.engine.synergy_engine import evaluate_team_synergies, serialize_synergies
 from bot.engine.roguelike_engine import (
     RELIC_SPECS,
     ROGUELIKE_MAZE_ENABLED,
@@ -200,6 +202,8 @@ def _serialize_squads_out(catalog, rule, squads_info: dict[str, Any]) -> tuple[l
                     "rarity": d["rarity"],
                     "rarity_color": RARITY_META[d["rarity"]]["color"],
                     "level": int(d["level"]),
+                    "own_level": int(d.get("own_level", d["level"])),
+                    "is_resonant": bool(d.get("is_resonant", False)),
                     "stars": int(d["stars"]),
                     "is_shiny": bool(d["is_shiny"]),
                     "cp": calc_dragon_power(d["stats"], crit_pct=d.get("crit_pct", 0.0)),
@@ -219,6 +223,7 @@ def _serialize_squads_out(catalog, rule, squads_info: dict[str, Any]) -> tuple[l
             valid_sq, err_sq = validate_team_for_rule(catalog, rule, [d["species_id"] for d in sq_obj["dragons"]])
             if not valid_sq:
                 bad_errs.append(f"{SQUAD_NAMES_VI[sq_idx]}: {err_sq}")
+        sq_syns = serialize_synergies(evaluate_team_synergies(catalog, sq_obj["dragons"]))
         squads_out.append(
             {
                 "squad_index": sq_idx,
@@ -227,6 +232,7 @@ def _serialize_squads_out(catalog, rule, squads_info: dict[str, Any]) -> tuple[l
                 "count": len(sq_obj["dragons"]),
                 "valid": valid_sq,
                 "error": "" if valid_sq else err_sq,
+                "synergies": sq_syns,
                 "slots": slots_out,
             }
         )
@@ -299,7 +305,7 @@ async def api_portal_combat_hub(request: Request) -> JSONResponse:
     db = await open_db(_db_path(request))
     try:
         pcur = await db.execute(
-            "SELECT user_id, username, arena_elo, gold, food, gems FROM players WHERE user_id = ?",
+            "SELECT user_id, username, arena_elo, arena_coins, gold, food, gems FROM players WHERE user_id = ?",
             (uid,),
         )
         prow = await pcur.fetchone()
@@ -315,19 +321,36 @@ async def api_portal_combat_hub(request: Request) -> JSONResponse:
         all_dragons = await list_player_dragons(db, catalog, uid)
         squad_dragons = _serialize_squad_dragon_options(catalog, rule, all_dragons)
         team_preview_src = bo3_res["squads"][0] if bo3_res["squads"] and bo3_res["squads"][0] else (next((s for s in bo3_res["squads"] if s), []))
+        elo_war = await get_elo_war_snapshot(db, uid, now=ts)
+        my_aid = elo_war.get("my_alliance_id")
+        revenge_ids = set(elo_war.get("revenge_user_ids") or [])
+        al_cur = await db.execute("SELECT user_id, alliance_id FROM alliance_members")
+        al_by_uid = {int(r["user_id"]): str(r["alliance_id"]) for r in await al_cur.fetchall()}
+        my_elo_now = int(p["arena_elo"])
         opp_cur = await db.execute(
             "SELECT user_id, username, arena_elo FROM players WHERE user_id != ? ORDER BY arena_elo DESC LIMIT 13",
             (uid,),
         )
-        opponents = [
-            {
-                "user_id": int(r["user_id"]),
-                "user_id_str": str(r["user_id"]),
-                "username": r["username"] or f"Player {r['user_id']}",
-                "arena_elo": int(r["arena_elo"]),
-            }
-            for r in await opp_cur.fetchall()
-        ]
+        opponents = []
+        for r in await opp_cur.fetchall():
+            ouid = int(r["user_id"])
+            oelo = int(r["arena_elo"])
+            oaid = al_by_uid.get(ouid)
+            is_enemy_guild = bool(my_aid and oaid and oaid != my_aid)
+            is_bounty = is_enemy_guild and oelo > my_elo_now
+            is_revenge = ouid in revenge_ids
+            opponents.append(
+                {
+                    "user_id": ouid,
+                    "user_id_str": str(ouid),
+                    "username": r["username"] or f"Player {ouid}",
+                    "arena_elo": oelo,
+                    "alliance_id": oaid or "",
+                    "is_enemy_guild": is_enemy_guild,
+                    "is_bounty": is_bounty,
+                    "is_revenge": is_revenge,
+                }
+            )
 
         # Recent 10 Arena Matches History for Player (both Offense & Defense)
         hist_cur = await db.execute(
@@ -473,6 +496,10 @@ async def api_portal_combat_hub(request: Request) -> JSONResponse:
             "sprite": _sprite_url(wb_sp.id, wb_sp.slug, "lord"),
             "current_hp": int(boss_row["current_hp"]),
             "max_hp": int(boss_row["max_hp"]),
+            "bar_max_hp": int(wb["bar_max_hp"]),
+            "current_bar": int(wb["current_bar"]),
+            "bars_broken": int(wb["bars_broken"]),
+            "total_damage_dealt": int(wb["total_damage_dealt"]),
             "hp_pct": int(wb["hp_pct"]),
             "status": str(boss_row["status"]),
             "weak_elements": [{"emoji": e.emoji, "name_vi": e.name_vi, "color": e.color} for e in wb["weak_elements"]],
@@ -482,6 +509,9 @@ async def api_portal_combat_hub(request: Request) -> JSONResponse:
             "cooldown_left": int(wb["cooldown_left_sec"]),
             "can_claim_clear": bool(wb["can_claim_clear"]),
             "already_claimed": bool(wb["claimed_clear"]),
+            "guild_boss_bonus_pct": int(wb["guild_boss_bonus_pct"]),
+            "personal_milestones": wb["personal_milestones"],
+            "server_milestones": wb["server_milestones"],
             "leaderboard": [dict(r) for r in wb["leaderboard"]],
         }
     finally:
@@ -495,6 +525,7 @@ async def api_portal_combat_hub(request: Request) -> JSONResponse:
                 "user_id_str": str(p["user_id"]),
                 "username": p["username"] or f"Player {uid}",
                 "arena_elo": int(p["arena_elo"]),
+                "arena_coins": int(p.get("arena_coins") or 0),
                 "gold": int(p["gold"]),
                 "food": int(p["food"]),
                 "gems": int(p["gems"]),
@@ -504,6 +535,7 @@ async def api_portal_combat_hub(request: Request) -> JSONResponse:
                 "rule_id": rule.rule_id,
                 "rule_name": rule.name_vi,
                 "rule_desc": rule.description_vi,
+                "elo_war": elo_war,
                 "energy": energy,
                 "refill_gems": ARENA_REFILL_GEMS,
                 "team_ok": bool(bo3_res["ok"]),

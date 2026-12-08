@@ -154,6 +154,14 @@
           </div>`;
       }).join('');
 
+      const sqDragonsLive = slotUids.map(u => dragonByUid(u)).filter(Boolean);
+      const liveSyns = window.DragonBigUpdate
+        ? window.DragonBigUpdate.evaluateSquadSynergiesClient(sqDragonsLive)
+        : (sqMeta.synergies || []);
+      const synRowHtml = window.DragonBigUpdate
+        ? `<div class="syn-row">${window.DragonBigUpdate.renderSynergyPillsHtml(liveSyns, true)}</div>`
+        : '';
+
       return `
         <div class="db-tray ${sqMeta.valid ? '' : 'invalid'}">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
@@ -164,6 +172,7 @@
             <span class="hub-chip" style="padding:2px 8px;font-size:11px;">${fmtNum(sqCp)} CP</span>
           </div>
           <div class="db-tray-slots">${slotsHtml}</div>
+          ${synRowHtml}
           ${sqMeta.error && !STATE.dirty ? `<div style="font-size:11px;color:#f87171;">⚠️ ${esc(sqMeta.error)}</div>` : ''}
         </div>`;
     }).join('');

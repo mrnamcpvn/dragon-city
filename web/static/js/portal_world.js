@@ -1320,8 +1320,15 @@
       ${trainingBannerHtml}
       <div class="sanctuary-subtabs">
         <button class="island-pill ${DRAGON_SUBTAB === 'roster' ? 'active' : ''}" onclick="setDragonStudioSubtab('roster')">🐉 Đàn Rồng (${DRAGONS_FULL.dragons.length})</button>
+        <button class="island-pill ${DRAGON_SUBTAB === 'resonance' ? 'active' : ''}" onclick="setDragonStudioSubtab('resonance')">🔮 Đài Cộng Hưởng (9 Trụ)</button>
         <button class="island-pill ${DRAGON_SUBTAB === 'summon' ? 'active' : ''}" onclick="setDragonStudioSubtab('summon')">🔮 Triệu Hồi Mảnh (${DRAGONS_FULL.summon_list.length})</button>
       </div>`;
+
+    if (DRAGON_SUBTAB === 'resonance') {
+      root.innerHTML = `${headerHtml}<div id="resonance-crystal-root"><div class="live-card">⏳ Đang tải Đài Cộng Hưởng...</div></div>`;
+      if (typeof window.loadResonanceCrystalSubtab === 'function') window.loadResonanceCrystalSubtab();
+      return;
+    }
 
     if (DRAGON_SUBTAB === 'summon') {
       const sCards = DRAGONS_FULL.summon_list.length

@@ -9,7 +9,7 @@ import aiosqlite
 from bot.engine.catalog import EMPOWER_ORB_COSTS, GameCatalog, MAX_STARS
 from bot.engine.economy import mutate_currency_in_tx
 from bot.engine.joker_engine import deduct_orbs_with_joker_in_tx
-from bot.engine.market_engine import is_dragon_listed, is_dragon_on_expedition
+from bot.engine.market_engine import is_dragon_listed, is_dragon_on_expedition, is_dragon_on_tavern_bounty
 from bot.engine.skill_engine import is_dragon_training
 from bot.engine.vip_engine import apply_vip_time, get_player_vip_level, get_vip_spec
 
@@ -183,6 +183,8 @@ async def recall_dragon(
             raise ValueError("Rồng đang được đăng bán trên Chợ (`/trade`), hãy hủy tin bán trước khi phân rã.")
         if await is_dragon_on_expedition(db, dragon_uid):
             raise ValueError("Rồng đang đi Thám Hiểm (`/thamhiem`), không thể phân rã.")
+        if await is_dragon_on_tavern_bounty(db, dragon_uid):
+            raise ValueError("Rồng đang đi Ủy Thác Quán Rượu, không thể phân rã.")
 
         # Protect equipped Dragon Perks from accidental permanent loss on CASCADE delete
         pk_cur = await db.execute(

@@ -372,16 +372,23 @@
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
           <button class="island-pill ${COMBAT_SUBTAB === 'arena' ? 'active' : ''}" onclick="setCombatSubtab('arena')">Đấu Trường Bo3</button>
           <button class="island-pill ${COMBAT_SUBTAB === 'campaign' ? 'active' : ''}" onclick="setCombatSubtab('campaign')">🗺️ Chính Tuyến</button>
-          <button class="island-pill ${COMBAT_SUBTAB === 'boss' ? 'active' : ''}" onclick="setCombatSubtab('boss')">Boss Thế Giới (${wb.hp_pct}%)</button>
+          <button class="island-pill ${COMBAT_SUBTAB === 'boss' ? 'active' : ''}" onclick="setCombatSubtab('boss')">Boss Thế Giới (Thanh #${wb.current_bar || 1})</button>
           <button class="island-pill ${COMBAT_SUBTAB === 'dungeon' ? 'active' : ''}" onclick="setCombatSubtab('dungeon')">Phó Bản Tuần</button>
-          <button class="island-pill ${COMBAT_SUBTAB === 'roguelike' ? 'active' : ''}" onclick="${rog && rog.enabled === false ? "DRFX.toast('🔒 Tính năng Tháp Mê Cung đang được tạm khóa để bảo trì & nâng cấp.', false)" : "setCombatSubtab('roguelike')"}" ${rog && rog.enabled === false ? 'style="opacity:0.55;" title="Tính năng đang tạm khóa"' : ''}>${rog && rog.enabled === false ? '🔒 Tháp Mê Cung' : 'Tháp Mê Cung'}</button>
+          <button class="island-pill ${COMBAT_SUBTAB === 'abyss' ? 'active' : ''}" onclick="setCombatSubtab('abyss')">🗼 Vực Thẳm Vô Tận</button>
         </div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
           <span class="hub-chip">ELO: <b>${fmtNum(p.arena_elo)}</b></span>
+          <span class="hub-chip" style="color:#fde047;">🏅 Xu: <b>${fmtNum(p.arena_coins || 0)}</b></span>
           <span class="hub-chip">Thể Lực: <b>${ar.energy.energy}/${ar.energy.max_energy}</b></span>
           <button class="btn-sm sec" onclick="loadPortalCombat()">Làm Mới</button>
         </div>
       </div>`;
+
+    if (COMBAT_SUBTAB === 'abyss') {
+      root.innerHTML = `${topHtml}<div id="abyss-subtab-root" style="margin-top:12px;"><div class="live-card">⏳ Đang tải Vực Thẳm Vô Tận...</div></div>`;
+      if (typeof window.loadAbyssSubtab === 'function') window.loadAbyssSubtab();
+      return;
+    }
 
     if (COMBAT_SUBTAB === 'campaign') {
       root.innerHTML = `${topHtml}<div id="campaign-subtab-root" style="margin-top:12px;"><div class="live-card">⏳ Đang tải Chiến Dịch Chính Tuyến...</div></div>`;
@@ -436,18 +443,27 @@
 
       const oppCards = ar.opponents.map(o => {
         const oid = esc(o.user_id_str || String(o.user_id));
+        const tags = [];
+        if (o.is_bounty) tags.push(`<span class="opp-bounty-tag bounty">🎯 Truy Nã +40% ELO +40🏅</span>`);
+        else if (o.is_enemy_guild) tags.push(`<span class="opp-bounty-tag enemy">⚔️ Bang Địch +15🏅</span>`);
+        if (o.is_revenge) tags.push(`<span class="opp-bounty-tag revenge">🔥 Trả Thù +20🏅</span>`);
         return `
         <div class="opp-card">
           <div class="opp-card-head">
             <button type="button" class="player-link-btn opp-card-name" title="Xem hồ sơ ${esc(o.username)}" onclick="openPlayerProfile('${oid}')">${esc(o.username)}</button>
             <div class="opp-card-elo">🏆 ${fmtNum(o.arena_elo)} ELO</div>
           </div>
+          ${tags.length ? `<div class="opp-bounty-row">${tags.join('')}</div>` : ''}
           <div class="opp-card-actions">
             <button class="btn-tcg-duel" onclick="startCardDuelPortal('${oid}', this)" title="Cầm 4 thẻ kỹ năng &amp; đổi rồng chiến thuật từng lượt">🃏 Đấu Thẻ Bài</button>
             <button class="btn-sm sec" onclick="fightArenaPortal('${oid}', this)" title="Đánh tự động nhanh trên bàn đấu thẻ bài">⚡ Nhanh</button>
           </div>
         </div>`;
       }).join('');
+
+      const eloWarBannerHtml = window.DragonBigUpdate
+        ? window.DragonBigUpdate.renderEloWarBannerHtml(ar.elo_war)
+        : '';
 
       const squadsBuilderHtml = window.DragonDeckBuilder
         ? `<div id="dr-deck-builder-host"></div>`
@@ -459,6 +475,7 @@
 
       root.innerHTML = `
         ${topHtml}
+        ${eloWarBannerHtml}
         ${resumeBannerHtml}
         <div class="wg-stage-scene">
           <div class="wg-stage-bg" style="background-image:url('/static/img/world/island_volcanic.webp');"></div>
@@ -526,33 +543,37 @@
               <div>
                 <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
                   <div>
-                    <div style="font-size:11px;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;color:#f87171;">Boss Thế Giới Co-op Hôm Nay</div>
+                    <div style="font-size:11px;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;color:#f87171;">Boss Thế Giới Đa Thanh Máu • Thanh #${wb.current_bar || 1} (Đã phá ${wb.bars_broken || 0} thanh)</div>
                     <h2 style="font-family:var(--font-display);font-size:28px;color:#fef0c7;margin:2px 0 0;">${esc(wb.boss_name)}</h2>
                   </div>
-                  <span class="rar-pill" style="background:${wb.status === 'DEFEATED' ? '#34d399' : '#ef4444'};color:#0b0912;font-weight:800;">${esc(wb.status)}</span>
+                  <span class="rar-pill" style="background:${wb.status === 'DEFEATED' ? '#34d399' : '#ef4444'};color:#0b0912;font-weight:800;">THANH #${wb.current_bar || 1}</span>
                 </div>
                 <div style="font-size:12.5px;color:#d6d0e3;margin:8px 0;">
-                  Khắc chế x2.0 sát thương: ${wb.weak_elements.map(e => `<span class="el-mini" style="background:${esc(e.color)};">${esc(e.emoji)} ${esc(e.name_vi)}</span>`).join(' ') || 'Không'}
+                  Khắc chế x2.0 &amp; Phá Giáp -2đ: ${wb.weak_elements.map(e => `<span class="el-mini" style="background:${esc(e.color)};">${esc(e.emoji)} ${esc(e.name_vi)}</span>`).join(' ') || 'Không'}
+                  ${wb.guild_boss_bonus_pct > 0 ? `<span class="hub-chip" style="margin-left:6px;color:#fde047;">👑 Buff Bá Chủ Bang: +${wb.guild_boss_bonus_pct}% ST</span>` : ''}
                 </div>
                 <div style="display:flex;justify-content:space-between;font-size:13px;margin-top:10px;font-variant-numeric:tabular-nums;">
-                  <span>Sinh Lực Boss: <b style="color:#fca5a5;">${fmtNum(wb.current_hp)} / ${fmtNum(wb.max_hp)}</b></span>
+                  <span>HP Thanh #${wb.current_bar || 1}: <b style="color:#fca5a5;">${fmtNum(wb.current_hp)} / ${fmtNum(wb.max_hp)}</b></span>
                   <b style="color:#fef08a;">${wb.hp_pct}%</b>
                 </div>
                 <div class="boss-hp-shell"><div class="boss-hp-bar" style="width:${wb.hp_pct}%"></div></div>
                 <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
-                  <span class="hub-chip">Sát thương của bạn: <b>${fmtNum(wb.my_damage)}</b></span>
+                  <span class="hub-chip">ST của bạn: <b>${fmtNum(wb.my_damage)}</b></span>
+                  <span class="hub-chip">Tổng ST Server: <b>${fmtNum(wb.total_damage_dealt || 0)}</b></span>
                   <span class="hub-chip">Lượt hôm nay: <b>${wb.attacks_left}/${wb.attacks_max}</b></span>
                   ${wb.cooldown_left > 0 ? `<span class="hub-chip">Hồi lượt: <b data-combat-cd="${wb.cooldown_left}">${fmtCountdown(wb.cooldown_left)}</b></span>` : ''}
                 </div>
                 <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px;">
-                  ${wb.status === 'ACTIVE' ? `<button class="wg-cta-collect" ${wb.attacks_left <= 0 ? 'disabled' : ''} onclick="attackBossPortal(this)">Tấn Công Boss!</button>` : ''}
-                  ${wb.can_claim_clear ? `<button class="btn-rpg feed" onclick="claimBossClearPortal(this)">Nhận Quà Hạ Boss</button>` : ''}
-                  ${wb.already_claimed ? `<span class="hub-chip" style="color:#34d399;">Đã nhận quà hạ Boss hôm nay</span>` : ''}
+                  ${wb.status === 'ACTIVE' ? `<button class="btn-tcg-duel" ${wb.attacks_left <= 0 ? 'disabled' : ''} onclick="startBossCardBattlePortal()">🃏 Đấu Thẻ Bài Boss (Phá Giáp x2.2)</button>` : ''}
+                  ${wb.status === 'ACTIVE' ? `<button class="wg-cta-collect" ${wb.attacks_left <= 0 ? 'disabled' : ''} onclick="attackBossPortal(this)">⚡ Đánh Nhanh!</button>` : ''}
+                  ${wb.can_claim_clear ? `<button class="btn-rpg feed" onclick="claimBossClearPortal(this)">🎁 Nhận Quà Hạ Thanh #1</button>` : ''}
+                  ${wb.already_claimed ? `<span class="hub-chip" style="color:#34d399;">✅ Đã nhận quà hạ Boss hôm nay</span>` : ''}
                 </div>
               </div>
             </div>
           </div>
         </div>
+        ${window.DragonBigUpdate ? window.DragonBigUpdate.renderBossMilestonesHtml(wb) : ''}
         <div class="live-card">
           <h2>Top Sát Thương Boss Hôm Nay</h2>
           ${lbRows ? `<table><thead><tr><th>#</th><th>Người Chơi</th><th>Tổng Sát Thương</th><th>Số Lượt</th></tr></thead><tbody>${lbRows}</tbody></table>` : '<p style="color:#94a3b8;font-size:13px;">Chưa có ai tấn công Boss hôm nay.</p>'}

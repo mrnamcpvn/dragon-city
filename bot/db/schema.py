@@ -672,6 +672,103 @@ CREATE TABLE IF NOT EXISTS harvest_audit (
 );
 CREATE INDEX IF NOT EXISTS idx_harvest_audit_user ON harvest_audit(user_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_harvest_audit_flagged ON harvest_audit(flagged_bot, created_at);
+
+-- ==================== BIG UPDATE: ELO WAR, RESONANCE CRYSTAL (9 ANCHORS), MULTI-BAR BOSS, TAVERN BOUNTY, ETERNAL ABYSS ====================
+
+CREATE TABLE IF NOT EXISTS arena_tribute_claims (
+    user_id        INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
+    day_key        TEXT    NOT NULL,
+    elo_snapshot   INTEGER NOT NULL DEFAULT 1000,
+    rank_snapshot  INTEGER NOT NULL DEFAULT 0,
+    coins_granted  INTEGER NOT NULL DEFAULT 0,
+    gold_granted   INTEGER NOT NULL DEFAULT 0,
+    claimed_at     INTEGER NOT NULL,
+    PRIMARY KEY (user_id, day_key)
+);
+
+CREATE TABLE IF NOT EXISTS arena_shop_purchases (
+    user_id    INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
+    week_id    TEXT    NOT NULL,
+    item_id    TEXT    NOT NULL,
+    qty        INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (user_id, week_id, item_id)
+);
+
+CREATE TABLE IF NOT EXISTS resonance_crystal_state (
+    user_id     INTEGER PRIMARY KEY REFERENCES players(user_id) ON DELETE CASCADE,
+    extra_slots INTEGER NOT NULL DEFAULT 0,
+    updated_at  INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS resonance_crystal_slots (
+    user_id        INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
+    slot_index     INTEGER NOT NULL CHECK (slot_index >= 1 AND slot_index <= 12),
+    dragon_uid     TEXT    REFERENCES player_dragons(dragon_uid) ON DELETE SET NULL,
+    cooldown_until INTEGER NOT NULL DEFAULT 0,
+    assigned_at    INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (user_id, slot_index)
+);
+CREATE INDEX IF NOT EXISTS idx_res_slots_dragon ON resonance_crystal_slots(dragon_uid);
+
+CREATE TABLE IF NOT EXISTS world_boss_milestone_claims (
+    boss_id       INTEGER NOT NULL REFERENCES world_bosses(boss_id) ON DELETE CASCADE,
+    user_id       INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
+    milestone_key TEXT    NOT NULL,
+    claimed_at    INTEGER NOT NULL,
+    PRIMARY KEY (boss_id, user_id, milestone_key)
+);
+
+CREATE TABLE IF NOT EXISTS tavern_daily_meta (
+    user_id        INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
+    day_key        TEXT    NOT NULL,
+    refreshes_used INTEGER NOT NULL DEFAULT 0,
+    updated_at     INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (user_id, day_key)
+);
+
+CREATE TABLE IF NOT EXISTS tavern_bounties (
+    bounty_id        TEXT    PRIMARY KEY,
+    user_id          INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
+    day_key          TEXT    NOT NULL,
+    stars            INTEGER NOT NULL CHECK (stars BETWEEN 3 AND 7),
+    title_vi         TEXT    NOT NULL,
+    req_count        INTEGER NOT NULL DEFAULT 1,
+    req_min_rarity   TEXT    NOT NULL DEFAULT 'C',
+    req_element      TEXT,
+    duration_sec     INTEGER NOT NULL DEFAULT 7200,
+    reward_json      TEXT    NOT NULL DEFAULT '{}',
+    status           TEXT    NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN', 'RUNNING', 'CLAIMED')),
+    dragon_uids_json TEXT    NOT NULL DEFAULT '[]',
+    started_at       INTEGER NOT NULL DEFAULT 0,
+    finish_at        INTEGER NOT NULL DEFAULT 0,
+    claimed_at       INTEGER NOT NULL DEFAULT 0,
+    created_at       INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_tavern_user_day ON tavern_bounties(user_id, day_key, status);
+
+CREATE TABLE IF NOT EXISTS abyss_progress (
+    user_id         INTEGER PRIMARY KEY REFERENCES players(user_id) ON DELETE CASCADE,
+    highest_floor   INTEGER NOT NULL DEFAULT 0,
+    attempts_today  INTEGER NOT NULL DEFAULT 0,
+    attempt_day_key TEXT    NOT NULL DEFAULT '',
+    updated_at      INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS abyss_first_clears (
+    user_id    INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
+    floor_no   INTEGER NOT NULL CHECK (floor_no >= 1),
+    cleared_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, floor_no)
+);
+
+CREATE TABLE IF NOT EXISTS abyss_weekly_claims (
+    user_id        INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
+    week_id        TEXT    NOT NULL,
+    floor_snapshot INTEGER NOT NULL DEFAULT 0,
+    claimed_at     INTEGER NOT NULL,
+    PRIMARY KEY (user_id, week_id)
+);
 """
 
 
@@ -984,10 +1081,22 @@ async def open_db(db_path: Path | str) -> SerializedTxConnection:
     if "completed_at" not in to_cols:
         await conn.execute("ALTER TABLE trade_offers ADD COLUMN completed_at INTEGER")
 
-    # Additive migration for players.max_storage_slots (default 50, expandable +50 per 100 Gems)
+    # Additive migration for players.max_storage_slots & players.arena_coins
     pl_cur = await conn.execute("PRAGMA table_info(players)")
     pl_cols = {str(r["name"]) for r in await pl_cur.fetchall()}
     if "max_storage_slots" not in pl_cols:
         await conn.execute("ALTER TABLE players ADD COLUMN max_storage_slots INTEGER NOT NULL DEFAULT 50")
+    if "arena_coins" not in pl_cols:
+        await conn.execute("ALTER TABLE players ADD COLUMN arena_coins INTEGER NOT NULL DEFAULT 0")
+
+    # Additive migration for world_bosses Multi-Bar Endless mode
+    wb_cur = await conn.execute("PRAGMA table_info(world_bosses)")
+    wb_cols = {str(r["name"]) for r in await wb_cur.fetchall()}
+    if "bars_broken" not in wb_cols:
+        await conn.execute("ALTER TABLE world_bosses ADD COLUMN bars_broken INTEGER NOT NULL DEFAULT 0")
+    if "bar_max_hp" not in wb_cols:
+        await conn.execute("ALTER TABLE world_bosses ADD COLUMN bar_max_hp INTEGER NOT NULL DEFAULT 0")
+    if "total_damage_dealt" not in wb_cols:
+        await conn.execute("ALTER TABLE world_bosses ADD COLUMN total_damage_dealt INTEGER NOT NULL DEFAULT 0")
 
     return SerializedTxConnection(conn)

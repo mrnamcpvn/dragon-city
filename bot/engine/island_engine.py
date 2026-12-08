@@ -8,6 +8,7 @@ import aiosqlite
 
 from bot.engine.catalog import ElementCode, GameCatalog, calc_gold_per_min
 from bot.engine.economy import mutate_currency_in_tx
+from bot.engine.elo_war_engine import get_guild_elo_dominance_bonus
 from bot.engine.endgame_engine import calc_shrine_gold_bonus_pct, get_active_gold_buffs, get_player_shrines
 from bot.engine.vip_engine import apply_vip_time, get_player_vip_level, get_vip_spec
 
@@ -235,7 +236,9 @@ async def collect_all_gold(
         pass_bonus = 0.20 if int(prow["monthly_pass_until"]) > ts else 0.0
         gold_buffs = await get_active_gold_buffs(db, user_id, now=ts)
         prosperity_bonus = 0.15 if "blessing_prosperity" in gold_buffs else 0.0
-        vip_mult = 1.0 + pass_bonus + vip_spec.resource_bonus + prosperity_bonus
+        guild_dom = await get_guild_elo_dominance_bonus(db, user_id)
+        guild_gold_bonus = float(guild_dom.get("gold_bonus", 0.0) or 0.0)
+        vip_mult = 1.0 + pass_bonus + vip_spec.resource_bonus + prosperity_bonus + guild_gold_bonus
 
         h_cur = await db.execute("SELECT * FROM habitats WHERE user_id = ?", (user_id,))
         hab_rows = await h_cur.fetchall()
@@ -285,6 +288,7 @@ async def collect_all_gold(
             "habitats_collected": habitats_collected,
             "vip_bonus": vip_mult > 1.0,
             "prosperity_bonus": prosperity_bonus > 0,
+            "guild_dominance_bonus": guild_gold_bonus > 0,
             "new_gold_balance": new_balance,
         }
     except Exception:
@@ -996,7 +1000,9 @@ async def harvest_ready_farms(
         pass_bonus = 0.20 if int(prow["monthly_pass_until"]) > ts else 0.0
         gold_buffs = await get_active_gold_buffs(db, user_id, now=ts)
         prosperity_bonus = 0.15 if "blessing_prosperity" in gold_buffs else 0.0
-        vip_mult = 1.0 + pass_bonus + vip_spec.resource_bonus + prosperity_bonus
+        guild_dom = await get_guild_elo_dominance_bonus(db, user_id)
+        guild_food_bonus = float(guild_dom.get("food_bonus", 0.0) or 0.0)
+        vip_mult = 1.0 + pass_bonus + vip_spec.resource_bonus + prosperity_bonus + guild_food_bonus
 
         cur = await db.execute(
             "SELECT * FROM farms WHERE user_id = ? AND claimed = 0 AND finish_at <= ?",
@@ -1035,6 +1041,7 @@ async def harvest_ready_farms(
             "stolen_deducted": total_stolen,
             "vip_bonus": vip_mult > 1.0,
             "prosperity_bonus": prosperity_bonus > 0,
+            "guild_dominance_bonus": guild_food_bonus > 0,
             "new_food_balance": new_food,
         }
     except Exception:

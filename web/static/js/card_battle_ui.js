@@ -674,7 +674,12 @@
       const rots = [-4.5, -1.5, 1.5, 4.5];
       const ys = [8, 0, 0, 8];
 
+      const synHtml = (window.DragonBigUpdate && Array.isArray(board.p1_synergies) && board.p1_synergies.length)
+        ? `<div class="syn-row" style="margin:0 0 6px;">${window.DragonBigUpdate.renderSynergyPillsHtml(board.p1_synergies, true)}</div>`
+        : '';
+
       dock.innerHTML = `
+        ${synHtml}
         <div class="tcg-hand-header">
           <span>🃏 <b>Tay Thẻ Kỹ Năng</b>${activeDragon ? ` của <b style="color:#fde047;">${esc(activeDragon.name_vi)}</b>` : ''} — Bấm thẻ hoặc <b>kéo thả lên đối thủ</b> để tung chiêu (phím 1-4)</span>
           <span style="color:#6ee7b7;">${busy ? '⏳ Đang diễn chiêu...' : '✨ Lượt của bạn!'}</span>
