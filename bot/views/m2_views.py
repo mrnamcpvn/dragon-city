@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import asyncio
 import io
+import time
 from typing import TYPE_CHECKING, Any, Awaitable, Callable
 
 import discord
@@ -19,7 +21,12 @@ from bot.engine.economy import InsufficientFundsError, ensure_player
 from bot.engine.perk_rank_engine import record_dragon_kills
 from bot.engine.quest_engine import format_quest_credit_note, record_quest_action
 from bot.engine.race_engine import format_race_credit_note, record_race_action
-from bot.engine.wild_spawn import attempt_catch_wild, get_wild_user_attempt_state
+from bot.engine.wild_spawn import (
+    attempt_catch_wild,
+    get_wild_user_attempt_state,
+    issue_wild_user_challenge,
+)
+from bot.renderer.kinetic_captcha import generate_kinetic_captcha_gif
 
 if TYPE_CHECKING:
     from bot.main import DragonRealmBot
@@ -153,8 +160,8 @@ async def _execute_wild_catch(
 
 class _WildCatchCaptchaModal(discord.ui.Modal, title="🔐 Xác Minh Bắt Rồng Lạc"):
     code_input = discord.ui.TextInput(
-        label="Đáp án khung thử thách 🔐 trên ảnh",
-        placeholder="Đọc kỹ dòng hướng dẫn trong khung trên ảnh...",
+        label="Nhập 4 ký tự trong ảnh GIF động",
+        placeholder="Gõ 4 ký tự bạn thấy trong ảnh động (không phân biệt hoa/thường)...",
         required=True,
         min_length=1,
         max_length=8,
@@ -194,6 +201,82 @@ class _WildCatchCaptchaModal(discord.ui.Modal, title="🔐 Xác Minh Bắt Rồn
         )
 
 
+class _WildVerifyAnswerButton(discord.ui.Button):
+    def __init__(
+        self,
+        bot: "DragonRealmBot",
+        parent_view: discord.ui.View,
+        spawn_message: discord.Message | None,
+        spawn_id: int,
+        element_code: str,
+        use_golden: bool,
+        clicked_at_ms: int,
+        owner_id: int,
+    ) -> None:
+        super().__init__(
+            label="🔐 Nhập Mã Xác Minh",
+            style=discord.ButtonStyle.success,
+        )
+        self.bot = bot
+        self.parent_view = parent_view
+        self.spawn_message = spawn_message
+        self.spawn_id = spawn_id
+        self.element_code = element_code
+        self.use_golden = use_golden
+        self.clicked_at_ms = clicked_at_ms
+        self.owner_id = owner_id
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        if interaction.user.id != self.owner_id:
+            await interaction.response.send_message("🚫 Mã xác minh này không dành cho bạn!", ephemeral=True)
+            return
+        att = await get_wild_user_attempt_state(self.bot.db, self.spawn_id, interaction.user.id)
+        if att["locked"]:
+            await interaction.response.send_message(
+                "🚫 Bạn đã đoán sai ở con Rồng Lạc này nên mất lượt rồi — chờ con tiếp theo nhé!",
+                ephemeral=True,
+            )
+            return
+        await interaction.response.send_modal(
+            _WildCatchCaptchaModal(
+                self.bot,
+                self.parent_view,
+                self.spawn_message,
+                self.spawn_id,
+                self.element_code,
+                self.use_golden,
+                clicked_at_ms=self.clicked_at_ms,
+            )
+        )
+
+
+class _WildVerifyPromptView(discord.ui.View):
+    def __init__(
+        self,
+        bot: "DragonRealmBot",
+        parent_view: discord.ui.View,
+        spawn_message: discord.Message | None,
+        spawn_id: int,
+        element_code: str,
+        use_golden: bool,
+        clicked_at_ms: int,
+        owner_id: int,
+    ) -> None:
+        super().__init__(timeout=180.0)
+        self.add_item(
+            _WildVerifyAnswerButton(
+                bot,
+                parent_view,
+                spawn_message,
+                spawn_id,
+                element_code,
+                use_golden,
+                clicked_at_ms,
+                owner_id,
+            )
+        )
+
+
 class WildElementButton(discord.ui.Button):
     def __init__(self, bot: "DragonRealmBot", spawn_id: int, element_code: str, use_golden: bool = False, row: int = 0) -> None:
         el = bot.catalog.elements[element_code]
@@ -210,8 +293,6 @@ class WildElementButton(discord.ui.Button):
         self.use_golden = use_golden
 
     async def callback(self, interaction: discord.Interaction) -> None:
-        import time
-
         clicked_ms = int(time.time() * 1000)
         att = await get_wild_user_attempt_state(self.bot.db, self.spawn_id, interaction.user.id)
         if att["locked"]:
@@ -234,16 +315,53 @@ class WildElementButton(discord.ui.Button):
                 clicked_at_ms=clicked_ms,
             )
             return
-        await interaction.response.send_modal(
-            _WildCatchCaptchaModal(
+
+        await interaction.response.defer(ephemeral=True)
+        ch = await issue_wild_user_challenge(
+            self.bot.db,
+            self.spawn_id,
+            interaction.user.id,
+            now_ms=clicked_ms,
+        )
+        if ch["status"] == "ALREADY_VERIFIED":
+            await _execute_wild_catch(
                 self.bot,
                 self.view,
                 interaction.message,
+                interaction,
                 self.spawn_id,
                 self.element_code,
                 self.use_golden,
+                captcha_input=None,
                 clicked_at_ms=clicked_ms,
             )
+            return
+        if ch["status"] != "ISSUED":
+            await interaction.followup.send(ch["message"], ephemeral=True)
+            return
+
+        gif_bytes = await asyncio.to_thread(generate_kinetic_captcha_gif, ch["code"], ch["mode"])
+        el = self.bot.catalog.elements[self.element_code]
+        net_lbl = "✨ Lưới Vàng (100%)" if self.use_golden else "🕸️ Lưới Thường"
+        verify_view = _WildVerifyPromptView(
+            self.bot,
+            self.view,
+            interaction.message,
+            self.spawn_id,
+            self.element_code,
+            self.use_golden,
+            clicked_at_ms=int(ch["issued_ms"]),
+            owner_id=interaction.user.id,
+        )
+        await interaction.followup.send(
+            content=(
+                f"🔐 **Xác Minh Bắt Rồng Lạc** • Bạn chọn: {el.emoji} **{el.name_vi}** ({net_lbl})\n"
+                f"{ch['prompt_vi']}\n"
+                f"*(Mã GIF riêng cho bạn — sai hệ hoặc sai mã sẽ mất lượt con này!)*"
+            ),
+            file=discord.File(io.BytesIO(gif_bytes), filename="xacminh.gif"),
+            view=verify_view,
+            ephemeral=True,
         )
 
 

@@ -776,7 +776,7 @@ class CardRenderer:
         effective_cache = use_cache and not has_challenge
         cache_key = self._cache_key(
             {
-                "v": 5,
+                "v": 6,
                 "kind": "wild_spawn",
                 "species_id": species_id,
                 "is_shiny": bool(is_shiny),

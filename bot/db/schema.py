@@ -614,12 +614,15 @@ CREATE TABLE IF NOT EXISTS web_login_codes (
 );
 
 CREATE TABLE IF NOT EXISTS wild_spawn_attempts (
-    spawn_id        INTEGER NOT NULL REFERENCES wild_spawns(spawn_id) ON DELETE CASCADE,
-    user_id         INTEGER NOT NULL,
-    locked          INTEGER NOT NULL DEFAULT 0,
-    verified        INTEGER NOT NULL DEFAULT 0,
-    last_attempt_ms INTEGER NOT NULL DEFAULT 0,
-    attempts_count  INTEGER NOT NULL DEFAULT 0,
+    spawn_id            INTEGER NOT NULL REFERENCES wild_spawns(spawn_id) ON DELETE CASCADE,
+    user_id             INTEGER NOT NULL,
+    locked              INTEGER NOT NULL DEFAULT 0,
+    verified            INTEGER NOT NULL DEFAULT 0,
+    last_attempt_ms     INTEGER NOT NULL DEFAULT 0,
+    attempts_count      INTEGER NOT NULL DEFAULT 0,
+    challenge_code      TEXT    NOT NULL DEFAULT '',
+    challenge_mode      TEXT    NOT NULL DEFAULT '',
+    challenge_issued_ms INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (spawn_id, user_id)
 );
 
@@ -885,6 +888,15 @@ async def open_db(db_path: Path | str) -> SerializedTxConnection:
         await conn.execute("ALTER TABLE wild_catch_audit ADD COLUMN button_click_ms INTEGER NOT NULL DEFAULT 0")
     if "typing_ms" not in wa_cols:
         await conn.execute("ALTER TABLE wild_catch_audit ADD COLUMN typing_ms INTEGER NOT NULL DEFAULT 0")
+
+    wsa_cur = await conn.execute("PRAGMA table_info(wild_spawn_attempts)")
+    wsa_cols = {str(r["name"]) for r in await wsa_cur.fetchall()}
+    if "challenge_code" not in wsa_cols:
+        await conn.execute("ALTER TABLE wild_spawn_attempts ADD COLUMN challenge_code TEXT NOT NULL DEFAULT ''")
+    if "challenge_mode" not in wsa_cols:
+        await conn.execute("ALTER TABLE wild_spawn_attempts ADD COLUMN challenge_mode TEXT NOT NULL DEFAULT ''")
+    if "challenge_issued_ms" not in wsa_cols:
+        await conn.execute("ALTER TABLE wild_spawn_attempts ADD COLUMN challenge_issued_ms INTEGER NOT NULL DEFAULT 0")
 
     pd_cur = await conn.execute("PRAGMA table_info(player_dragons)")
     pd_cols = {str(r["name"]) for r in await pd_cur.fetchall()}

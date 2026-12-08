@@ -193,16 +193,18 @@ class CombatWildCog(commands.Cog):
             party_buff_active=party_on,
             forced_rarity=forced_rarity,
         )
+        # Public wild spawn card intentionally omits CAPTCHA to defeat on_message pre-solvers;
+        # each player receives a unique Ephemeral Kinetic Animated GIF after clicking an element.
         png = await self.bot.renderer.render_wild_spawn(
             sp["species_id"],
             is_shiny=sp["is_shiny"],
             party_buff_active=party_on,
-            captcha_code=sp["captcha_code"],
-            challenge=sp.get("challenge"),
+            captcha_code="",
+            challenge=None,
         )
         view = WildSpawnView(self.bot, sp["spawn_id"], sp["choices"])
         await channel.send(
-            content="🕸️ **Một con Rồng Lạc bí ẩn vừa bay ngang qua!** Nhanh tay chọn đúng Nguyên Tố & giải **khung thử thách 🔐** trên ảnh để bắt!",
+            content="🕸️ **Một con Rồng Lạc bí ẩn vừa bay ngang qua!** Nhanh tay bấm đúng **Nguyên Tố** theo vòng hào quang để nhận **mã GIF động xác minh** & bắt ngay!",
             file=self.bot.renderer.discord_file(png, "wild_spawn"),
             view=view,
         )

@@ -94,7 +94,7 @@
 
   <div class="bottom-box">
     <div class="b-info">
-      <div class="b-title">Chọn đúng Nguyên Tố theo vòng hào quang &amp; giải khung 🔐 trên ảnh!</div>
+      <div class="b-title">{% if captcha_uri %}Chọn đúng Nguyên Tố theo vòng hào quang &amp; giải khung 🔐 trên ảnh!{% else %}Chọn đúng Nguyên Tố theo vòng hào quang để nhận mã GIF động xác minh!{% endif %}</div>
       <div class="b-sub">Sai hệ hoặc sai đáp án sẽ mất lượt con này • ✨ Lưới Vàng bắt chắc 100% {% if is_shiny %}• ✨ SHINY ĐỘT BIẾN!{% endif %}</div>
     </div>
     <span class="rar-badge">❓ Bậc: Bí Ẩn</span>

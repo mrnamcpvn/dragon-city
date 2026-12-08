@@ -8,6 +8,11 @@ from typing import Any
 import aiosqlite
 
 from bot.engine.catalog import ElementCode, GameCatalog
+from bot.renderer.kinetic_captcha import (
+    KINETIC_MODE_NOISE,
+    KINETIC_MODE_SEQ_FLASH,
+    get_kinetic_mode_prompt_vi,
+)
 
 WILD_RARITY_WEIGHTS: dict[str, float] = {
     "C": 35.0,
@@ -39,6 +44,10 @@ RETRY_COOLDOWN_MS = 2000      # 2s cooldown between normal-net retries after pas
 
 CHALLENGE_MODES: tuple[str, ...] = ("COLOR_FILTER", "MATH", "REVERSE", "DIRECT")
 CHALLENGE_MODE_WEIGHTS: tuple[float, ...] = (35.0, 25.0, 25.0, 15.0)
+
+# Per-user Ephemeral Kinetic Animated GIF CAPTCHA modes
+KINETIC_CHALLENGE_MODES: tuple[str, ...] = (KINETIC_MODE_NOISE, KINETIC_MODE_SEQ_FLASH)
+KINETIC_CHALLENGE_WEIGHTS: tuple[float, ...] = (55.0, 45.0)
 
 
 def generate_wild_challenge(
@@ -291,18 +300,151 @@ async def get_wild_user_attempt_state(
     user_id: int,
 ) -> dict[str, Any]:
     cur = await db.execute(
-        "SELECT locked, verified, last_attempt_ms, attempts_count FROM wild_spawn_attempts WHERE spawn_id = ? AND user_id = ?",
+        """
+        SELECT locked, verified, last_attempt_ms, attempts_count,
+               challenge_code, challenge_mode, challenge_issued_ms
+        FROM wild_spawn_attempts
+        WHERE spawn_id = ? AND user_id = ?
+        """,
         (spawn_id, user_id),
     )
     row = await cur.fetchone()
     if row is None:
-        return {"locked": False, "verified": False, "last_attempt_ms": 0, "attempts_count": 0}
+        return {
+            "locked": False,
+            "verified": False,
+            "last_attempt_ms": 0,
+            "attempts_count": 0,
+            "challenge_code": "",
+            "challenge_mode": "",
+            "challenge_issued_ms": 0,
+        }
     return {
         "locked": bool(row["locked"]),
         "verified": bool(row["verified"]),
         "last_attempt_ms": int(row["last_attempt_ms"]),
         "attempts_count": int(row["attempts_count"]),
+        "challenge_code": str(row["challenge_code"] or ""),
+        "challenge_mode": str(row["challenge_mode"] or ""),
+        "challenge_issued_ms": int(row["challenge_issued_ms"] or 0),
     }
+
+
+async def issue_wild_user_challenge(
+    db: aiosqlite.Connection,
+    spawn_id: int,
+    user_id: int,
+    *,
+    now_ms: int | None = None,
+    rng: random.Random | None = None,
+) -> dict[str, Any]:
+    """
+    Atomically issue (or return existing) unique per-user Kinetic GIF challenge for a wild spawn.
+    - Prevents public on_message pre-solving (spawn image has no CAPTCHA).
+    - Prevents answer sharing across accounts (each user_id receives a distinct 4-char code).
+    - Prevents reroll farming (re-clicking returns the same code & original challenge_issued_ms).
+    """
+    cur_ms = int(now_ms if now_ms is not None else time.time() * 1000)
+    ts = cur_ms // 1000
+    rand = rng or random.SystemRandom()
+
+    await db.execute("BEGIN IMMEDIATE")
+    try:
+        s_cur = await db.execute("SELECT claimed_by, expires_at FROM wild_spawns WHERE spawn_id = ?", (spawn_id,))
+        sp_row = await s_cur.fetchone()
+        if sp_row is None:
+            await db.execute("ROLLBACK")
+            return {"status": "NOT_FOUND", "message": "Không tìm thấy Rồng Lạc này."}
+        if sp_row["claimed_by"] is not None:
+            await db.execute("ROLLBACK")
+            return {
+                "status": "ALREADY_CLAIMED",
+                "message": "Chậm tay mất rồi! Rồng Lạc này đã bị người khác bắt.",
+            }
+        if ts > int(sp_row["expires_at"]):
+            await db.execute("ROLLBACK")
+            return {"status": "EXPIRED", "message": "Rồng Lạc đã bay mất vào mây rồi!"}
+
+        gcur = await db.execute(
+            "SELECT locked_until FROM harvest_guard_state WHERE user_id = ?",
+            (user_id,),
+        )
+        grow = await gcur.fetchone()
+        if grow and int(grow["locked_until"]) > ts:
+            rem_min = max(1, (int(grow["locked_until"]) - ts + 59) // 60)
+            await db.execute("ROLLBACK")
+            return {
+                "status": "LOCKED_OUT",
+                "message": f"🚫 Tài khoản đang bị tạm khóa chống auto (còn **{rem_min} phút**) nên tạm thời không thể săn Rồng Lạc!",
+            }
+
+        acur = await db.execute(
+            """
+            SELECT locked, verified, challenge_code, challenge_mode, challenge_issued_ms
+            FROM wild_spawn_attempts
+            WHERE spawn_id = ? AND user_id = ?
+            """,
+            (spawn_id, user_id),
+        )
+        arow = await acur.fetchone()
+        if arow is not None:
+            if bool(arow["locked"]):
+                await db.execute("ROLLBACK")
+                return {
+                    "status": "LOCKED_OUT",
+                    "message": "🚫 Bạn đã đoán sai ở con Rồng Lạc này nên mất lượt rồi — chờ con tiếp theo nhé!",
+                }
+            if bool(arow["verified"]):
+                await db.execute("ROLLBACK")
+                return {"status": "ALREADY_VERIFIED"}
+            existing_code = str(arow["challenge_code"] or "").strip().upper()
+            if existing_code:
+                existing_mode = str(arow["challenge_mode"] or KINETIC_MODE_NOISE)
+                existing_issued = int(arow["challenge_issued_ms"] or cur_ms)
+                await db.execute("COMMIT")
+                return {
+                    "status": "ISSUED",
+                    "reused": True,
+                    "code": existing_code,
+                    "mode": existing_mode,
+                    "issued_ms": existing_issued,
+                    "prompt_vi": get_kinetic_mode_prompt_vi(existing_mode),
+                }
+
+        code = (
+            "".join(rand.choice(CAPTCHA_ALPHABET) for _ in range(CAPTCHA_LENGTH))
+            if rng is not None
+            else "".join(secrets.choice(CAPTCHA_ALPHABET) for _ in range(CAPTCHA_LENGTH))
+        )
+        mode = rand.choices(KINETIC_CHALLENGE_MODES, weights=KINETIC_CHALLENGE_WEIGHTS, k=1)[0]
+
+        await db.execute(
+            """
+            INSERT INTO wild_spawn_attempts (
+                spawn_id, user_id, locked, verified, last_attempt_ms, attempts_count,
+                challenge_code, challenge_mode, challenge_issued_ms
+            )
+            VALUES (?, ?, 0, 0, 0, 0, ?, ?, ?)
+            ON CONFLICT(spawn_id, user_id) DO UPDATE SET
+                challenge_code = CASE WHEN challenge_code = '' THEN excluded.challenge_code ELSE challenge_code END,
+                challenge_mode = CASE WHEN challenge_mode = '' THEN excluded.challenge_mode ELSE challenge_mode END,
+                challenge_issued_ms = CASE WHEN challenge_issued_ms = 0 THEN excluded.challenge_issued_ms ELSE challenge_issued_ms END
+            """,
+            (spawn_id, user_id, code, mode, cur_ms),
+        )
+        await db.execute("COMMIT")
+        return {
+            "status": "ISSUED",
+            "reused": False,
+            "code": code,
+            "mode": mode,
+            "issued_ms": cur_ms,
+            "prompt_vi": get_kinetic_mode_prompt_vi(mode),
+        }
+    except Exception:
+        if db.in_transaction:
+            await db.execute("ROLLBACK")
+        raise
 
 
 async def get_wild_audit_logs(db: aiosqlite.Connection, limit: int = 30) -> list[dict[str, Any]]:
@@ -450,13 +592,28 @@ async def attempt_catch_wild(
                 }
 
             acur = await db.execute(
-                "SELECT locked, verified, last_attempt_ms FROM wild_spawn_attempts WHERE spawn_id = ? AND user_id = ?",
+                """
+                SELECT locked, verified, last_attempt_ms,
+                       challenge_code, challenge_mode, challenge_issued_ms
+                FROM wild_spawn_attempts
+                WHERE spawn_id = ? AND user_id = ?
+                """,
                 (spawn_id, user_id),
             )
             arow = await acur.fetchone()
             already_locked = bool(arow and arow["locked"])
             already_verified = bool(arow and arow["verified"])
             last_att_ms = int(arow["last_attempt_ms"]) if arow else 0
+            user_challenge_code = str(arow["challenge_code"] or "").strip().upper() if arow else ""
+            user_issued_ms = int(arow["challenge_issued_ms"] or 0) if arow else 0
+            if user_challenge_code:
+                expected_code = user_challenge_code
+            if user_issued_ms > 0:
+                button_click_ms = max(0, user_issued_ms - spawned_ms)
+                typing_ms = max(0, cur_ms - user_issued_ms)
+                effective_click_ms: int | None = user_issued_ms
+            else:
+                effective_click_ms = clicked_at_ms
 
             if already_locked:
                 await db.execute("ROLLBACK")
@@ -475,9 +632,9 @@ async def attempt_catch_wild(
             else:
                 # First-time verification checks: Split Speed Traps (Total / Click / Submit) -> Challenge -> Element
                 fast_outcome: str | None = None
-                if clicked_at_ms is not None and button_click_ms < MIN_HUMAN_CLICK_MS:
+                if effective_click_ms is not None and button_click_ms < MIN_HUMAN_CLICK_MS:
                     fast_outcome = "FAST_CLICK"
-                elif clicked_at_ms is not None and typing_ms < MIN_HUMAN_TYPING_MS:
+                elif effective_click_ms is not None and typing_ms < MIN_HUMAN_TYPING_MS:
                     fast_outcome = "FAST_SUBMIT"
                 elif reaction_ms < MIN_HUMAN_REACTION_MS:
                     fast_outcome = "TOO_FAST"
