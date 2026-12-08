@@ -88,7 +88,7 @@ async def test_two_alliance_rivalry_balance_settlement_and_chest_zero_gems(tmp_p
         assert claimed["won_rivalry"] is True
         assert claimed["is_mvp"] is True
         assert claimed["tier"] == 6
-        assert claimed["gold_reward"] == 40_000 + 100_000 + 25_000
+        assert claimed["gold_reward"] == 40_000 + 500_000 + 25_000
         assert claimed["food_reward"] == 20_000 + 50_000 + 15_000
         bal_after = await get_balances(db, 1)
         assert bal_after["gold"] == bal_before["gold"] + claimed["gold_reward"]
@@ -107,7 +107,7 @@ async def test_two_alliance_rivalry_balance_settlement_and_chest_zero_gems(tmp_p
         claimed5 = await claim_alliance_chest(db, 5, now=t_next + 5)
         assert claimed5["won_rivalry"] is True
         assert claimed5["is_mvp"] is False
-        assert claimed5["gold_reward"] == 40_000 + 100_000
+        assert claimed5["gold_reward"] == 40_000 + 500_000
         assert claimed5["food_reward"] == 20_000 + 50_000
         assert (await get_player_joker_orbs(db, 5))["H"] == 5
 

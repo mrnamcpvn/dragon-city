@@ -109,7 +109,7 @@ CHEST_TIERS: tuple[ChestTierReward, ...] = (
 
 # Extra Head-to-Head Victory Bonus for every qualifying (>= 300 pts) member of the winning Alliance each 3-day cycle!
 # STRICT ECONOMY RULE: 0 Gems, 0 Golden Nets, 0 Breed Stones!
-VICTORY_BONUS_GOLD = 100_000
+VICTORY_BONUS_GOLD = 500_000
 VICTORY_BONUS_FOOD = 50_000
 VICTORY_BONUS_JOKER: tuple[tuple[str, int], ...] = (("L", 25), ("M", 10), ("H", 5))
 VICTORY_BONUS_PERKS: tuple[tuple[str, int], ...] = (("phoenix", 1), ("damage", 1))
