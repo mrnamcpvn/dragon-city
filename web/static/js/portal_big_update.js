@@ -626,7 +626,7 @@
         <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
           <div>
             <h2 style="font-family:var(--font-display);color:#fef0c7;margin:0;">🍺 Quán Rượu Ủy Thác Hằng Ngày (3★ – 7★)</h2>
-            <div style="font-size:12.5px;color:#cbd5e1;margin-top:4px;">Tận dụng đàn rồng rảnh đi nhận hợp đồng kiếm Vàng, Trái Cây, Xu Vinh Quang, Mảnh Joker &amp; Gems! Rồng đang ủy thác được khóa an toàn cho đến khi hoàn thành.</div>
+            <div style="font-size:12.5px;color:#cbd5e1;margin-top:4px;">Tận dụng đàn rồng rảnh đi nhận hợp đồng kiếm Vàng, Trái Cây, Xu Vinh Quang &amp; Mảnh Joker! Rồng đang ủy thác được khóa an toàn cho đến khi hoàn thành.</div>
           </div>
           <button type="button" class="btn-rpg ${tv.refreshes_left > 0 ? 'empower' : ''}" ${tv.refreshes_left <= 0 ? 'disabled' : ''} onclick="refreshTavernPortal(this)">${refreshLabel}</button>
         </div>
@@ -775,11 +775,13 @@
               <div style="font-size:11px;font-weight:800;letter-spacing:0.1em;color:#c084fc;text-transform:uppercase;">LEO THÁP TUYẾN TÍNH • CHỐNG FARM LẠI TẦNG CŨ</div>
               <h2 style="font-family:var(--font-display);font-size:26px;color:#fef0c7;margin:2px 0 0;">🗼 Vực Thẳm Vô Tận — Kỷ Lục: Tầng #${ab.highest_floor}</h2>
             </div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <span class="hub-chip">⚡ Lượt hôm nay: <b>${ab.attempts_left}/${ab.attempts_max}</b></span>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+              <span class="hub-chip" title="${esc(ab.reset_info_vi || 'Tự hồi đầy lúc 00:00 hằng ngày')}">⚡ Lượt hôm nay: <b>${ab.attempts_left}/${ab.attempts_max}</b></span>
+              ${ab.can_refill ? `<button type="button" class="wg-cta-glass" style="padding:5px 12px;font-size:12px;" onclick="refillAbyssPortal(this)">💎 Hồi Đầy ${ab.attempts_max}/${ab.attempts_max} (${ab.refill_gems || 25} 💎)</button>` : ''}
               <span class="hub-chip" style="color:#fde047;">🎯 Đích kế tiếp: <b>Tầng #${ab.next_floor}</b></span>
             </div>
           </div>
+          <div style="font-size:11.5px;color:#94a3b8;margin-top:4px;">🕛 ${esc(ab.reset_info_vi || 'Tự hồi đầy 5/5 lượt vào 00:00 hằng ngày (UTC+7)')} • Có thể dùng ${ab.refill_gems || 25} 💎 để hồi đầy thể lực ngay.</div>
 
           ${spec ? `
             <div class="abyss-floor-box ${spec.is_boss ? 'boss-floor' : ''}">
@@ -842,6 +844,14 @@
       await loadAbyssSubtab();
       if (typeof loadMe === 'function') await loadMe();
     });
+  };
+
+  window.refillAbyssPortal = async function (btn) {
+    const res = await apiJson('/api/portal/me/abyss/refill', { method: 'POST' });
+    if (!res.ok) { toast(res.error || 'Không thể hồi thể lực Vực Thẳm', false); return; }
+    burst(btn, '⚡', 16);
+    toast(res.message, true);
+    await Promise.all([loadAbyssSubtab(), typeof loadMe === 'function' ? loadMe() : Promise.resolve()]);
   };
 
   window.claimAbyssWeeklyPortal = async function (btn) {

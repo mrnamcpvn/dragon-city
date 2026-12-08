@@ -15,7 +15,8 @@ from bot.engine.joker_engine import grant_joker_orbs_in_tx
 
 VN_TZ = datetime.timezone(datetime.timedelta(hours=7))
 
-ABYSS_DAILY_ATTEMPTS = 5    # Hard cap 5 climbs/day (prevents rapid floor clearing & makes every run matter)
+ABYSS_DAILY_ATTEMPTS = 5    # Hard cap 5 climbs/day (resets at 00:00 UTC+7; refillable with Gems)
+ABYSS_REFILL_GEMS = 25      # 25 Gems to refill attempts back to 5/5
 ABYSS_MAX_FLOOR = 150       # Expandable ceiling
 
 
@@ -221,6 +222,9 @@ async def get_abyss_snapshot(
         "attempts_used": attempts_used,
         "attempts_max": ABYSS_DAILY_ATTEMPTS,
         "attempts_left": max(0, ABYSS_DAILY_ATTEMPTS - attempts_used),
+        "refill_gems": ABYSS_REFILL_GEMS,
+        "can_refill": attempts_used > 0,
+        "reset_info_vi": "Tự hồi đầy 5/5 lượt vào 00:00 hằng ngày (UTC+7)",
         "can_climb": can_climb,
         "next_floor_spec": generate_abyss_floor_spec(catalog, next_floor) if highest_floor < ABYSS_MAX_FLOOR else None,
         "weekly_reward": _weekly_reward_for_floor(highest_floor),
@@ -409,6 +413,53 @@ async def fight_abyss_floor_auto(
         "settled": settled,
         "battle_state": state,
     }
+
+
+async def refill_abyss_attempts_with_gems(
+    db: aiosqlite.Connection,
+    user_id: int,
+    now: int | None = None,
+) -> dict[str, Any]:
+    """Refill Eternal Abyss attempts back to full (5/5) for ABYSS_REFILL_GEMS (25 Gems)."""
+    ts = int(now if now is not None else time.time())
+    day_key = _vn_day_key(ts)
+
+    await db.execute("BEGIN IMMEDIATE")
+    try:
+        hf, used = await _get_or_reset_daily_attempts(db, user_id, day_key, ts)
+        if used <= 0:
+            raise ValueError(f"⚡ Thể lực Vực Thẳm đã đầy ({ABYSS_DAILY_ATTEMPTS}/{ABYSS_DAILY_ATTEMPTS}), không cần mua thêm!")
+
+        new_gems = await mutate_currency_in_tx(
+            db,
+            user_id,
+            "gems",
+            -ABYSS_REFILL_GEMS,
+            reason=f"abyss_refill:{day_key}",
+            ts=ts,
+        )
+        await db.execute(
+            """
+            INSERT INTO abyss_progress (user_id, highest_floor, attempts_today, attempt_day_key, updated_at)
+            VALUES (?, ?, 0, ?, ?)
+            ON CONFLICT(user_id) DO UPDATE SET
+                attempts_today = 0,
+                attempt_day_key = excluded.attempt_day_key,
+                updated_at = excluded.updated_at
+            """,
+            (user_id, hf, day_key, ts),
+        )
+        await db.execute("COMMIT")
+        return {
+            "attempts_left": ABYSS_DAILY_ATTEMPTS,
+            "attempts_max": ABYSS_DAILY_ATTEMPTS,
+            "gems_spent": ABYSS_REFILL_GEMS,
+            "new_gems_balance": new_gems,
+        }
+    except Exception:
+        if db.in_transaction:
+            await db.execute("ROLLBACK")
+        raise
 
 
 async def claim_abyss_weekly_reward(

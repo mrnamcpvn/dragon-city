@@ -10,10 +10,12 @@ from fastapi.testclient import TestClient
 from bot.db.schema import open_db
 from bot.engine.abyss_engine import (
     ABYSS_DAILY_ATTEMPTS,
+    ABYSS_REFILL_GEMS,
     claim_abyss_weekly_reward,
     consume_abyss_attempt,
     fight_abyss_floor_auto,
     get_abyss_snapshot,
+    refill_abyss_attempts_with_gems,
     settle_abyss_floor_victory,
 )
 from bot.engine.arena_rules import RULES_BY_ID
@@ -342,9 +344,10 @@ async def test_tavern_bounty_anti_exploit_locks_and_refresh_cap(tmp_path: Path):
         with pytest.raises(ValueError, match="Chưa hoàn thành"):
             await claim_tavern_bounty(db, 4001, b["bounty_id"], now=started["finish_at"] - 10)
 
-        # On-time claim succeeds, unlocks dragons for next bounty, double-claim blocked!
+        # On-time claim succeeds with STRICT 0 GEMS, unlocks dragons for next bounty, double-claim blocked!
         claimed = await claim_tavern_bounty(db, 4001, b["bounty_id"], now=started["finish_at"] + 1)
         assert claimed["reward"]["gold"] > 0
+        assert claimed["reward"]["gems"] == 0
         with pytest.raises(ValueError, match="đã nhận thưởng"):
             await claim_tavern_bounty(db, 4001, b["bounty_id"], now=started["finish_at"] + 5)
 
@@ -387,11 +390,21 @@ async def test_eternal_abyss_4_layer_anti_exploit(tmp_path: Path):
         assert dup["already_cleared"] is True
         assert (await get_balances(db, 5001))["gold"] == bal_before["gold"]
 
-        # Layer 2: Exhaust remaining 9 daily attempts (total 10/day) -> 11th rejected!
+        # Layer 2: Exhaust remaining daily attempts (5/day) -> 6th rejected!
         for step in range(2, ABYSS_DAILY_ATTEMPTS + 1):
             await fight_abyss_floor_auto(db, catalog, 5001, "AbyssClimber", strong_team, expected_floor=step, now=t0 + step * 5, rng=random.Random(step))
         with pytest.raises(ValueError, match="dùng hết"):
             await consume_abyss_attempt(db, 5001, now=t0 + 200)
+
+        # Gem Refill: spends 25 Gems -> restores 5/5 attempts, and blocks refill when already full!
+        await db.execute("UPDATE players SET gems = 60 WHERE user_id = 5001")
+        await db.commit()
+        rf = await refill_abyss_attempts_with_gems(db, 5001, now=t0 + 210)
+        assert rf["gems_spent"] == ABYSS_REFILL_GEMS == 25
+        assert rf["attempts_left"] == ABYSS_DAILY_ATTEMPTS == 5
+        assert rf["new_gems_balance"] == 35
+        with pytest.raises(ValueError, match="đã đầy"):
+            await refill_abyss_attempts_with_gems(db, 5001, now=t0 + 215)
 
         # Layer 4: Weekly reward claimable once per week
         wk = await claim_abyss_weekly_reward(db, 5001, now=t0 + 250)
@@ -401,7 +414,7 @@ async def test_eternal_abyss_4_layer_anti_exploit(tmp_path: Path):
 
         snap = await get_abyss_snapshot(db, catalog, 5001, now=t0 + 300)
         assert snap["highest_floor"] >= 1
-        assert snap["attempts_left"] == 0
+        assert snap["attempts_left"] == ABYSS_DAILY_ATTEMPTS
         assert snap["weekly_claimed"] is True
     finally:
         await db.close()
@@ -479,6 +492,8 @@ def test_big_update_web_api_endpoints_e2e(tmp_path: Path):
         ab_sid = r_as1["board"]["session_id"]
         r_aa1 = client.post("/api/portal/me/abyss/card_battle/act", json={"session_id": ab_sid, "type": "auto_finish"}, headers=hdrs).json()
         assert r_aa1["ok"] is True and r_aa1["board"]["finished"] is True
+        r_rf = client.post("/api/portal/me/abyss/refill", headers=hdrs).json()
+        assert r_rf["ok"] is True and r_rf["result"]["gems_spent"] == 25 and r_rf["result"]["attempts_left"] == 5
         r_wk = client.post("/api/portal/me/abyss/claim_weekly", headers=hdrs).json()
         assert r_wk["ok"] is True
 

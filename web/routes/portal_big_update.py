@@ -17,6 +17,7 @@ from bot.engine.abyss_engine import (
     consume_abyss_attempt,
     fight_abyss_floor_auto,
     get_abyss_snapshot,
+    refill_abyss_attempts_with_gems,
     settle_abyss_floor_victory,
 )
 from bot.engine.arena_rules import RULES_BY_ID
@@ -817,6 +818,27 @@ async def api_portal_abyss_card_act(request: Request) -> JSONResponse:
             "message": message,
         }
     )
+
+
+@router.post("/api/portal/me/abyss/refill")
+async def api_portal_abyss_refill(request: Request) -> JSONResponse:
+    uid = _get_player_user_id(request)
+    if uid is None:
+        return _unauth_json()
+    db = await open_db(_db_path(request))
+    try:
+        res = await refill_abyss_attempts_with_gems(db, uid, now=int(time.time()))
+        return JSONResponse(
+            {
+                "ok": True,
+                "result": res,
+                "message": f"⚡ Đã hồi đầy **{res['attempts_left']}/{res['attempts_max']} lượt** Vực Thẳm Vô Tận (-{res['gems_spent']} 💎)!",
+            }
+        )
+    except (ValueError, InsufficientFundsError) as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+    finally:
+        await db.close()
 
 
 @router.post("/api/portal/me/abyss/claim_weekly")
