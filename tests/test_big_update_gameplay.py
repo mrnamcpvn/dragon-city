@@ -142,14 +142,15 @@ async def test_resonance_crystal_9_anchors_3_free_20_gem_and_anti_exploit(tmp_pa
         assert ul["gems_spent"] == 50
         assert (await get_balances(db, 1001))["gems"] == 50
 
-        # Assign Lv.1 Common (C) dragon #10 into Free Slot #1 -> capped at C max Lv.20 (NOT Lv.25!), DB raw level stays 1!
+        # Assign Lv.1 Common (C) dragon #10 into Free Slot #1 -> TRANSCENDS C's Lv.20 feeding cap to full Crystal Lv.25 in combat, while DB raw level stays 1!
         await assign_resonance_slot(db, catalog, 1001, 1, uids[9], now=t0)
         dragons = await list_player_dragons(db, catalog, 1001)
         d10 = next(d for d in dragons if d["dragon_uid"] == uids[9])
         assert d10["is_resonant"] is True
         assert d10["own_level"] == 1
-        assert d10["effective_level"] == 20
-        assert d10["level"] == 20
+        assert d10["level_cap"] == 20
+        assert d10["effective_level"] == 25
+        assert d10["level"] == 25
 
         # Anti-exploit: Recalling the Lv.1 resonant dragon MUST yield Lv.1 orbs (40), NOT Lv.25 orbs (80)!
         rec = await recall_dragon(db, catalog, 1001, uids[9], now=t0 + 5)

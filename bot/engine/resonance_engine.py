@@ -30,11 +30,12 @@ async def get_player_resonance_map(
     """
     Fast lookup for combat/stat calculation:
     Returns {'crystal_level': int, 'anchor_uids': set[str], 'boosted_uids': dict[str, int]}.
-    Respects each dragon's rarity level cap (C=20, R=25, VR=30, E=35, L=40..50, M=45..55, H=50..60)!
+    Resonated dragons TRANSCEND their rarity level cap and inherit the full `crystal_level` in combat
+    (just like IDLE GOG / AFK Arena — while high-rarity L/M/H anchors are still required to push the Crystal up to Lv.50-60!).
     """
     cur = await db.execute(
         """
-        SELECT dragon_uid, species_id, level, level_cap, stars, created_at
+        SELECT dragon_uid, level, stars, created_at
         FROM player_dragons
         WHERE user_id = ?
         ORDER BY level DESC, stars DESC, created_at ASC
@@ -54,20 +55,11 @@ async def get_player_resonance_map(
         (user_id,),
     )
     boosted: dict[str, int] = {}
-    row_by_uid = {str(r["dragon_uid"]): r for r in rows}
+    own_lv_map = {str(r["dragon_uid"]): int(r["level"]) for r in rows}
     for sr in await s_cur.fetchall():
         duid = str(sr["dragon_uid"])
-        if duid in row_by_uid and duid not in anchor_uids:
-            dr = row_by_uid[duid]
-            own_lv = int(dr["level"])
-            target_lv = crystal_level
-            if catalog is not None:
-                sp = catalog.dragons.get(str(dr["species_id"]))
-                if sp is not None:
-                    rar_cap = get_effective_level_cap(sp.rarity, dr["level_cap"])
-                    target_lv = min(crystal_level, rar_cap)
-            if target_lv > own_lv:
-                boosted[duid] = target_lv
+        if duid in own_lv_map and duid not in anchor_uids and crystal_level > own_lv_map[duid]:
+            boosted[duid] = crystal_level
     return {"crystal_level": crystal_level, "anchor_uids": anchor_uids, "boosted_uids": boosted}
 
 
@@ -118,7 +110,7 @@ async def get_resonance_crystal_snapshot(
             "own_level": int(r["level"]),
             "level_cap": rar_cap,
             "effective_level": int(eff_lv),
-            "resonated_target_level": max(int(r["level"]), min(crystal_level, rar_cap)),
+            "resonated_target_level": max(int(r["level"]), crystal_level),
             "stars": int(r["stars"]),
             "is_shiny": bool(r["is_shiny"]),
             "sprite": f"/assets/dragons/{sp.id}_{sp.slug}/{stage}.webp",
@@ -140,9 +132,7 @@ async def get_resonance_crystal_snapshot(
         if duid and duid in by_uid and duid not in anchor_uids:
             assigned_uids.add(duid)
             r = by_uid[duid]
-            sp = catalog.dragons[str(r["species_id"])]
-            rar_cap = get_effective_level_cap(sp.rarity, r.get("level_cap"))
-            dr_obj = _pack_dr(r, max(int(r["level"]), min(crystal_level, rar_cap)))
+            dr_obj = _pack_dr(r, max(int(r["level"]), crystal_level))
         slots_out.append(
             {
                 "slot_index": idx,
@@ -152,16 +142,13 @@ async def get_resonance_crystal_snapshot(
             }
         )
 
-    candidates_out = []
-    for r in rows:
-        duid = str(r["dragon_uid"])
-        if duid in anchor_uids or duid in assigned_uids:
-            continue
-        sp = catalog.dragons[str(r["species_id"])]
-        rar_cap = get_effective_level_cap(sp.rarity, r.get("level_cap"))
-        target_lv = min(crystal_level, rar_cap)
-        if int(r["level"]) < target_lv:
-            candidates_out.append(_pack_dr(r, int(r["level"])))
+    candidates_out = [
+        _pack_dr(r, int(r["level"]))
+        for r in rows
+        if str(r["dragon_uid"]) not in anchor_uids
+        and str(r["dragon_uid"]) not in assigned_uids
+        and int(r["level"]) < crystal_level
+    ]
 
     return {
         "anchor_count": RESONANCE_ANCHOR_COUNT,
@@ -252,13 +239,8 @@ async def assign_resonance_slot(
             raise ValueError("Không tìm thấy rồng này trong đàn của bạn.")
         if duid in anchor_uids:
             raise ValueError("Rồng này thuộc Top 9 Rồng Trụ Cột — không cần đặt vào ô Cộng Hưởng!")
-        sp_target = catalog.dragons[str(row_map[duid]["species_id"])]
-        rar_cap = get_effective_level_cap(sp_target.rarity, row_map[duid]["level_cap"])
-        eff_target_lv = min(crystal_lv, rar_cap)
-        if own_map[duid] >= eff_target_lv:
-            raise ValueError(
-                f"Rồng bậc {sp_target.rarity} này đã đạt cấp {own_map[duid]} (giới hạn tối đa Lv.{rar_cap} / mốc Đài Lv.{crystal_lv})!"
-            )
+        if own_map[duid] >= crystal_lv:
+            raise ValueError(f"Rồng này đã đạt cấp {own_map[duid]} (≥ mốc Đài Lv.{crystal_lv})!")
 
         dup_cur = await db.execute(
             "SELECT slot_index FROM resonance_crystal_slots WHERE user_id = ? AND dragon_uid = ?",
@@ -288,7 +270,7 @@ async def assign_resonance_slot(
             (user_id, sl_idx, duid, ts),
         )
         await db.execute("COMMIT")
-        return {"slot_index": sl_idx, "dragon_uid": duid, "crystal_level": eff_target_lv, "rarity_cap": rar_cap}
+        return {"slot_index": sl_idx, "dragon_uid": duid, "crystal_level": crystal_lv}
     except Exception:
         if db.in_transaction:
             await db.execute("ROLLBACK")

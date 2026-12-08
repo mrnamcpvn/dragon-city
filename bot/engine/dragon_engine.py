@@ -243,7 +243,7 @@ async def list_player_dragons(
         lcap = get_effective_level_cap(sp.rarity, r["level_cap"])
         st = int(r["stars"])
         duid = str(r["dragon_uid"])
-        eff_lv = max(own_lv, min(lcap, int(boosted_uids.get(duid, own_lv))))
+        eff_lv = max(own_lv, int(boosted_uids.get(duid, own_lv)))
         is_resonant = eff_lv > own_lv
         eff_skills, eff_levels = skills_map.get(duid, (list(sp.skills), [1, 1, 1, 1]))
         rp = rp_map.get(
