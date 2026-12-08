@@ -15,7 +15,7 @@ from bot.engine.joker_engine import grant_joker_orbs_in_tx
 
 VN_TZ = datetime.timezone(datetime.timedelta(hours=7))
 
-ABYSS_DAILY_ATTEMPTS = 10   # Hard cap 10 climbs/day (no infinite retry spam)
+ABYSS_DAILY_ATTEMPTS = 5    # Hard cap 5 climbs/day (prevents rapid floor clearing & makes every run matter)
 ABYSS_MAX_FLOOR = 150       # Expandable ceiling
 
 
@@ -24,22 +24,24 @@ def _vn_day_key(ts: int) -> str:
 
 
 def _floor_reward_spec(floor_no: int) -> dict[str, Any]:
-    """First-clear-only rewards per floor (strictly once ever per user_id + floor_no)."""
+    """First-clear-only rewards per floor (strictly once ever per user_id + floor_no, zero Gems PvE policy)."""
     f = max(1, int(floor_no))
     is_boss = (f % 5 == 0)
-    gold = 8_000 + f * 2_200 + (22_000 if is_boss else 0)
-    food = 3_500 + f * 950 + (10_000 if is_boss else 0)
-    arena_coins = 10 + (f // 5) * 4 + (25 if is_boss else 0)
-    gems = 10 if (f % 10 == 0) else (5 if is_boss else 0)
+    gold = min(45_000, 2_500 + f * 450 + ((6_000 + f * 300) if is_boss else 0))
+    food = min(22_000, 1_000 + f * 220 + ((2_500 + f * 150) if is_boss else 0))
+    arena_coins = 4 + min(10, f // 10) + (8 if is_boss else 0)
+    gems = 0  # Strict PvE zero-Gem economy rule
     joker_rarity = None
     joker_qty = 0
     if is_boss:
-        if f >= 50:
-            joker_rarity, joker_qty = "H", 5
-        elif f >= 25:
-            joker_rarity, joker_qty = "M", 8
+        if f >= 60:
+            joker_rarity, joker_qty = "H", 3
+        elif f >= 30:
+            joker_rarity, joker_qty = "M", 4
+        elif f >= 15:
+            joker_rarity, joker_qty = "L", 4
         else:
-            joker_rarity, joker_qty = "L", 8
+            joker_rarity, joker_qty = "E", 3
     return {
         "gold": gold,
         "food": food,
@@ -54,39 +56,56 @@ def _weekly_reward_for_floor(highest_floor: int) -> dict[str, Any]:
     f = max(0, int(highest_floor))
     if f <= 0:
         return {"gold": 0, "food": 0, "arena_coins": 0, "joker_rarity": None, "joker_qty": 0}
-    gold = min(500_000, 15_000 + f * 3_500)
-    food = min(240_000, 7_000 + f * 1_600)
-    arena_coins = min(280, 20 + f * 3)
+    gold = min(150_000, 5_000 + f * 1_200)
+    food = min(75_000, 2_500 + f * 600)
+    arena_coins = min(100, 10 + f)
     if f >= 50:
-        jr, jq = "H", 8
+        jr, jq = "H", 4
     elif f >= 25:
-        jr, jq = "M", 10
+        jr, jq = "M", 5
     elif f >= 10:
-        jr, jq = "L", 12
+        jr, jq = "L", 5
     else:
-        jr, jq = "E", 10
+        jr, jq = "E", 3
     return {"gold": gold, "food": food, "arena_coins": arena_coins, "joker_rarity": jr, "joker_qty": jq}
 
 
 def generate_abyss_floor_spec(catalog: GameCatalog, floor_no: int) -> dict[str, Any]:
     """
-    Deterministic floor generator: every player faces the EXACT same enemy squad on Floor N!
-    Every 5th floor is a Boss Floor with boosted stats and Heroic/Mythic leader.
+    Deterministic floor generator calibrated to real endgame progression:
+    - Floors 1-5: Challenging warmup (Lv.19-23 VR/E/L, Boss T5 L/M)
+    - Floors 6-15: Serious tactical test for Lv.20-26 squads (E/L/M, Boss M/H)
+    - Floors 16-30: Mid-endgame wall requiring Lv.30-40, Shrines, Tempering & Team Synergy
+    - Floors 31-150: True endgame spire for Lv.45-50 Rank 55 rosters
     """
     f = max(1, min(ABYSS_MAX_FLOOR, int(floor_no)))
     is_boss = (f % 5 == 0)
     rng = random.Random(f * 7919 + 1337)
 
     if f <= 5:
-        allowed_rarities = ("C", "R", "VR")
-    elif f <= 15:
-        allowed_rarities = ("R", "VR", "E")
-    elif f <= 30:
         allowed_rarities = ("VR", "E", "L")
-    elif f <= 55:
+        base_lv = 17 + f
+        stars = 1
+        stat_scale = 0.94 + f * 0.04
+        boss_mult = 1.15
+    elif f <= 15:
         allowed_rarities = ("E", "L", "M")
-    else:
+        base_lv = 21 + f
+        stars = 2
+        stat_scale = 1.14 + (f - 5) * 0.052
+        boss_mult = 1.18
+    elif f <= 30:
         allowed_rarities = ("L", "M", "H")
+        base_lv = min(50, 31 + (f - 15))
+        stars = min(5, 2 + (f - 10) // 7)
+        stat_scale = 1.66 + (f - 15) * 0.072
+        boss_mult = 1.22
+    else:
+        allowed_rarities = ("M", "H")
+        base_lv = 50
+        stars = 5
+        stat_scale = 2.74 + (f - 30) * 0.092
+        boss_mult = 1.26
 
     pool = [sp for sp in catalog.dragons.values() if sp.rarity in allowed_rarities]
     if len(pool) < 3:
@@ -94,13 +113,12 @@ def generate_abyss_floor_spec(catalog: GameCatalog, floor_no: int) -> dict[str, 
 
     picked_sp = rng.sample(pool, k=min(3, len(pool)))
     if is_boss:
-        boss_pool = [sp for sp in catalog.dragons.values() if sp.rarity in (("M", "H") if f >= 20 else ("L", "M"))]
+        boss_rars = ("M", "H") if f >= 15 else ("L", "M")
+        boss_pool = [sp for sp in catalog.dragons.values() if sp.rarity in boss_rars]
         if boss_pool:
             picked_sp[0] = rng.choice(boss_pool)
 
-    base_lv = min(50, 7 + int(f * 0.78))
-    stars = min(5, f // 16)
-    stat_scale = round((0.78 + f * 0.028) * (1.22 if is_boss else 1.0), 3)
+    eff_scale = round(stat_scale * (boss_mult if is_boss else 1.0), 3)
 
     enemies: list[dict[str, Any]] = []
     for idx, sp in enumerate(picked_sp):
@@ -115,9 +133,9 @@ def generate_abyss_floor_spec(catalog: GameCatalog, floor_no: int) -> dict[str, 
                 "rarity_color": RARITY_META[sp.rarity]["color"],
                 "level": lv_i,
                 "stars": st_i,
-                "stat_scale": stat_scale,
-                "hp_preview": int(round(raw_st["hp"] * stat_scale)),
-                "atk_preview": int(round(raw_st["atk"] * stat_scale)),
+                "stat_scale": eff_scale,
+                "hp_preview": int(round(raw_st["hp"] * eff_scale)),
+                "atk_preview": int(round(raw_st["atk"] * eff_scale)),
                 "elements": [
                     {"code": e, "emoji": catalog.elements[e].emoji, "name_vi": catalog.elements[e].name_vi, "color": catalog.elements[e].color}
                     for e in sp.elements
