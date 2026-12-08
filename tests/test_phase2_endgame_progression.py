@@ -249,7 +249,7 @@ async def test_level_limit_break_lv40_to_lv50_and_legacy_db_migration(tmp_path: 
             );
             INSERT INTO players (user_id, username, gold, food) VALUES (3001, 'LegacyKing', 5000000, 10000000);
             INSERT INTO player_dragons (dragon_uid, user_id, species_id, level, stars, created_at)
-                VALUES ('dr_legacy_1', 3001, '001', 40, 2, 1700000000);
+                VALUES ('dr_legacy_1', 3001, '049', 40, 2, 1700000000);
             """
         )
         await raw_conn.commit()
@@ -281,7 +281,7 @@ async def test_level_limit_break_lv40_to_lv50_and_legacy_db_migration(tmp_path: 
         await db.execute("UPDATE player_dragons SET stars = 4 WHERE dragon_uid = 'dr_legacy_1'")
         await db.commit()
         lb2 = await limit_break_dragon(db, catalog, 3001, "dr_legacy_1")
-        assert lb2["new_level_cap"] == MAX_LEVEL == 50
+        assert lb2["new_level_cap"] == 50
         f2 = await feed_dragon(db, catalog, 3001, "dr_legacy_1", levels=5)
         assert f2["new_level"] == 50
     finally:
@@ -300,7 +300,7 @@ async def test_phase2_endgame_web_api_end_to_end(tmp_path: Path):
         await apply_currency_delta(db, uid, "food", 2_000_000, "test_seed", now=t0)
         cur = await db.execute("SELECT dragon_uid FROM player_dragons WHERE user_id = ? LIMIT 1", (uid,))
         duid = str((await cur.fetchone())[0])
-        await db.execute("UPDATE player_dragons SET level = 40, stars = 2 WHERE dragon_uid = ?", (duid,))
+        await db.execute("UPDATE player_dragons SET species_id = '049', level = 40, stars = 2 WHERE dragon_uid = ?", (duid,))
         await db.commit()
         await record_dragon_kills(db, [duid], kills_delta=40, now=t0)
         otp = await issue_web_login_code(db, uid, now=t0)

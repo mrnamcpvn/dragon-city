@@ -128,14 +128,24 @@
       }).join('');
 
       let lbCardHtml = '';
-      if (lb.is_max_cap) {
+      if (lb.eligible_rarity === false) {
+        lbCardHtml = `
+          <div class="limit-break-card" style="opacity:0.86;">
+            <div>
+              <div style="font-weight:900;font-size:15px;color:#cbd5e1;">🔒 Trần Cấp Theo Độ Hiếm — Tối Đa Lv.${lb.level_cap || 20}</div>
+              <div style="font-size:12px;color:#94a3b8;margin-top:3px;">${esc(lb.block_reason || 'Đột Phá Cực Hạn chỉ áp dụng cho rồng bậc L trở lên.')}</div>
+            </div>
+            <span class="hub-chip" style="border-color:#64748b;color:#cbd5e1;">MAX LV.${lb.level_cap || 20}</span>
+          </div>`;
+      } else if (lb.is_max_cap) {
+        const maxLv = lb.max_possible_level || 50;
         lbCardHtml = `
           <div class="limit-break-card">
             <div>
-              <div style="font-weight:900;font-size:15px;color:#e9d5ff;">⚡ Đột Phá Cực Hạn Cấp Độ — ĐÃ ĐẠT TỐI ĐA LV.50</div>
-              <div style="font-size:12px;color:#cbd5e1;margin-top:3px;">Rồng đã mở khóa toàn bộ giới hạn cấp tối thượng Lv.50!</div>
+              <div style="font-weight:900;font-size:15px;color:#e9d5ff;">⚡ Đột Phá Cực Hạn Cấp Độ — ĐÃ ĐẠT TỐI ĐA LV.${maxLv}</div>
+              <div style="font-size:12px;color:#cbd5e1;margin-top:3px;">Rồng đã mở khóa toàn bộ giới hạn cấp tối thượng Lv.${maxLv}!</div>
             </div>
-            <span class="hub-chip" style="border-color:#c084fc;color:#e9d5ff;">👑 MAX CAP LV.50</span>
+            <span class="hub-chip" style="border-color:#c084fc;color:#e9d5ff;">👑 MAX CAP LV.${maxLv}</span>
           </div>`;
       } else if (lb.next_stage) {
         const stg = lb.next_stage;

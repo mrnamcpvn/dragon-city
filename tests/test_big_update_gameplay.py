@@ -126,7 +126,7 @@ async def test_resonance_crystal_9_anchors_3_free_20_gem_and_anti_exploit(tmp_pa
         assert snap["crystal_level"] == 25  # 9th highest dragon!
         assert snap["free_slots"] == RESONANCE_FREE_SLOTS == 3
         assert snap["unlocked_slots"] == 3
-        assert snap["next_slot_gem_cost"] == RESONANCE_SLOT_GEM_COST == 20
+        assert snap["next_slot_gem_cost"] == RESONANCE_SLOT_GEM_COST == 50
 
         # Cannot assign a Top-9 Anchor dragon into a resonance slot
         with pytest.raises(ValueError, match="Top 9"):
@@ -136,20 +136,20 @@ async def test_resonance_crystal_9_anchors_3_free_20_gem_and_anti_exploit(tmp_pa
         with pytest.raises(ValueError, match="chưa mở khóa"):
             await assign_resonance_slot(db, catalog, 1001, 4, uids[9], now=t0)
 
-        # Unlock slot #4 for 20 Gems
+        # Unlock slot #4 for 50 Gems
         ul = await unlock_resonance_slot(db, 1001, now=t0)
         assert ul["unlocked_slots"] == 4
-        assert ul["gems_spent"] == 20
-        assert (await get_balances(db, 1001))["gems"] == 80
+        assert ul["gems_spent"] == 50
+        assert (await get_balances(db, 1001))["gems"] == 50
 
-        # Assign Lv.1 dragon #10 into Free Slot #1 -> effective combat level becomes 25, DB raw level stays 1!
+        # Assign Lv.1 Common (C) dragon #10 into Free Slot #1 -> capped at C max Lv.20 (NOT Lv.25!), DB raw level stays 1!
         await assign_resonance_slot(db, catalog, 1001, 1, uids[9], now=t0)
         dragons = await list_player_dragons(db, catalog, 1001)
         d10 = next(d for d in dragons if d["dragon_uid"] == uids[9])
         assert d10["is_resonant"] is True
         assert d10["own_level"] == 1
-        assert d10["effective_level"] == 25
-        assert d10["level"] == 25
+        assert d10["effective_level"] == 20
+        assert d10["level"] == 20
 
         # Anti-exploit: Recalling the Lv.1 resonant dragon MUST yield Lv.1 orbs (40), NOT Lv.25 orbs (80)!
         rec = await recall_dragon(db, catalog, 1001, uids[9], now=t0 + 5)
@@ -506,3 +506,58 @@ def test_big_update_web_api_endpoints_e2e(tmp_path: Path):
                 delattr(app.state, "db_path")
         else:
             app.state.db_path = old_db
+
+
+@pytest.mark.asyncio
+async def test_rarity_level_caps_and_limit_break_l_plus_only(tmp_path: Path):
+    """Verify rarity level caps (C=20, R=25, VR=30, E=35, L=40->50, M=45->55, H=50->60) & L+ only Limit Break."""
+    from bot.engine.dragon_engine import feed_dragon
+    from bot.engine.endgame_engine import get_level_break_status, limit_break_dragon
+
+    catalog = load_catalog(DATA_DIR, active_phase=4)
+    db = await open_db(tmp_path / "rar_caps.db")
+    t0 = 1_797_060_000
+    try:
+        await ensure_player(db, 6001, "RarityMaster", now=t0)
+        await db.execute("UPDATE players SET gold = 50000000, food = 50000000 WHERE user_id = 6001")
+        await db.execute("DELETE FROM player_dragons WHERE user_id = 6001")
+
+        # Pick 1 species per rarity
+        sp_by_rar = {}
+        for rar in ("C", "R", "VR", "E", "L", "M", "H"):
+            sp_by_rar[rar] = next(sp.id for sp in catalog.dragons.values() if sp.rarity == rar)
+
+        expected_base = {"C": 20, "R": 25, "VR": 30, "E": 35, "L": 40, "M": 45, "H": 50}
+        for idx, (rar, cap) in enumerate(expected_base.items()):
+            await db.execute(
+                "INSERT INTO player_dragons (dragon_uid, user_id, species_id, level, level_cap, stars, status, created_at) VALUES (?, 6001, ?, ?, 40, 4, 'IDLE', ?)",
+                (f"rc_{rar}", sp_by_rar[rar], cap - 1, t0 + idx),
+            )
+        await db.commit()
+
+        # Feed each rarity +5 -> clamps cleanly to its exact base cap, then rejects further feeding!
+        for rar, cap in expected_base.items():
+            f_res = await feed_dragon(db, catalog, 6001, f"rc_{rar}", levels=5, now=t0 + 10)
+            assert f_res["new_level"] == cap
+            with pytest.raises(ValueError):
+                await feed_dragon(db, catalog, 6001, f"rc_{rar}", levels=1, now=t0 + 15)
+
+        # C, R, VR, E are strictly BLOCKED from Limit Break!
+        for rar in ("C", "R", "VR", "E"):
+            st = get_level_break_status(expected_base[rar], 40, 4, rarity=rar)
+            assert st["eligible_rarity"] is False and st["can_break"] is False
+            with pytest.raises(ValueError, match="bậc L trở lên"):
+                await limit_break_dragon(db, catalog, 6001, f"rc_{rar}", now=t0 + 20)
+
+        # L (40->45->50), M (45->50->55), H (50->55->60) ALL Limit Break & feed up to max!
+        for rar, (cap1, cap2) in (("L", (45, 50)), ("M", (50, 55)), ("H", (55, 60))):
+            lb1 = await limit_break_dragon(db, catalog, 6001, f"rc_{rar}", now=t0 + 30)
+            assert lb1["new_level_cap"] == cap1
+            f1 = await feed_dragon(db, catalog, 6001, f"rc_{rar}", levels=5, now=t0 + 35)
+            assert f1["new_level"] == cap1
+            lb2 = await limit_break_dragon(db, catalog, 6001, f"rc_{rar}", now=t0 + 40)
+            assert lb2["new_level_cap"] == cap2
+            f2 = await feed_dragon(db, catalog, 6001, f"rc_{rar}", levels=5, now=t0 + 45)
+            assert f2["new_level"] == cap2
+    finally:
+        await db.close()

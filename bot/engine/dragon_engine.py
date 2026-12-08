@@ -8,11 +8,14 @@ import aiosqlite
 
 from bot.engine.catalog import (
     GameCatalog,
+    LIMIT_BREAK_ELIGIBLE_RARITIES,
     MAX_BASE_LEVEL,
     MAX_LEVEL,
     RARITY_META,
     calc_stats,
+    get_effective_level_cap,
     get_evolution_stage,
+    get_rarity_max_level_cap,
 )
 from bot.engine.economy import mutate_currency_in_tx
 from bot.engine.endgame_engine import (
@@ -199,7 +202,7 @@ async def get_dragon_leaderboards(
 
 
 def total_food_cost(from_level: int, levels_to_add: int, level_cap: int = MAX_LEVEL) -> int:
-    cap = max(MAX_BASE_LEVEL, min(MAX_LEVEL, int(level_cap or MAX_LEVEL)))
+    cap = max(1, min(MAX_LEVEL, int(level_cap or MAX_LEVEL)))
     target = min(cap, from_level + max(0, levels_to_add))
     return sum(food_cost_for_next_level(lv) for lv in range(from_level, target))
 
@@ -228,7 +231,7 @@ async def list_player_dragons(
     shrines = await get_player_shrines(db, user_id)
     gold_buffs = await get_active_gold_buffs(db, user_id)
     war_mult = 1.10 if "blessing_war" in gold_buffs else 1.0
-    res_map = await get_player_resonance_map(db, user_id)
+    res_map = await get_player_resonance_map(db, user_id, catalog=catalog)
     boosted_uids: dict[str, int] = res_map.get("boosted_uids", {})
 
     out = []
@@ -237,10 +240,10 @@ async def list_player_dragons(
         if sp is None:
             continue
         own_lv = int(r["level"])
-        lcap = max(MAX_BASE_LEVEL, int(r["level_cap"] or MAX_BASE_LEVEL))
+        lcap = get_effective_level_cap(sp.rarity, r["level_cap"])
         st = int(r["stars"])
         duid = str(r["dragon_uid"])
-        eff_lv = max(own_lv, int(boosted_uids.get(duid, own_lv)))
+        eff_lv = max(own_lv, min(lcap, int(boosted_uids.get(duid, own_lv))))
         is_resonant = eff_lv > own_lv
         eff_skills, eff_levels = skills_map.get(duid, (list(sp.skills), [1, 1, 1, 1]))
         rp = rp_map.get(
@@ -371,14 +374,20 @@ async def feed_dragon(
         if row is None:
             raise ValueError("Không tìm thấy con rồng này.")
 
+        sp = catalog.dragons[str(row["species_id"])]
         old_lv = int(row["level"])
-        level_cap = max(MAX_BASE_LEVEL, min(MAX_LEVEL, int(row["level_cap"] or MAX_BASE_LEVEL)))
+        level_cap = get_effective_level_cap(sp.rarity, row["level_cap"])
+        max_rar_cap = get_rarity_max_level_cap(sp.rarity)
         if old_lv >= level_cap:
-            if level_cap < MAX_LEVEL:
+            if sp.rarity in LIMIT_BREAK_ELIGIBLE_RARITIES and level_cap < max_rar_cap:
                 raise ValueError(
-                    f"Rồng đã chạm trần Lv.{level_cap}! Hãy dùng Đột Phá Cực Hạn (tối đa Lv.{MAX_LEVEL}) trong mục Nâng Cấp Rồng."
+                    f"Rồng bậc {sp.rarity} đã chạm trần Lv.{level_cap}! Hãy dùng Đột Phá Cực Hạn (tối đa Lv.{max_rar_cap}) trong mục Nâng Cấp Rồng."
                 )
-            raise ValueError(f"Rồng đã đạt trần cấp tối đa Lv.{MAX_LEVEL}! Hãy Rèn Huyết Mạch hoặc Nâng Sao để mạnh thêm.")
+            if sp.rarity not in LIMIT_BREAK_ELIGIBLE_RARITIES:
+                raise ValueError(
+                    f"Rồng bậc {sp.rarity} đã đạt giới hạn cấp tối đa Lv.{level_cap} (mở trần cấp chỉ áp dụng cho rồng bậc L trở lên)!"
+                )
+            raise ValueError(f"Rồng đã đạt trần cấp tối đa Lv.{level_cap}! Hãy Rèn Huyết Mạch hoặc Nâng Sao để mạnh thêm.")
 
         actual_add = min(levels, level_cap - old_lv)
         new_lv = old_lv + actual_add

@@ -482,7 +482,7 @@
           <h3 style="font-family:var(--font-display);color:#fef0c7;margin:0 0 6px;font-size:20px;">🔮 Đài Cộng Hưởng Cấp Độ (Chuẩn 3 Đội 9 Rồng)</h3>
           <p style="font-size:12.5px;color:#cbd5e1;line-height:1.5;margin:0;">
             Hệ thống tự động chọn <b>Top ${rc.anchor_count} Rồng Cấp Cao Nhất</b> làm Trụ Cột. Mọi rồng đặt vào Ô Cộng Hưởng sẽ được nâng tạm lên <b>Lv.${rc.crystal_level}</b> trong mọi trận chiến (PvP Bo3, Boss Thế Giới, Vực Thẳm, Chính Tuyến) mà không tốn 1 Trái Cây nào!
-            <br><span style="color:#7dd3fc;">• Mặc định ${rc.free_slots} ô miễn phí • Mở thêm ô chỉ ${rc.next_slot_gem_cost} 💎 • Cấp ảo chỉ có hiệu lực khi chiến đấu (chống gian lận Chợ/Phân Rã).</span>
+            <br><span style="color:#7dd3fc;">• Mặc định ${rc.free_slots} ô miễn phí • Mở thêm ô: <b>${rc.next_slot_gem_cost} 💎</b> • Giới hạn cấp theo độ hiếm: <b>C(20) • R(25) • VR(30) • E(35) • L(40→50) • M(45→55) • H(50→60)</b>.</span>
           </p>
         </div>
       </div>
@@ -514,7 +514,7 @@
                   onclick="assignResonanceSlotPortal(${slotIndex}, '${esc(d.dragon_uid)}', this)">
             <img src="${esc(d.sprite)}" alt="${esc(d.name_vi)}">
             <div style="font-weight:900;font-size:12.5px;color:#fff;">${esc(d.name_vi)}</div>
-            <div style="font-size:11px;color:#38bdf8;">Lv.${d.own_level} → <b>Lv.${RESONANCE_CACHE.crystal_level}</b></div>
+            <div style="font-size:11px;color:#38bdf8;">Lv.${d.own_level} → <b>Lv.${d.resonated_target_level || RESONANCE_CACHE.crystal_level}</b> <span style="color:#94a3b8;">(${esc(d.rarity)} max ${d.level_cap || 40})</span></div>
           </button>`).join('')
       : `<div style="color:#94a3b8;padding:18px;text-align:center;">Tất cả rồng khác của bạn đều đã đạt ≥ Lv.${RESONANCE_CACHE.crystal_level} hoặc đã thuộc Top 9 Trụ Cột!</div>`;
     body.innerHTML = `
@@ -552,7 +552,7 @@
   };
 
   window.unlockResonanceSlotPortal = async function (btn) {
-    const cost = RESONANCE_CACHE?.next_slot_gem_cost || 20;
+    const cost = RESONANCE_CACHE?.next_slot_gem_cost || 50;
     if (!confirm(`Mở khóa thêm 1 Ô Đài Cộng Hưởng với ${cost} 💎 Gems?`)) return;
     const res = await apiJson('/api/portal/me/resonance/unlock', { method: 'POST' });
     if (!res.ok) { toast(res.error || 'Chưa đủ Gems!', false); return; }

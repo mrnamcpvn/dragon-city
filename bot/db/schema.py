@@ -70,8 +70,8 @@ CREATE TABLE IF NOT EXISTS player_dragons (
     user_id     INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
     species_id  TEXT    NOT NULL,
     nickname    TEXT,
-    level       INTEGER NOT NULL DEFAULT 1 CHECK (level BETWEEN 1 AND 50),
-    level_cap   INTEGER NOT NULL DEFAULT 40 CHECK (level_cap BETWEEN 40 AND 50),
+    level       INTEGER NOT NULL DEFAULT 1 CHECK (level BETWEEN 1 AND 60),
+    level_cap   INTEGER NOT NULL DEFAULT 40 CHECK (level_cap BETWEEN 20 AND 60),
     stars       INTEGER NOT NULL DEFAULT 0 CHECK (stars BETWEEN 0 AND 5),
     is_shiny    INTEGER NOT NULL DEFAULT 0,
     habitat_id  INTEGER REFERENCES habitats(habitat_id) ON DELETE SET NULL,
@@ -906,25 +906,27 @@ async def open_db(db_path: Path | str) -> SerializedTxConnection:
             """
         )
 
-    # Migrate legacy player_dragons CHECK (level BETWEEN 1 AND 40) -> (level BETWEEN 1 AND 50) + level_cap
+    # Migrate legacy player_dragons CHECK (level BETWEEN 1 AND 40 / 50) -> (level BETWEEN 1 AND 60) + level_cap (20..60)
     pd_sql_cur = await conn.execute(
         "SELECT sql FROM sqlite_master WHERE type='table' AND name='player_dragons'"
     )
     pd_sql_row = await pd_sql_cur.fetchone()
-    if pd_sql_row is not None and "BETWEEN 1 AND 40" in str(pd_sql_row["sql"]):
+    if pd_sql_row is not None and (
+        "BETWEEN 1 AND 40" in str(pd_sql_row["sql"]) or "BETWEEN 1 AND 50" in str(pd_sql_row["sql"])
+    ):
         has_cap_col = "level_cap" in pd_cols
         await conn.execute("PRAGMA foreign_keys = OFF")
         try:
             await conn.execute("BEGIN IMMEDIATE")
             await conn.execute(
                 """
-                CREATE TABLE player_dragons_v50 (
+                CREATE TABLE player_dragons_v60 (
                     dragon_uid  TEXT    PRIMARY KEY,
                     user_id     INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
                     species_id  TEXT    NOT NULL,
                     nickname    TEXT,
-                    level       INTEGER NOT NULL DEFAULT 1 CHECK (level BETWEEN 1 AND 50),
-                    level_cap   INTEGER NOT NULL DEFAULT 40 CHECK (level_cap BETWEEN 40 AND 50),
+                    level       INTEGER NOT NULL DEFAULT 1 CHECK (level BETWEEN 1 AND 60),
+                    level_cap   INTEGER NOT NULL DEFAULT 40 CHECK (level_cap BETWEEN 20 AND 60),
                     stars       INTEGER NOT NULL DEFAULT 0 CHECK (stars BETWEEN 0 AND 5),
                     is_shiny    INTEGER NOT NULL DEFAULT 0,
                     habitat_id  INTEGER REFERENCES habitats(habitat_id) ON DELETE SET NULL,
@@ -937,14 +939,14 @@ async def open_db(db_path: Path | str) -> SerializedTxConnection:
             cap_expr = "level_cap" if has_cap_col else "40"
             await conn.execute(
                 f"""
-                INSERT INTO player_dragons_v50
+                INSERT INTO player_dragons_v60
                     (dragon_uid, user_id, species_id, nickname, level, level_cap, stars, is_shiny, habitat_id, status, trade_count, created_at)
                 SELECT dragon_uid, user_id, species_id, nickname, level, {cap_expr}, stars, is_shiny, habitat_id, status, trade_count, created_at
                 FROM player_dragons
                 """
             )
             await conn.execute("DROP TABLE player_dragons")
-            await conn.execute("ALTER TABLE player_dragons_v50 RENAME TO player_dragons")
+            await conn.execute("ALTER TABLE player_dragons_v60 RENAME TO player_dragons")
             await conn.execute("CREATE INDEX IF NOT EXISTS idx_player_dragons_user ON player_dragons(user_id)")
             await conn.execute("CREATE INDEX IF NOT EXISTS idx_player_dragons_habitat ON player_dragons(habitat_id)")
             await conn.execute("COMMIT")

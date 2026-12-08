@@ -37,11 +37,25 @@ EMPOWER_ORB_COSTS: dict[int, int] = {
     5: 600,
 }
 
+# Rarity-based Base Level Caps (+5 per rarity tier: C=20 -> H=50)
+RARITY_BASE_LEVEL_CAP: dict[str, int] = {
+    "C": 20,
+    "R": 25,
+    "VR": 30,
+    "E": 35,
+    "L": 40,
+    "M": 45,
+    "H": 50,
+}
+
+# Limit Break (Mở Trần Cực Hạn +5 / +10 cấp) ONLY applies to Legendary (L) and above!
+LIMIT_BREAK_ELIGIBLE_RARITIES: frozenset[str] = frozenset({"L", "M", "H"})
+
 MAX_BASE_LEVEL = 40
-MAX_LEVEL = 50
+MAX_LEVEL = 60
 MAX_STARS = 5
 
-# Level Limit Break milestones (Gold + Food + Star requirements beyond Lv.40)
+# Default (Legendary L) Limit Break milestones (kept for backward compatibility)
 LEVEL_LIMIT_BREAK_STAGES: tuple[dict[str, Any], ...] = (
     {
         "from_cap": 40,
@@ -62,6 +76,81 @@ LEVEL_LIMIT_BREAK_STAGES: tuple[dict[str, Any], ...] = (
         "title_vi": "Đột Phá Cực Hạn II (Lv.50)",
     },
 )
+
+LIMIT_BREAK_STAGES_BY_RARITY: dict[str, tuple[dict[str, Any], ...]] = {
+    "L": LEVEL_LIMIT_BREAK_STAGES,
+    "M": (
+        {
+            "from_cap": 45,
+            "to_cap": 50,
+            "min_level": 45,
+            "min_stars": 2,
+            "cost_gold": 700_000,
+            "cost_food": 220_000,
+            "title_vi": "Đột Phá Cực Hạn I (Lv.50)",
+        },
+        {
+            "from_cap": 50,
+            "to_cap": 55,
+            "min_level": 50,
+            "min_stars": 4,
+            "cost_gold": 2_500_000,
+            "cost_food": 650_000,
+            "title_vi": "Đột Phá Cực Hạn II (Lv.55)",
+        },
+    ),
+    "H": (
+        {
+            "from_cap": 50,
+            "to_cap": 55,
+            "min_level": 50,
+            "min_stars": 2,
+            "cost_gold": 1_000_000,
+            "cost_food": 300_000,
+            "title_vi": "Đột Phá Cực Hạn I (Lv.55)",
+        },
+        {
+            "from_cap": 55,
+            "to_cap": 60,
+            "min_level": 55,
+            "min_stars": 4,
+            "cost_gold": 3_200_000,
+            "cost_food": 850_000,
+            "title_vi": "Đột Phá Cực Hạn II (Lv.60)",
+        },
+    ),
+}
+
+
+def get_rarity_base_level_cap(rarity: str) -> int:
+    return int(RARITY_BASE_LEVEL_CAP.get(str(rarity), 20))
+
+
+def get_rarity_max_level_cap(rarity: str) -> int:
+    r = str(rarity)
+    base = get_rarity_base_level_cap(r)
+    if r not in LIMIT_BREAK_ELIGIBLE_RARITIES:
+        return base
+    return min(MAX_LEVEL, base + 10)
+
+
+def get_limit_break_stages_for_rarity(rarity: str) -> tuple[dict[str, Any], ...]:
+    return LIMIT_BREAK_STAGES_BY_RARITY.get(str(rarity), ())
+
+
+def get_effective_level_cap(rarity: str, db_level_cap: int | None = None) -> int:
+    """
+    Compute effective level cap for a dragon given its rarity and stored DB `level_cap`:
+    - C/R/VR/E: strictly locked at 20/25/30/35 (cannot Limit Break even if legacy DB stored 40).
+    - L/M/H: starts at 40/45/50 and scales up to 50/55/60 via Limit Break.
+    """
+    r = str(rarity)
+    base = get_rarity_base_level_cap(r)
+    if r not in LIMIT_BREAK_ELIGIBLE_RARITIES:
+        return base
+    hard_max = get_rarity_max_level_cap(r)
+    stored = int(db_level_cap or base)
+    return max(base, min(hard_max, stored))
 
 
 class HabitatSpec(BaseModel):

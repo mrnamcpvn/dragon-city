@@ -9,7 +9,7 @@ from fastapi.responses import JSONResponse
 
 from bot.config import settings
 from bot.db.schema import open_db
-from bot.engine.catalog import MAX_BASE_LEVEL, RARITY_META, calc_stats, load_catalog
+from bot.engine.catalog import MAX_BASE_LEVEL, RARITY_META, calc_stats, get_effective_level_cap, load_catalog
 from bot.engine.collection_engine import (
     claim_collection_reward,
     format_collection_rewards,
@@ -113,7 +113,7 @@ async def api_portal_dragon_inspect(request: Request, dragon_uid: str) -> JSONRe
 
         sp = catalog.dragons[str(drow["species_id"])]
         lv = int(drow["level"])
-        lcap = max(MAX_BASE_LEVEL, int(drow["level_cap"] or MAX_BASE_LEVEL))
+        lcap = get_effective_level_cap(sp.rarity, drow["level_cap"])
         st = int(drow["stars"])
         rmeta = RARITY_META[sp.rarity]
 
@@ -212,7 +212,7 @@ async def api_portal_dragon_inspect(request: Request, dragon_uid: str) -> JSONRe
             }
             for m in RANK_MAJOR_TIERS
         ]
-        level_break = get_level_break_status(lv, lcap, st)
+        level_break = get_level_break_status(lv, lcap, st, rarity=sp.rarity)
 
         perk_bag = await get_player_perks(db, uid)
         equipped_by_type = {str(pk["perk_type"]): dict(pk) for pk in rp["perks"]}

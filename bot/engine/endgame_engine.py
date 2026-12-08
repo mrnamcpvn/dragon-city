@@ -11,8 +11,13 @@ from bot.engine.catalog import (
     ElementCode,
     GameCatalog,
     LEVEL_LIMIT_BREAK_STAGES,
+    LIMIT_BREAK_ELIGIBLE_RARITIES,
     MAX_BASE_LEVEL,
     MAX_LEVEL,
+    get_effective_level_cap,
+    get_limit_break_stages_for_rarity,
+    get_rarity_base_level_cap,
+    get_rarity_max_level_cap,
 )
 from bot.engine.economy import mutate_currency_in_tx
 from bot.engine.empower_engine import grant_orbs_in_tx
@@ -622,17 +627,37 @@ async def buy_gold_vault_item(
 
 # ==================== 4. DRAGON LEVEL LIMIT BREAK (ĐỘT PHÁ CỰC HẠN LV.40 -> LV.50) ====================
 
-def get_level_break_status(level: int, level_cap: int, stars: int) -> dict[str, Any]:
-    cap = max(MAX_BASE_LEVEL, min(MAX_LEVEL, int(level_cap or MAX_BASE_LEVEL)))
-    nxt = next((st for st in LEVEL_LIMIT_BREAK_STAGES if int(st["from_cap"]) == cap), None)
-    if nxt is None:
+def get_level_break_status(
+    level: int,
+    level_cap: int,
+    stars: int,
+    rarity: str = "L",
+) -> dict[str, Any]:
+    r = str(rarity or "L")
+    cap = get_effective_level_cap(r, level_cap)
+    max_possible = get_rarity_max_level_cap(r)
+    if r not in LIMIT_BREAK_ELIGIBLE_RARITIES:
         return {
             "level_cap": cap,
-            "max_possible_level": MAX_LEVEL,
+            "max_possible_level": max_possible,
+            "eligible_rarity": False,
             "is_max_cap": True,
             "next_stage": None,
             "can_break": False,
-            "block_reason": "Đã đạt trần tối đa Lv.50",
+            "block_reason": f"Đột Phá Cực Hạn chỉ áp dụng cho rồng bậc L trở lên (rồng bậc {r} tối đa Lv.{cap})",
+        }
+
+    stages = get_limit_break_stages_for_rarity(r)
+    nxt = next((st for st in stages if int(st["from_cap"]) == cap), None)
+    if nxt is None:
+        return {
+            "level_cap": cap,
+            "max_possible_level": max_possible,
+            "eligible_rarity": True,
+            "is_max_cap": True,
+            "next_stage": None,
+            "can_break": False,
+            "block_reason": f"Đã đạt trần tối đa Lv.{max_possible}",
         }
 
     reasons: list[str] = []
@@ -643,7 +668,8 @@ def get_level_break_status(level: int, level_cap: int, stars: int) -> dict[str, 
 
     return {
         "level_cap": cap,
-        "max_possible_level": MAX_LEVEL,
+        "max_possible_level": max_possible,
+        "eligible_rarity": True,
         "is_max_cap": False,
         "next_stage": dict(nxt),
         "can_break": len(reasons) == 0,
@@ -658,7 +684,7 @@ async def limit_break_dragon(
     dragon_uid: str,
     now: int | None = None,
 ) -> dict[str, Any]:
-    """Unlock a dragon's level ceiling from Lv.40 -> Lv.45 -> Lv.50 using Gold + Food + Stars."""
+    """Unlock a Legendary/Mythic/Heroic dragon's level ceiling (+5/+10) using Gold + Food + Stars."""
     ts = int(now if now is not None else time.time())
     await db.execute("BEGIN IMMEDIATE")
     try:
@@ -670,12 +696,19 @@ async def limit_break_dragon(
         if row is None:
             raise ValueError("Không tìm thấy con rồng này thuộc sở hữu của bạn.")
 
+        sp = catalog.dragons[str(row["species_id"])]
+        if sp.rarity not in LIMIT_BREAK_ELIGIBLE_RARITIES:
+            base_cap = get_rarity_base_level_cap(sp.rarity)
+            raise ValueError(
+                f"Mở trần cấp độ (Đột Phá Cực Hạn) chỉ áp dụng cho rồng bậc L trở lên! Rồng bậc {sp.rarity} tối đa Lv.{base_cap}."
+            )
+
         lv = int(row["level"])
         st = int(row["stars"])
-        old_cap = max(MAX_BASE_LEVEL, int(row["level_cap"] or MAX_BASE_LEVEL))
-        info = get_level_break_status(lv, old_cap, st)
+        old_cap = get_effective_level_cap(sp.rarity, row["level_cap"])
+        info = get_level_break_status(lv, old_cap, st, rarity=sp.rarity)
         if info["is_max_cap"] or info["next_stage"] is None:
-            raise ValueError(f"Rồng này đã mở khóa trần tối đa Lv.{MAX_LEVEL} rồi!")
+            raise ValueError(f"Rồng này đã mở khóa trần tối đa Lv.{info['max_possible_level']} rồi!")
         if not info["can_break"]:
             raise ValueError(f"Chưa đủ điều kiện Đột Phá Cực Hạn: {info['block_reason']}!")
 
