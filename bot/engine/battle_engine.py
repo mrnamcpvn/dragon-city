@@ -91,6 +91,7 @@ class BattleState:
     winner_side: int | None = None
     logs: list[str] = field(default_factory=list)
     last_hit: dict[str, Any] = field(default_factory=dict)
+    turn_events: list[dict[str, Any]] = field(default_factory=list)
 
     def active_unit(self, side: int) -> CombatUnit:
         return self.p1_team[self.p1_active] if side == 1 else self.p2_team[self.p2_active]
@@ -242,7 +243,16 @@ def _effective_spd(catalog: GameCatalog, unit: CombatUnit) -> int:
     return int(round(spd))
 
 
-def _check_threshold_passive(catalog: GameCatalog, unit: CombatUnit, rule: ArenaRule, logs: list[str], opponent: CombatUnit | None = None) -> None:
+def _check_threshold_passive(
+    catalog: GameCatalog,
+    unit: CombatUnit,
+    rule: ArenaRule,
+    logs: list[str],
+    opponent: CombatUnit | None = None,
+    state: BattleState | None = None,
+    side: int | None = None,
+    unit_idx: int | None = None,
+) -> None:
     if not unit.passive_id or not unit.alive:
         return
     pa = catalog.passives[unit.passive_id]
@@ -256,16 +266,45 @@ def _check_threshold_passive(catalog: GameCatalog, unit: CombatUnit, rule: Arena
             for k in [k for k in unit.statuses if not k.startswith("buff_")]:
                 unit.statuses.pop(k, None)
         if "rewind_to_pct" in pa.params:
+            before_hp = unit.hp
             if not rule.disable_shields_and_heals:
                 target_hp = int(round(unit.max_hp * float(pa.params["rewind_to_pct"])))
                 unit.hp = max(unit.hp, target_hp)
             logs.append(f"⏳ [{pa.name_vi}] {unit.name_vi} tua ngược thời gian về {unit.hp:,} HP và thanh tẩy debuff!")
+            if state is not None and side is not None:
+                state.turn_events.append(
+                    {
+                        "kind": "passive_trigger",
+                        "side": side,
+                        "unit_idx": int(unit_idx or 0),
+                        "unit_name": unit.name_vi,
+                        "passive_name": pa.name_vi,
+                        "effect": "rewind",
+                        "amount": max(0, unit.hp - before_hp),
+                        "hp_after": int(unit.hp),
+                        "max_hp": int(unit.max_hp),
+                    }
+                )
         elif "heal_pct" in pa.params:
             healed = _heal_unit(catalog, unit, int(round(unit.max_hp * float(pa.params["heal_pct"]))), rule, opponent)
             logs.append(f"🔥 [{pa.name_vi}] {unit.name_vi} kích hoạt nội tại, hồi +{healed:,} HP và xóa debuff!")
+            if state is not None and side is not None:
+                state.turn_events.append(
+                    {
+                        "kind": "passive_trigger",
+                        "side": side,
+                        "unit_idx": int(unit_idx or 0),
+                        "unit_name": unit.name_vi,
+                        "passive_name": pa.name_vi,
+                        "effect": "heal",
+                        "amount": int(healed),
+                        "hp_after": int(unit.hp),
+                        "max_hp": int(unit.max_hp),
+                    }
+                )
 
 
-def _try_phoenix_perk_revive(state: BattleState, unit: CombatUnit) -> bool:
+def _try_phoenix_perk_revive(state: BattleState, unit: CombatUnit, side: int | None = None, unit_idx: int | None = None) -> bool:
     """Trigger equipped Phoenix Perk once per battle upon KO (revives with 15%/22%/30% Max HP & cleanses debuffs)."""
     if unit.alive or unit.phoenix_used or unit.phoenix_revive_pct <= 0.0:
         return False
@@ -275,6 +314,20 @@ def _try_phoenix_perk_revive(state: BattleState, unit: CombatUnit) -> bool:
     for k in [k for k in unit.statuses if not k.startswith("buff_")]:
         unit.statuses.pop(k, None)
     state.logs.append(f"🔥 [Ngọc Phượng Hoàng] **{unit.name_vi}** bùng cháy hồi sinh với {rev_hp:,} HP!")
+    if side is not None:
+        state.turn_events.append(
+            {
+                "kind": "passive_trigger",
+                "side": side,
+                "unit_idx": int(unit_idx if unit_idx is not None else (state.p1_active if side == 1 else state.p2_active)),
+                "unit_name": unit.name_vi,
+                "passive_name": "Ngọc Phượng Hoàng",
+                "effect": "phoenix_revive",
+                "amount": int(rev_hp),
+                "hp_after": int(unit.hp),
+                "max_hp": int(unit.max_hp),
+            }
+        )
     return True
 
 
@@ -292,12 +345,39 @@ def _check_on_ko_passive(catalog: GameCatalog, state: BattleState, def_side: int
             dead_ally.hp = rev_hp
             dead_ally.statuses.clear()
             state.logs.append(f"👼 [{pa.name_vi}] {fallen.name_vi} hồi sinh {dead_ally.name_vi} với {rev_hp:,} HP!")
+            dead_idx = team.index(dead_ally)
+            state.turn_events.append(
+                {
+                    "kind": "passive_trigger",
+                    "side": def_side,
+                    "unit_idx": dead_idx,
+                    "unit_name": dead_ally.name_vi,
+                    "passive_name": pa.name_vi,
+                    "effect": "redemption_revive",
+                    "amount": int(rev_hp),
+                    "hp_after": int(dead_ally.hp),
+                    "max_hp": int(dead_ally.max_hp),
+                }
+            )
         else:
             alive_allies = [u for u in team if u.alive and u is not fallen]
             if alive_allies:
                 lowest = min(alive_allies, key=lambda u: u.hp / max(1, u.max_hp))
                 h = _heal_unit(catalog, lowest, int(round(lowest.max_hp * float(pa.params.get("fallback_heal_pct", 0.30)))), rule)
                 state.logs.append(f"👼 [{pa.name_vi}] {fallen.name_vi} chúc phúc hồi +{h:,} HP cho {lowest.name_vi}!")
+                state.turn_events.append(
+                    {
+                        "kind": "passive_trigger",
+                        "side": def_side,
+                        "unit_idx": team.index(lowest),
+                        "unit_name": lowest.name_vi,
+                        "passive_name": pa.name_vi,
+                        "effect": "heal",
+                        "amount": int(h),
+                        "hp_after": int(lowest.hp),
+                        "max_hp": int(lowest.max_hp),
+                    }
+                )
 
     elif pa.hook == "heroic_karma_vip" and fallen.passive_triggers < 1 and not rule.disable_shields_and_heals:
         fallen.passive_triggers += 1
@@ -306,9 +386,30 @@ def _check_on_ko_passive(catalog: GameCatalog, state: BattleState, def_side: int
             sh = int(round(nxt_ally.max_hp * float(pa.params.get("ko_ally_shield_pct", 0.20))))
             nxt_ally.shield += sh
             state.logs.append(f"☯️ [{pa.name_vi}] {fallen.name_vi} truyền Khiên +{sh:,} HP cho {nxt_ally.name_vi}!")
+            state.turn_events.append(
+                {
+                    "kind": "passive_trigger",
+                    "side": def_side,
+                    "unit_idx": team.index(nxt_ally),
+                    "unit_name": nxt_ally.name_vi,
+                    "passive_name": pa.name_vi,
+                    "effect": "ally_shield",
+                    "amount": int(sh),
+                    "shield_after": int(nxt_ally.shield),
+                }
+            )
 
 
-def _tick_end_of_turn(catalog: GameCatalog, unit: CombatUnit, rule: ArenaRule, logs: list[str], opponent: CombatUnit | None = None) -> None:
+def _tick_end_of_turn(
+    catalog: GameCatalog,
+    unit: CombatUnit,
+    rule: ArenaRule,
+    logs: list[str],
+    opponent: CombatUnit | None = None,
+    state: BattleState | None = None,
+    side: int | None = None,
+    unit_idx: int | None = None,
+) -> None:
     if not unit.alive:
         return
     unit.turns_on_field += 1
@@ -325,6 +426,21 @@ def _tick_end_of_turn(catalog: GameCatalog, unit: CombatUnit, rule: ArenaRule, l
             dmg = max(1, int(round(eff_hp_base * unit.statuses[dot_key]["pct"] * dot_mult)))
             unit.hp = max(0, unit.hp - dmg)
             logs.append(f"{label}: {unit.name_vi} mất {dmg:,} HP!")
+            if state is not None and side is not None:
+                state.turn_events.append(
+                    {
+                        "kind": "dot_tick",
+                        "side": side,
+                        "unit_idx": int(unit_idx or 0),
+                        "unit_name": unit.name_vi,
+                        "status": dot_key,
+                        "label": label,
+                        "damage": int(dmg),
+                        "hp_after": int(unit.hp),
+                        "max_hp": int(unit.max_hp),
+                        "ko": not unit.alive,
+                    }
+                )
 
     if unit.alive and unit.passive_id:
         pa = catalog.passives[unit.passive_id]
@@ -332,6 +448,19 @@ def _tick_end_of_turn(catalog: GameCatalog, unit: CombatUnit, rule: ArenaRule, l
             healed = _heal_unit(catalog, unit, int(round(unit.max_hp * float(pa.params.get("heal_pct", 0.06)))), rule, opponent)
             if healed > 0:
                 logs.append(f"🌿 [{pa.name_vi}] {unit.name_vi} tự hồi +{healed:,} HP!")
+                if state is not None and side is not None:
+                    state.turn_events.append(
+                        {
+                            "kind": "regen_tick",
+                            "side": side,
+                            "unit_idx": int(unit_idx or 0),
+                            "unit_name": unit.name_vi,
+                            "passive_name": pa.name_vi,
+                            "amount": int(healed),
+                            "hp_after": int(unit.hp),
+                            "max_hp": int(unit.max_hp),
+                        }
+                    )
 
     for k in list(unit.statuses.keys()):
         unit.statuses[k]["turns"] -= 1
@@ -354,6 +483,15 @@ def _auto_swap_if_ko(state: BattleState, side: int, logs: list[str]) -> bool:
     else:
         state.p2_active = nxt
     logs.append(f"🔄 {team[nxt].name_vi} xung trận thay thế!")
+    state.turn_events.append(
+        {
+            "kind": "ko_swap",
+            "side": side,
+            "from_idx": int(cur_idx),
+            "to_idx": int(nxt),
+            "unit_name": team[nxt].name_vi,
+        }
+    )
     return True
 
 
@@ -402,6 +540,8 @@ def _execute_single_attack(
     rng: random.Random,
 ) -> None:
     def_side = 2 if atk_side == 1 else 1
+    atk_idx = state.p1_active if atk_side == 1 else state.p2_active
+    def_idx = state.p2_active if atk_side == 1 else state.p1_active
     attacker = state.active_unit(atk_side)
     defender = state.active_unit(def_side)
     if not attacker.alive or not defender.alive:
@@ -416,12 +556,32 @@ def _execute_single_attack(
             else:
                 state.p2_active = target_idx
             state.logs.append(f"🔄 Đội {atk_side} đổi sang **{team[target_idx].name_vi}**!")
+            state.turn_events.append(
+                {
+                    "kind": "swap",
+                    "side": atk_side,
+                    "from_idx": int(atk_idx),
+                    "to_idx": int(target_idx),
+                    "unit_name": team[target_idx].name_vi,
+                    "auto": False,
+                }
+            )
         return
 
     for cc_key, cc_lbl in (("stun", "💫 Choáng"), ("freeze", "❄️ Đóng Băng"), ("stasis", "⏳ Đình Trệ")):
         if cc_key in attacker.statuses:
             attacker.statuses.pop(cc_key, None)
             state.logs.append(f"{cc_lbl}: **{attacker.name_vi}** bị khống chế, mất lượt!")
+            state.turn_events.append(
+                {
+                    "kind": "cc_skip",
+                    "side": atk_side,
+                    "unit_idx": int(atk_idx),
+                    "unit_name": attacker.name_vi,
+                    "status": cc_key,
+                    "label": cc_lbl,
+                }
+            )
             return
 
     avail = attacker.available_skills()
@@ -434,11 +594,28 @@ def _execute_single_attack(
         req_skill = action.get("skill_id")
         skill_id = req_skill if req_skill in (attacker.unlocked_skills() or fallback) else fallback[0]
     sk = catalog.skills[skill_id]
+    el_spec = catalog.elements[sk.element]
     if sk.cooldown > 0:
         attacker.cooldowns[skill_id] = sk.cooldown + 1
 
     if "blind" in attacker.statuses and rng.random() < attacker.statuses["blind"]["pct"]:
         state.logs.append(f"☀️ **{attacker.name_vi}** bị Chói Lòa nên đánh hụt **{sk.name_vi}**!")
+        state.turn_events.append(
+            {
+                "kind": "miss",
+                "atk_side": atk_side,
+                "def_side": def_side,
+                "atk_idx": int(atk_idx),
+                "def_idx": int(def_idx),
+                "unit_name": attacker.name_vi,
+                "skill_id": sk.id,
+                "skill_name": sk.name_vi,
+                "element": sk.element,
+                "element_color": el_spec.color,
+                "element_emoji": el_spec.emoji,
+                "reason": "blind",
+            }
+        )
         attacker.first_turn_done = True
         return
 
@@ -451,14 +628,34 @@ def _execute_single_attack(
         dpa = catalog.passives[defender.passive_id]
         if dpa.hook in ("karma_dodge", "heroic_karma_vip"):
             if rng.random() < float(dpa.params.get("dodge_chance", 0.25)):
+                karma_on = False
                 if float(dpa.params.get("charge_mult", 1.0)) > 1.0:
                     defender.karma_charged = True
+                    karma_on = True
                     state.logs.append(
                         f"☯️ [{dpa.name_vi}] **{defender.name_vi}** né hoàn toàn **{sk.name_vi}** và nạp Nghiệp Lực x2.0!"
                     )
                 else:
                     state.logs.append(f"💨 [{dpa.name_vi}] **{defender.name_vi}** né hoàn toàn **{sk.name_vi}**!")
                 state.last_hit = {"atk_side": atk_side, "skill_name": sk.name_vi, "damage": 0, "elem_mult": 1.0, "blocked": True}
+                state.turn_events.append(
+                    {
+                        "kind": "dodge",
+                        "atk_side": atk_side,
+                        "def_side": def_side,
+                        "atk_idx": int(atk_idx),
+                        "def_idx": int(def_idx),
+                        "attacker_name": attacker.name_vi,
+                        "defender_name": defender.name_vi,
+                        "skill_id": sk.id,
+                        "skill_name": sk.name_vi,
+                        "element": sk.element,
+                        "element_color": el_spec.color,
+                        "element_emoji": el_spec.emoji,
+                        "karma_charged": karma_on,
+                        "passive_name": dpa.name_vi,
+                    }
+                )
                 attacker.first_turn_done = True
                 return
 
@@ -564,6 +761,9 @@ def _execute_single_attack(
 
     final_dmg = max(1, int(round(dmg)))
     blocked_by_titan = False
+    executed_flag = False
+    reflect_dmg = 0
+    shield_absorbed = 0
 
     if defender.titan_shield_active:
         defender.titan_shield_active = False
@@ -575,6 +775,7 @@ def _execute_single_attack(
             refl_pct = float(dpa.params.get("break_reflect_atk_pct", 0.0))
             if refl_pct > 0:
                 refl = max(1, int(round(defender.atk * refl_pct)))
+                reflect_dmg = refl
                 attacker.hp = max(0, attacker.hp - refl)
                 state.logs.append(f"💥 Khiên vỡ phản ngược **{refl:,}** sát thương lên {attacker.name_vi}!")
             if dpa.params.get("break_freeze_chance") and rng.random() < float(dpa.params["break_freeze_chance"]):
@@ -587,6 +788,7 @@ def _execute_single_attack(
         hp_dmg = final_dmg
         if defender.shield > 0 and not pierce_shield:
             absorbed = min(defender.shield, hp_dmg)
+            shield_absorbed = int(absorbed)
             defender.shield -= absorbed
             hp_dmg -= absorbed
         pre_ratio = defender.hp / max(1, defender.max_hp)
@@ -596,6 +798,7 @@ def _execute_single_attack(
         for eff in sk.effects:
             if eff.get("type") == "execute_below" and defender.alive and (defender.hp / max(1, defender.max_hp)) < float(eff["threshold"]):
                 defender.hp = 0
+                executed_flag = True
                 state.logs.append(f"💀 **{sk.name_vi}** hành quyết ngay **{defender.name_vi}**!")
 
         if defender.hp == 0 and pre_ratio > 0.20 and defender.passive_id:
@@ -623,6 +826,10 @@ def _execute_single_attack(
         "bloodline_crit": bloodline_crit,
     }
 
+    atk_healed_total = 0
+    atk_shield_gained = 0
+    effects_applied: list[str] = []
+
     if elem_mult >= 2.0 and attacker.passive_id:
         apa = catalog.passives[attacker.passive_id]
         if apa.hook == "on_elemental_crit":
@@ -636,10 +843,12 @@ def _execute_single_attack(
         if apa.hook in ("passive_lifesteal", "corrupted_hybrid"):
             healed = _heal_unit(catalog, attacker, int(round(final_dmg * float(apa.params.get("lifesteal_pct", 0.15)))), rule, defender)
             if healed > 0:
+                atk_healed_total += healed
                 state.logs.append(f"🩸 [{apa.name_vi}] {attacker.name_vi} hút +{healed:,} HP!")
         elif apa.hook == "on_attack_random_debuff" and defender.alive and rng.random() < float(apa.params.get("chance", 0.25)):
             pick = rng.choice(("burn", "poison", "debuff_atk", "debuff_spd"))
             defender.statuses[pick] = {"pct": 0.10, "turns": 2}
+            effects_applied.append(pick)
 
     for eff in sk.effects:
         et = eff.get("type")
@@ -655,28 +864,38 @@ def _execute_single_attack(
                         state.logs.append(f"👑 [{dpa.name_vi}] {defender.name_vi} miễn nhiễm khống chế!")
                         continue
                 defender.statuses[et] = {"pct": float(eff.get("pct", 0.0)), "turns": int(eff.get("turns", 1))}
+                effects_applied.append(et)
         elif et == "random_debuff" and defender.alive and not blocked_by_titan:
             pick = rng.choice(("burn", "poison", "debuff_atk", "debuff_spd"))
             defender.statuses[pick] = {"pct": 0.10, "turns": int(eff.get("turns", 2))}
+            effects_applied.append(pick)
         elif et in ("buff_atk", "buff_spd", "buff_dr"):
             attacker.statuses[et] = {"pct": float(eff.get("pct", 0.15)), "turns": int(eff.get("turns", 2))}
+            effects_applied.append(et)
         elif et == "shield_self" and not rule.disable_shields_and_heals:
-            attacker.shield += int(round(attacker.max_hp * float(eff["pct"])))
+            gain_sh = int(round(attacker.max_hp * float(eff["pct"])))
+            attacker.shield += gain_sh
+            atk_shield_gained += gain_sh
+            effects_applied.append("shield_self")
         elif et == "heal_self":
-            _heal_unit(catalog, attacker, int(round(attacker.max_hp * float(eff["pct"]))), rule, defender)
+            atk_healed_total += _heal_unit(catalog, attacker, int(round(attacker.max_hp * float(eff["pct"]))), rule, defender)
         elif et == "heal_team":
             for ally in state.team(atk_side):
-                _heal_unit(catalog, ally, int(round(ally.max_hp * float(eff["pct"]))), rule, defender)
+                h_ally = _heal_unit(catalog, ally, int(round(ally.max_hp * float(eff["pct"]))), rule, defender)
+                if ally is attacker:
+                    atk_healed_total += h_ally
         elif et == "lifesteal" and not blocked_by_titan and final_dmg > 0:
-            _heal_unit(catalog, attacker, int(round(final_dmg * float(eff["pct"]))), rule, defender)
+            atk_healed_total += _heal_unit(catalog, attacker, int(round(final_dmg * float(eff["pct"]))), rule, defender)
         elif et == "splash_bench" and not blocked_by_titan and final_dmg > 0:
             splash = max(1, int(round(final_dmg * float(eff["pct"]))))
             for idx, enemy in enumerate(state.team(def_side)):
                 if idx != (state.p2_active if def_side == 2 else state.p1_active) and enemy.alive:
                     enemy.hp = max(1, enemy.hp - splash)
+            effects_applied.append("splash_bench")
         elif et == "cleanse_self":
             for k in [k for k in attacker.statuses if not k.startswith("buff_")]:
                 attacker.statuses.pop(k, None)
+            effects_applied.append("cleanse_self")
         elif et == "dispel_enemy":
             for k in [k for k in defender.statuses if k.startswith("buff_")][: int(eff.get("count", 1))]:
                 defender.statuses.pop(k, None)
@@ -690,21 +909,73 @@ def _execute_single_attack(
         elif et == "priority_next_turn":
             attacker.priority_next_turn = True
 
+    state.turn_events.append(
+        {
+            "kind": "attack",
+            "atk_side": atk_side,
+            "def_side": def_side,
+            "atk_idx": int(atk_idx),
+            "def_idx": int(def_idx),
+            "attacker_name": attacker.name_vi,
+            "defender_name": defender.name_vi,
+            "skill_id": sk.id,
+            "skill_name": sk.name_vi,
+            "skill_power": int(round(power_eff)),
+            "element": sk.element,
+            "element_name": el_spec.name_vi,
+            "element_color": el_spec.color,
+            "element_emoji": el_spec.emoji,
+            "damage": int(final_dmg),
+            "shield_absorbed": int(shield_absorbed),
+            "reflect_dmg": int(reflect_dmg),
+            "elem_mult": round(float(elem_mult), 2),
+            "bloodline_crit": bool(bloodline_crit),
+            "karma_fired": bool(karma_fired),
+            "blocked_by_titan": bool(blocked_by_titan),
+            "executed": bool(executed_flag),
+            "healed": int(atk_healed_total),
+            "shield_gained": int(atk_shield_gained),
+            "effects_applied": effects_applied,
+            "atk_hp_after": int(attacker.hp),
+            "atk_max_hp": int(attacker.max_hp),
+            "atk_shield_after": int(attacker.shield),
+            "def_hp_after": int(defender.hp),
+            "def_max_hp": int(defender.max_hp),
+            "def_shield_after": int(defender.shield),
+            "def_titan_after": bool(defender.titan_shield_active),
+            "def_ko": not defender.alive,
+        }
+    )
+
     attacker.first_turn_done = True
-    _check_threshold_passive(catalog, defender, rule, state.logs, opponent=attacker)
+    _check_threshold_passive(catalog, defender, rule, state.logs, opponent=attacker, state=state, side=def_side, unit_idx=def_idx)
 
     if not defender.alive:
-        _try_phoenix_perk_revive(state, defender)
+        _try_phoenix_perk_revive(state, defender, side=def_side, unit_idx=def_idx)
     if not attacker.alive:
-        _try_phoenix_perk_revive(state, attacker)
+        _try_phoenix_perk_revive(state, attacker, side=atk_side, unit_idx=atk_idx)
 
     if not defender.alive:
         # On-kill passive (Dread Corsair)
         if attacker.alive and attacker.passive_id:
             apa = catalog.passives[attacker.passive_id]
             if apa.hook == "on_kill_heal":
-                _heal_unit(catalog, attacker, int(round(attacker.max_hp * float(apa.params.get("heal_pct", 0.25)))), rule)
+                h_kill = _heal_unit(catalog, attacker, int(round(attacker.max_hp * float(apa.params.get("heal_pct", 0.25)))), rule)
                 attacker.statuses["buff_atk"] = {"pct": float(apa.params.get("atk_pct", 0.15)), "turns": 2}
+                if h_kill > 0:
+                    state.turn_events.append(
+                        {
+                            "kind": "passive_trigger",
+                            "side": atk_side,
+                            "unit_idx": int(atk_idx),
+                            "unit_name": attacker.name_vi,
+                            "passive_name": apa.name_vi,
+                            "effect": "heal",
+                            "amount": int(h_kill),
+                            "hp_after": int(attacker.hp),
+                            "max_hp": int(attacker.max_hp),
+                        }
+                    )
         # On-KO passive (Redemption revive / High Master Karma ally shield!)
         _check_on_ko_passive(catalog, state, def_side, defender, rule)
 
@@ -718,6 +989,7 @@ def execute_battle_turn(
 ) -> BattleState:
     if state.winner_side is not None:
         return state
+    state.turn_events.clear()
     rule = RULES_BY_ID[state.rule_id]
     rand = rng or random.Random()
     act2 = p2_action or choose_ai_action(catalog, state, side=2)
@@ -768,9 +1040,10 @@ def execute_battle_turn(
             if side in ko_swapped_sides:
                 continue
             opp = state.active_unit(2 if side == 1 else 1)
-            _tick_end_of_turn(catalog, state.active_unit(side), rule, state.logs, opponent=opp)
+            cur_u_idx = state.p1_active if side == 1 else state.p2_active
+            _tick_end_of_turn(catalog, state.active_unit(side), rule, state.logs, opponent=opp, state=state, side=side, unit_idx=cur_u_idx)
             if not state.active_unit(side).alive:
-                _try_phoenix_perk_revive(state, state.active_unit(side))
+                _try_phoenix_perk_revive(state, state.active_unit(side), side=side, unit_idx=cur_u_idx)
             if not state.active_unit(side).alive:
                 _check_on_ko_passive(catalog, state, side, state.active_unit(side), rule)
             if not _auto_swap_if_ko(state, side, state.logs):

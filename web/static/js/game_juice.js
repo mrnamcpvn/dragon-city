@@ -176,6 +176,46 @@
         case 'error':
           tone(ctx, 210, 0.14, 'sawtooth', 0.045, 0, 145);
           break;
+        case 'card_deal':
+          tone(ctx, 320, 0.06, 'triangle', 0.045, 0, 680);
+          tone(ctx, 920, 0.04, 'sine', 0.03, 0.015, 520);
+          break;
+        case 'card_hover':
+          tone(ctx, 760, 0.032, 'sine', 0.025, 0, 940);
+          break;
+        case 'card_play':
+          tone(ctx, 190, 0.085, 'triangle', 0.08, 0, 110);
+          tone(ctx, 520, 0.11, 'sine', 0.055, 0.02, 880);
+          break;
+        case 'shield_break':
+          tone(ctx, 1480, 0.09, 'sawtooth', 0.06, 0, 620);
+          tone(ctx, 2240, 0.14, 'triangle', 0.055, 0.025, 980);
+          tone(ctx, 320, 0.16, 'sine', 0.07, 0.04, 120);
+          break;
+        case 'dodge':
+          tone(ctx, 480, 0.12, 'sine', 0.05, 0, 1120);
+          tone(ctx, 960, 0.09, 'triangle', 0.035, 0.04, 1480);
+          break;
+        case 'heal':
+          [523.25, 659.25, 783.99, 1046.5].forEach((f, i) =>
+            tone(ctx, f, 0.19, 'sine', 0.05, i * 0.045)
+          );
+          break;
+        case 'ko_shatter':
+          tone(ctx, 130, 0.28, 'sawtooth', 0.095, 0, 42);
+          tone(ctx, 420, 0.18, 'triangle', 0.065, 0.03, 95);
+          tone(ctx, 1260, 0.14, 'sine', 0.045, 0.06, 340);
+          break;
+        case 'victory':
+          [392, 523.25, 659.25, 783.99, 1046.5].forEach((f, i) =>
+            tone(ctx, f, 0.32, i % 2 === 0 ? 'triangle' : 'sine', 0.075, i * 0.075)
+          );
+          break;
+        case 'defeat':
+          [392, 349.23, 311.13, 261.63].forEach((f, i) =>
+            tone(ctx, f, 0.34, 'triangle', 0.06, i * 0.11, f * 0.94)
+          );
+          break;
       }
     },
   };

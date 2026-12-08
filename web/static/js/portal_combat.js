@@ -12,6 +12,9 @@
 
   window.stopBattleReplayTimer = function () {
     if (REPLAY_TIMER) { clearInterval(REPLAY_TIMER); REPLAY_TIMER = null; }
+    if (window.DragonCardBattle && typeof window.DragonCardBattle.close === 'function') {
+      window.DragonCardBattle.close(false);
+    }
   };
 
   function renderAuthGate() {
@@ -62,6 +65,11 @@
   // ==================== CINEMATIC ANIMATED Bo3 / 3v3 BATTLE REPLAY MODAL ====================
 
   window.openBattleReplayModal = function openBattleReplayModal(replay, headline, summaryMsg) {
+    if (window.DragonCardBattle && typeof window.DragonCardBattle.openReplay === 'function') {
+      if (REPLAY_TIMER) { clearInterval(REPLAY_TIMER); REPLAY_TIMER = null; }
+      window.DragonCardBattle.openReplay(replay, headline, summaryMsg);
+      return;
+    }
     if (REPLAY_TIMER) { clearInterval(REPLAY_TIMER); REPLAY_TIMER = null; }
     const bg = document.getElementById('d-modal');
     const body = document.getElementById('d-modal-body');
@@ -393,28 +401,53 @@
       const leadPreview = (leadSq && leadSq.slots) ? leadSq.slots.filter(Boolean) : (ar.team_preview || []);
 
       const teamPedestals = ar.team_ok
-        ? `<div class="arena-formation-pedestals">
-             ${leadPreview.map(d => `
-               <div class="arena-unit-pedestal">
+        ? `<div class="lobby-tcg-hand">
+             ${leadPreview.map(d => {
+               const els = (d.elements || []).slice(0, 3).map(e => `<span class="tcg-el-gem" style="width:16px;height:16px;font-size:9px;background:${esc(e.color || '#475569')};">${esc(e.emoji || '✨')}</span>`).join('');
+               return `
+               <div class="lobby-tcg-card" style="--card-col:${esc(d.rarity_color || '#f6d58e')};">
+                 <div style="display:flex;justify-content:space-between;align-items:center;gap:3px;">
+                   <div style="display:flex;gap:2px;">${els}</div>
+                   <span style="font-size:9.5px;font-weight:900;color:#fde047;">Lv.${d.level}${d.stars ? ' ' + d.stars + '★' : ''}</span>
+                 </div>
                  <img src="${esc(d.sprite)}" alt="${esc(d.name_vi)}" class="${d.is_shiny ? 'shiny-img' : ''}">
-                 <div class="arena-pad-ring"></div>
-                 <div class="arena-unit-tag" title="${esc(d.name_vi)}">${esc(d.name_vi)}</div>
-                 <div style="font-size:10.5px;color:#f6d58e;font-weight:700;margin-top:2px;">Lv.${d.level}${d.stars ? ' ' + d.stars + '★' : ''}</div>
-               </div>`).join('')}
+                 <div class="arena-unit-tag" style="max-width:116px;" title="${esc(d.name_vi)}">${esc(d.name_vi)}</div>
+                 <div class="lobby-tcg-stats">
+                   <span style="color:#fbbf24;">⚔️${fmtNum(d.atk || 0)}</span>
+                   <span style="color:#38bdf8;">⚡${d.spd || 0}</span>
+                 </div>
+               </div>`;
+             }).join('')}
            </div>`
         : `<div style="text-align:center;padding:18px;background:rgba(11,9,20,0.72);border-radius:14px;border:1px solid rgba(251,191,36,0.35);">
              <div style="color:#fbbf24;font-size:13px;margin-bottom:10px;">${esc(ar.team_error)}</div>
              <button class="btn-rpg empower" onclick="autoFixArenaTeam(this)">Auto Xếp Hợp Luật</button>
            </div>`;
 
-      const oppCards = ar.opponents.map(o => `
+      const resumeBannerHtml = ar.active_card_session
+        ? `<div class="tcg-resume-banner">
+             <div>
+               <div style="font-weight:900;color:#fef08a;font-size:14px;">🃏 Bạn có trận Đấu Thẻ Bài đang dở với ${esc(ar.active_card_session.p2_name)}!</div>
+               <div style="font-size:12px;color:#e2e8f0;margin-top:2px;">Tỉ số hiện tại: <b>${ar.active_card_session.p1_wins} - ${ar.active_card_session.p2_wins}</b> • Ván ${ar.active_card_session.round_no}/3</div>
+             </div>
+             <button class="btn-tcg-duel" onclick="resumeCardDuelPortal()">🃏 Tiếp Tục Trận Ngay</button>
+           </div>`
+        : '';
+
+      const oppCards = ar.opponents.map(o => {
+        const oid = esc(o.user_id_str || String(o.user_id));
+        return `
         <div class="opp-card">
           <div>
             <div style="font-family:var(--font-display);font-weight:700;color:#fff;font-size:16px;">${esc(o.username)}</div>
-            <div style="font-size:12px;color:#f6d58e;font-weight:700;">${fmtNum(o.arena_elo)} ELO</div>
+            <div style="font-size:12px;color:#f6d58e;font-weight:700;">🏆 ${fmtNum(o.arena_elo)} ELO</div>
           </div>
-          <button class="btn-rpg empower" onclick="fightArenaPortal('${esc(o.user_id_str || String(o.user_id))}', this)">Thách Đấu</button>
-        </div>`).join('');
+          <div class="opp-card-actions">
+            <button class="btn-tcg-duel" onclick="startCardDuelPortal('${oid}', this)" title="Cầm 4 thẻ kỹ năng &amp; đổi rồng chiến thuật từng lượt">🃏 Đấu Thẻ Bài</button>
+            <button class="btn-sm sec" onclick="fightArenaPortal('${oid}', this)" title="Đánh tự động nhanh trên bàn đấu thẻ bài">⚡ Nhanh</button>
+          </div>
+        </div>`;
+      }).join('');
 
       const slotSelectOpts = (selectedUid) => {
         const emptyOpt = `<option value="">-- Trống --</option>`;
@@ -472,21 +505,22 @@
 
       root.innerHTML = `
         ${topHtml}
+        ${resumeBannerHtml}
         <div class="wg-stage-scene">
           <div class="wg-stage-bg" style="background-image:url('/static/img/world/island_volcanic.webp');"></div>
           <div class="wg-stage-scrim"></div>
           <div class="wg-stage-inner">
             <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:8px;">
               <div>
-                <h2 style="font-family:var(--font-display);font-size:23px;color:#fef0c7;margin:0;">Đấu Trường Bo3 — Luật Tuần ${esc(ar.week_id)}: ${esc(ar.rule_name)}</h2>
-                <div style="font-size:12.5px;color:#d6d0e3;margin-top:3px;">${esc(ar.rule_desc)} • Đánh theo lượt SPD • Hồi lượt: <b style="color:#f6d58e;">${enRegen}</b></div>
+                <h2 style="font-family:var(--font-display);font-size:23px;color:#fef0c7;margin:0;">🃏 Đấu Trường Thẻ Bài Bo3 — Luật Tuần ${esc(ar.week_id)}: ${esc(ar.rule_name)}</h2>
+                <div style="font-size:12.5px;color:#d6d0e3;margin-top:3px;">${esc(ar.rule_desc)} • Đánh Thẻ Kỹ Năng theo lượt SPD • Hồi lượt: <b style="color:#f6d58e;">${enRegen}</b></div>
               </div>
               ${ar.energy.energy < ar.energy.max_energy ? `<button class="wg-cta-glass" onclick="refillArenaPortal(this)">Nạp Đầy Thể Lực (${ar.refill_gems} Gems)</button>` : ''}
             </div>
 
             <div class="arena-versus-stage">
               <div>
-                <div style="text-align:center;font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#6ee7b7;margin-bottom:6px;">Đội Tiên Phong (Ván 1: ${SQUAD_SHORT[MATCH_SQUAD_ORDER[0]]})</div>
+                <div style="text-align:center;font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#6ee7b7;margin-bottom:6px;">Bộ Bài Tiên Phong (Ván 1: ${SQUAD_SHORT[MATCH_SQUAD_ORDER[0]]})</div>
                 ${teamPedestals}
               </div>
 
@@ -499,7 +533,10 @@
                 <div style="font-family:var(--font-display);font-size:18px;color:#fef0c7;">Vệ Binh Đấu Trường</div>
                 <div class="arena-pad-ring enemy" style="margin:2px auto;"></div>
                 <div style="font-size:12px;color:#b6aec4;text-align:center;">Thắng 2/3 ván trước Bot ngang cấp • Không tính ELO &amp; Đua Rồng (chỉ PvP mới tính)</div>
-                <button class="wg-cta-collect" onclick="fightArenaPortal(null, this)">Đấu Bo3 Bot Arena</button>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:4px;">
+                  <button class="btn-tcg-duel" onclick="startCardDuelPortal(null, this)">🃏 Đấu Thẻ Bài Bot</button>
+                  <button class="btn-sm sec" onclick="fightArenaPortal(null, this)">⚡ Đánh Nhanh</button>
+                </div>
               </div>
             </div>
             ${squadsBuilderHtml}
@@ -708,6 +745,35 @@
     burst(btn, '⚡', 10);
     toast(res.message, true);
     await Promise.all([loadPortalCombat(), typeof loadMe === 'function' ? loadMe() : Promise.resolve()]);
+  };
+
+  window.startCardDuelPortal = async function (targetUid, btn) {
+    if (!window.DragonCardBattle || typeof window.DragonCardBattle.openInteractivePvP !== 'function') {
+      return window.fightArenaPortal(targetUid, btn);
+    }
+    if (btn) burst(btn, '🃏', 10);
+    await window.DragonCardBattle.openInteractivePvP({
+      targetUid: targetUid ? String(targetUid) : null,
+      squadOrder: MATCH_SQUAD_ORDER,
+      onClose: () => {
+        Promise.all([loadPortalCombat(), typeof loadMe === 'function' ? loadMe() : Promise.resolve()]);
+      },
+    });
+  };
+
+  window.resumeCardDuelPortal = async function () {
+    const res = await apiJson('/api/portal/me/arena/card_battle/active');
+    if (!res.ok || !res.active || !res.board) {
+      toast('Không tìm thấy trận đấu đang dở.', false);
+      await loadPortalCombat();
+      return;
+    }
+    await window.DragonCardBattle.openInteractivePvP({
+      existingBoard: res.board,
+      onClose: () => {
+        Promise.all([loadPortalCombat(), typeof loadMe === 'function' ? loadMe() : Promise.resolve()]);
+      },
+    });
   };
 
   window.fightArenaPortal = async function (targetUid, btn) {

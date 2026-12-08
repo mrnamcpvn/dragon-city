@@ -66,6 +66,17 @@ from bot.engine.world_boss_engine import (
     claim_world_boss_clear_reward,
     get_world_boss_snapshot,
 )
+from web.card_battle_sessions import (
+    auto_finish_interactive_session,
+    create_interactive_session,
+    get_active_session_for_user,
+    get_session_by_id,
+    run_battle_with_rich_replay,
+    serialize_interactive_board,
+    serialize_unit_meta_rich,
+    snapshot_side_rich,
+    step_interactive_turn,
+)
 from web.routes.portal import _db_path, _get_player_user_id
 
 router = APIRouter()
@@ -83,77 +94,16 @@ def _sprite_url(species_id: str, slug: str, stage: str = "lord") -> str:
 
 
 def _serialize_unit_meta(catalog, u: CombatUnit) -> dict[str, Any]:
-    sp = catalog.dragons[u.species_id]
-    return {
-        "uid": u.uid,
-        "species_id": u.species_id,
-        "name_vi": u.name_vi,
-        "rarity": u.rarity,
-        "rarity_color": RARITY_META[u.rarity]["color"],
-        "level": u.level,
-        "stars": u.stars,
-        "is_shiny": u.is_shiny,
-        "max_hp": u.max_hp,
-        "hp": max(0, u.hp),
-        "atk": u.atk,
-        "spd": u.spd,
-        "titan_shield": bool(u.titan_shield_active),
-        "sprite": _sprite_url(sp.id, sp.slug, "lord"),
-        "elements": [
-            {"emoji": catalog.elements[e].emoji, "name_vi": catalog.elements[e].name_vi, "color": catalog.elements[e].color}
-            for e in u.elements
-        ],
-    }
+    return serialize_unit_meta_rich(catalog, u)
 
 
 def _snapshot_side(team: list[CombatUnit]) -> list[dict[str, Any]]:
-    return [
-        {
-            "hp": max(0, int(u.hp)),
-            "max_hp": int(u.max_hp),
-            "alive": u.alive,
-            "titan_shield": bool(u.titan_shield_active),
-        }
-        for u in team
-    ]
+    return snapshot_side_rich(team)
 
 
 def _run_battle_with_replay(catalog, state: BattleState, rng: random.Random | None = None) -> dict[str, Any]:
-    """Run turn-by-turn auto battle while recording per-turn HP/shield/log frames for Web Replay."""
-    rand = rng or random.Random()
-    initial_p1 = [_serialize_unit_meta(catalog, u) for u in state.p1_team]
-    initial_p2 = [_serialize_unit_meta(catalog, u) for u in state.p2_team]
-    frames: list[dict[str, Any]] = []
-    prev_log_len = len(state.logs)
-
-    while state.winner_side is None:
-        execute_battle_turn(
-            catalog, state, choose_ai_action(catalog, state, 1), choose_ai_action(catalog, state, 2), rng=rand
-        )
-        new_logs = [ln.replace("**", "") for ln in state.logs[prev_log_len:]]
-        prev_log_len = len(state.logs)
-        frames.append(
-            {
-                "turn": len(frames) + 1,
-                "p1_active": int(state.p1_active),
-                "p2_active": int(state.p2_active),
-                "p1": _snapshot_side(state.p1_team),
-                "p2": _snapshot_side(state.p2_team),
-                "logs": new_logs,
-            }
-        )
-
-    return {
-        "match_id": state.match_id,
-        "p1_name": state.p1_name,
-        "p2_name": state.p2_name,
-        "winner_side": state.winner_side,
-        "turns": len(frames),
-        "p1_team": initial_p1,
-        "p2_team": initial_p2,
-        "frames": frames,
-        "logs": [ln.replace("**", "") for ln in state.logs],
-    }
+    """Run turn-by-turn auto battle while recording per-turn HP/shield/statuses/structured events for Web Card Tabletop."""
+    return run_battle_with_rich_replay(catalog, state, rng=rng)
 
 
 def _serialize_existing_battle_replay(catalog, state: BattleState, init_hp_override: list[int] | None = None) -> dict[str, Any]:
@@ -512,11 +462,32 @@ async def api_portal_combat_hub(request: Request) -> JSONResponse:
                         "name_vi": d.get("nickname") or catalog.dragons[d["species_id"]].name_vi,
                         "level": int(d["level"]),
                         "stars": int(d["stars"]),
+                        "rarity": d["rarity"],
+                        "rarity_color": RARITY_META[d["rarity"]]["color"],
+                        "is_shiny": bool(d["is_shiny"]),
+                        "atk": int(d["stats"]["atk"]),
+                        "hp": int(d["stats"]["hp"]),
+                        "spd": int(d["stats"]["spd"]),
+                        "elements": [
+                            {"emoji": catalog.elements[e].emoji, "name_vi": catalog.elements[e].name_vi, "color": catalog.elements[e].color}
+                            for e in catalog.dragons[d["species_id"]].elements
+                        ],
                         "sprite": _sprite_url(d["species_id"], catalog.dragons[d["species_id"]].slug, "lord"),
                     }
                     for d in team_preview_src
                 ],
                 "opponents": opponents,
+                "active_card_session": (
+                    {
+                        "session_id": active_sess.session_id,
+                        "p2_name": active_sess.p2_name,
+                        "p1_wins": active_sess.p1_wins,
+                        "p2_wins": active_sess.p2_wins,
+                        "round_no": min(3, active_sess.round_idx + 1),
+                    }
+                    if (active_sess := get_active_session_for_user(uid)) is not None
+                    else None
+                ),
             },
             "dungeons": {"week_id": dg["week_id"], "wings": wings_out},
             "roguelike": {
@@ -682,44 +653,299 @@ async def api_portal_arena_fight(request: Request) -> JSONResponse:
         }
 
         sweep_win = bool(bo3["winner_side"] == 1 and bo3["is_sweep"])
-        settled = await settle_arena_match(
+        settled, msg = await _settle_bo3_match_rewards(
             db,
             match_id=bo3["match_id"],
             week_id=week_id,
             rule_id=rule.rule_id,
-            p1_id=uid,
+            uid=uid,
             p2_id=p2_id,
             winner_side=int(bo3["winner_side"]),
-            state_summary={
-                "bo3": True,
-                "score": f"{bo3['p1_wins']}-{bo3['p2_wins']}",
-                "winner_side": bo3["winner_side"],
-            },
+            p1_wins=int(bo3["p1_wins"]),
+            p2_wins=int(bo3["p2_wins"]),
+            sweep_win=sweep_win,
+            played_uids=played_uids,
             now=ts,
-            sweep_bonus=sweep_win,
         )
-        if bo3["winner_side"] == 1 and not settled.get("already_settled"):
-            if p2_id is not None:
-                await record_race_action(db, uid, "win_arena", amount=1, now=ts)
-            await record_alliance_action(db, uid, "arena_win", amount=1, opponent_user_id=p2_id, now=ts)
-            if played_uids:
-                await record_dragon_kills(db, list(dict.fromkeys(played_uids)), kills_delta=1, now=ts)
-            await record_quest_action(db, uid, "win_arena", amount=1, now=ts)
     except ValueError as exc:
         return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
     finally:
         await db.close()
 
     won = bo3["winner_side"] == 1
+    return JSONResponse({"ok": True, "won": won, "settled": settled, "replay": replay, "message": msg})
+
+
+async def _settle_bo3_match_rewards(
+    db,
+    *,
+    match_id: str,
+    week_id: str,
+    rule_id: str,
+    uid: int,
+    p2_id: int | None,
+    winner_side: int,
+    p1_wins: int,
+    p2_wins: int,
+    sweep_win: bool,
+    played_uids: list[str],
+    now: int,
+) -> tuple[dict[str, Any], str]:
+    settled = await settle_arena_match(
+        db,
+        match_id=match_id,
+        week_id=week_id,
+        rule_id=rule_id,
+        p1_id=uid,
+        p2_id=p2_id,
+        winner_side=winner_side,
+        state_summary={
+            "bo3": True,
+            "score": f"{p1_wins}-{p2_wins}",
+            "winner_side": winner_side,
+        },
+        now=now,
+        sweep_bonus=sweep_win,
+    )
+    if winner_side == 1 and not settled.get("already_settled"):
+        if p2_id is not None:
+            await record_race_action(db, uid, "win_arena", amount=1, now=now)
+        await record_alliance_action(db, uid, "arena_win", amount=1, opponent_user_id=p2_id, now=now)
+        if played_uids:
+            await record_dragon_kills(db, list(dict.fromkeys(played_uids)), kills_delta=1, now=now)
+        await record_quest_action(db, uid, "win_arena", amount=1, now=now)
+
+    won = winner_side == 1
     elo_delta = int(settled.get("p1_elo_after", 1000)) - int(settled.get("p1_elo_before", 1000))
     sign = "+" if elo_delta >= 0 else ""
     elo_tag = f"({sign}{elo_delta} ELO)" if settled.get("is_pvp") else "(Bot Arena: không tính ELO/Đua Rồng)"
     sweep_tag = " • 🔥 +20% Vàng Quét Sạch 2-0!" if sweep_win else ""
     msg = (
-        f"{'🏆 CHIẾN THẮNG' if won else '💀 THẤT BẠI'} Bo3 ({bo3['p1_wins']}-{bo3['p2_wins']}) • "
+        f"{'🏆 CHIẾN THẮNG' if won else '💀 THẤT BẠI'} Bo3 ({p1_wins}-{p2_wins}) • "
         f"{elo_tag} • +{settled.get('gold_reward', 0):,} 🪙 • +{settled.get('food_reward', 0):,} 🍖{sweep_tag}"
     )
-    return JSONResponse({"ok": True, "won": won, "settled": settled, "replay": replay, "message": msg})
+    return settled, msg
+
+
+# ==================== 2B. INTERACTIVE TACTICAL CARD BATTLE Bo3 ====================
+
+
+@router.get("/api/portal/me/arena/card_battle/active")
+async def api_portal_arena_card_battle_active(request: Request) -> JSONResponse:
+    uid = _get_player_user_id(request)
+    if uid is None:
+        return _unauth_json()
+    sess = get_active_session_for_user(uid)
+    if sess is None:
+        return JSONResponse({"ok": True, "active": False, "board": None})
+    catalog = load_catalog(settings.data_dir, active_phase=4)
+    return JSONResponse({"ok": True, "active": True, "board": serialize_interactive_board(catalog, sess)})
+
+
+@router.post("/api/portal/me/arena/card_battle/start")
+async def api_portal_arena_card_battle_start(request: Request) -> JSONResponse:
+    uid = _get_player_user_id(request)
+    if uid is None:
+        return _unauth_json()
+
+    # If user already has an unfinished card duel, return it seamlessly instead of charging energy twice!
+    existing = get_active_session_for_user(uid)
+    if existing is not None:
+        catalog = load_catalog(settings.data_dir, active_phase=4)
+        return JSONResponse(
+            {
+                "ok": True,
+                "resumed": True,
+                "finished": existing.finished,
+                "board": serialize_interactive_board(catalog, existing),
+                "forfeits": [],
+            }
+        )
+
+    body = await request.json()
+    raw_tid = str(body.get("target_user_id") or "").strip()
+    target_uid = int(raw_tid) if raw_tid.isdigit() and int(raw_tid) > 0 else None
+    if target_uid == uid:
+        target_uid = None
+
+    raw_order = body.get("squad_order")
+    squad_order: list[int] | None = None
+    if isinstance(raw_order, list) and len(raw_order) == 3:
+        try:
+            cand = [int(x) for x in raw_order]
+            if sorted(cand) == [1, 2, 3]:
+                squad_order = cand
+        except (TypeError, ValueError):
+            squad_order = None
+
+    catalog = load_catalog(settings.data_dir, active_phase=4)
+    ts = int(time.time())
+    week_id, rule = get_current_week_info(ts)
+    db = await open_db(_db_path(request))
+    try:
+        pcur = await db.execute("SELECT username FROM players WHERE user_id = ?", (uid,))
+        prow = await pcur.fetchone()
+        if prow is None:
+            return _unauth_json()
+        p1_name = str(prow["username"] or f"Player {uid}")
+
+        p1_res = await resolve_arena_bo3_squads(db, catalog, uid, rule, for_defense=False, squad_order=squad_order)
+        if not p1_res["ok"]:
+            return JSONResponse({"ok": False, "error": p1_res["error"], "need_autofix": True}, status_code=400)
+        p1_squads = p1_res["squads"]
+
+        en_res = await consume_arena_energy(db, uid, target_user_id=target_uid, now=ts)
+        if not en_res["ok"]:
+            return JSONResponse({"ok": False, "error": en_res["message"]}, status_code=400)
+
+        p2_id: int | None = None
+        if target_uid is not None:
+            tcur = await db.execute("SELECT username FROM players WHERE user_id = ?", (target_uid,))
+            trow = await tcur.fetchone()
+            p2_res = await resolve_arena_bo3_squads(db, catalog, target_uid, rule, for_defense=True) if trow else {"ok": False}
+            if trow and p2_res["ok"]:
+                p2_squads = p2_res["squads"]
+                p2_name = str(trow["username"] or f"Player {target_uid}")
+                p2_id = target_uid
+            else:
+                p2_squads = _generate_bot_bo3_squads(catalog, p1_squads, rule)
+                p2_name = "Đội Hộ Vệ Arena"
+        else:
+            p2_squads = _generate_bot_bo3_squads(catalog, p1_squads, rule)
+            p2_name = "Đội Hộ Vệ Arena"
+
+        sess, forfeits = create_interactive_session(
+            catalog,
+            user_id=uid,
+            p2_id=p2_id,
+            p1_name=p1_name,
+            p2_name=p2_name,
+            week_id=week_id,
+            rule=rule,
+            p1_squads=p1_squads,
+            p2_squads=p2_squads,
+        )
+
+        settled = None
+        msg = ""
+        if sess.finished:
+            sweep_win = bool(sess.winner_side == 1 and sess.is_sweep)
+            settled, msg = await _settle_bo3_match_rewards(
+                db,
+                match_id=sess.match_id,
+                week_id=sess.week_id,
+                rule_id=sess.rule.rule_id,
+                uid=uid,
+                p2_id=sess.p2_id,
+                winner_side=int(sess.winner_side or 1),
+                p1_wins=sess.p1_wins,
+                p2_wins=sess.p2_wins,
+                sweep_win=sweep_win,
+                played_uids=sess.played_uids,
+                now=ts,
+            )
+            sess.settled_payload = settled
+            sess.settlement_message = msg
+    except ValueError as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+    finally:
+        await db.close()
+
+    return JSONResponse(
+        {
+            "ok": True,
+            "resumed": False,
+            "finished": sess.finished,
+            "won": sess.winner_side == 1 if sess.finished else None,
+            "settled": settled,
+            "message": msg,
+            "forfeits": forfeits,
+            "board": serialize_interactive_board(catalog, sess),
+        }
+    )
+
+
+@router.post("/api/portal/me/arena/card_battle/act")
+async def api_portal_arena_card_battle_act(request: Request) -> JSONResponse:
+    uid = _get_player_user_id(request)
+    if uid is None:
+        return _unauth_json()
+    body = await request.json()
+    session_id = str(body.get("session_id") or "").strip()
+    action = body.get("action") or {}
+    if not isinstance(action, dict):
+        return JSONResponse({"ok": False, "error": "Hành động không hợp lệ."}, status_code=400)
+
+    sess = get_session_by_id(session_id, uid)
+    if sess is None:
+        return JSONResponse({"ok": False, "error": "Phiên đấu thẻ bài đã kết thúc hoặc hết hạn."}, status_code=404)
+
+    catalog = load_catalog(settings.data_dir, active_phase=4)
+    act_type = str(action.get("type") or "skill").strip().lower()
+    try:
+        if act_type == "auto_match":
+            step_res = auto_finish_interactive_session(catalog, sess)
+            turn_events: list[dict[str, Any]] = []
+            turn_logs = step_res["logs"]
+            post_turn = None
+            round_ended = step_res["rounds_ended"][-1] if step_res["rounds_ended"] else None
+            forfeits: list[dict[str, Any]] = []
+            board = step_res["board"]
+        else:
+            step_res = step_interactive_turn(catalog, sess, action)
+            turn_events = step_res["turn_events"]
+            turn_logs = step_res["turn_logs"]
+            post_turn = step_res.get("post_turn")
+            round_ended = step_res["round_ended"]
+            forfeits = step_res["forfeits"]
+            board = step_res["board"]
+    except ValueError as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+
+    settled = None
+    msg = ""
+    if sess.finished and sess.settled_payload is None:
+        ts = int(time.time())
+        db = await open_db(_db_path(request))
+        try:
+            sweep_win = bool(sess.winner_side == 1 and sess.is_sweep)
+            settled, msg = await _settle_bo3_match_rewards(
+                db,
+                match_id=sess.match_id,
+                week_id=sess.week_id,
+                rule_id=sess.rule.rule_id,
+                uid=uid,
+                p2_id=sess.p2_id,
+                winner_side=int(sess.winner_side or 1),
+                p1_wins=sess.p1_wins,
+                p2_wins=sess.p2_wins,
+                sweep_win=sweep_win,
+                played_uids=sess.played_uids,
+                now=ts,
+            )
+            sess.settled_payload = settled
+            sess.settlement_message = msg
+        finally:
+            await db.close()
+    elif sess.settled_payload is not None:
+        settled = sess.settled_payload
+        msg = sess.settlement_message
+
+    return JSONResponse(
+        {
+            "ok": True,
+            "finished": sess.finished,
+            "won": sess.winner_side == 1 if sess.finished else None,
+            "turn_events": turn_events,
+            "turn_logs": turn_logs,
+            "post_turn": post_turn,
+            "round_ended": round_ended,
+            "forfeits": forfeits,
+            "settled": settled,
+            "message": msg,
+            "board": board,
+        }
+    )
 
 
 @router.post("/api/portal/me/arena/refill")
