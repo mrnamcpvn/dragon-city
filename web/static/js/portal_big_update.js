@@ -90,7 +90,7 @@
             <div class="tug-frost" style="width:${100 - firePct}%;font-size:11px;">${100 - firePct}%</div>
           </div>
           <div style="font-size:11.5px;color:#cbd5e1;margin-top:7px;">
-            🎯 Hạ thành viên <b>Bang đối thủ</b> cao ELO hơn: <b style="color:#fde047;">+40% ELO &amp; +40 🏅 Xu Vinh Quang</b> • Trả thù trong 24h: <b style="color:#6ee7b7;">+20 🏅 Xu</b>
+            🎯 Hạ thành viên <b>Bang đối thủ</b> cao ELO hơn: <b style="color:#fde047;">+40% ELO &amp; +25 🏅 Xu Vinh Quang</b> • Trả thù trong 24h: <b style="color:#6ee7b7;">+10 🏅 Xu</b>
           </div>
         </div>
 
@@ -626,7 +626,7 @@
         <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
           <div>
             <h2 style="font-family:var(--font-display);color:#fef0c7;margin:0;">🍺 Quán Rượu Ủy Thác Hằng Ngày (3★ – 7★)</h2>
-            <div style="font-size:12.5px;color:#cbd5e1;margin-top:4px;">Tận dụng đàn rồng rảnh đi nhận hợp đồng kiếm Vàng, Trái Cây, Xu Vinh Quang &amp; Mảnh Joker! Rồng đang ủy thác được khóa an toàn cho đến khi hoàn thành.</div>
+            <div style="font-size:12.5px;color:#cbd5e1;margin-top:4px;">Tận dụng đàn rồng rảnh đi nhận hợp đồng kiếm Vàng, Trái Cây &amp; Mảnh Joker! Rồng đang ủy thác được khóa an toàn cho đến khi hoàn thành.</div>
           </div>
           <button type="button" class="btn-rpg ${tv.refreshes_left > 0 ? 'empower' : ''}" ${tv.refreshes_left <= 0 ? 'disabled' : ''} onclick="refreshTavernPortal(this)">${refreshLabel}</button>
         </div>

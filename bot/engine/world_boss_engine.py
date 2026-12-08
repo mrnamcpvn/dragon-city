@@ -71,19 +71,19 @@ TOP1_BONUS_BREED_STONES = 0
 
 # Server-wide Multi-Bar Milestones (unlocked when total bars_broken >= target)
 SERVER_BAR_MILESTONES: tuple[dict[str, Any], ...] = (
-    {"key": "srv_bar_1", "bars": 1, "label": "Phá 1 Thanh Máu", "gold": 15_000, "food": 8_000, "arena_coins": 20, "joker_rarity": "L", "joker_qty": 5},
-    {"key": "srv_bar_3", "bars": 3, "label": "Phá 3 Thanh Máu", "gold": 30_000, "food": 15_000, "arena_coins": 35, "joker_rarity": "L", "joker_qty": 10},
-    {"key": "srv_bar_5", "bars": 5, "label": "Phá 5 Thanh Máu", "gold": 50_000, "food": 25_000, "arena_coins": 55, "joker_rarity": "M", "joker_qty": 8},
-    {"key": "srv_bar_8", "bars": 8, "label": "Phá 8 Thanh Máu", "gold": 80_000, "food": 40_000, "arena_coins": 80, "joker_rarity": "H", "joker_qty": 5},
+    {"key": "srv_bar_1", "bars": 1, "label": "Phá 1 Thanh Máu", "gold": 15_000, "food": 8_000, "arena_coins": 10, "joker_rarity": "L", "joker_qty": 5},
+    {"key": "srv_bar_3", "bars": 3, "label": "Phá 3 Thanh Máu", "gold": 30_000, "food": 15_000, "arena_coins": 18, "joker_rarity": "L", "joker_qty": 10},
+    {"key": "srv_bar_5", "bars": 5, "label": "Phá 5 Thanh Máu", "gold": 50_000, "food": 25_000, "arena_coins": 28, "joker_rarity": "M", "joker_qty": 8},
+    {"key": "srv_bar_8", "bars": 8, "label": "Phá 8 Thanh Máu", "gold": 80_000, "food": 40_000, "arena_coins": 40, "joker_rarity": "H", "joker_qty": 5},
 )
 
 # Personal daily DPS Milestones (scaled dynamically as % of bar_max_hp with safe floors)
 PERSONAL_DPS_TIERS: tuple[dict[str, Any], ...] = (
-    {"key": "dps_1", "pct": 0.03, "min_dmg": 4_000, "label": "Tiên Phong", "gold": 8_000, "food": 3_500, "arena_coins": 10, "boss_orbs": 2},
-    {"key": "dps_2", "pct": 0.08, "min_dmg": 12_000, "label": "Xung Kích", "gold": 15_000, "food": 7_000, "arena_coins": 20, "boss_orbs": 3},
-    {"key": "dps_3", "pct": 0.16, "min_dmg": 28_000, "label": "Phá Giáp", "gold": 25_000, "food": 12_000, "arena_coins": 30, "boss_orbs": 4},
-    {"key": "dps_4", "pct": 0.28, "min_dmg": 55_000, "label": "Kẻ Săn Thần", "gold": 40_000, "food": 20_000, "arena_coins": 45, "boss_orbs": 6},
-    {"key": "dps_5", "pct": 0.45, "min_dmg": 100_000, "label": "Huyền Thoại Diệt Boss", "gold": 65_000, "food": 32_000, "arena_coins": 65, "boss_orbs": 8},
+    {"key": "dps_1", "pct": 0.03, "min_dmg": 4_000, "label": "Tiên Phong", "gold": 8_000, "food": 3_500, "arena_coins": 5, "boss_orbs": 2},
+    {"key": "dps_2", "pct": 0.08, "min_dmg": 12_000, "label": "Xung Kích", "gold": 15_000, "food": 7_000, "arena_coins": 10, "boss_orbs": 3},
+    {"key": "dps_3", "pct": 0.16, "min_dmg": 28_000, "label": "Phá Giáp", "gold": 25_000, "food": 12_000, "arena_coins": 15, "boss_orbs": 4},
+    {"key": "dps_4", "pct": 0.28, "min_dmg": 55_000, "label": "Kẻ Săn Thần", "gold": 40_000, "food": 20_000, "arena_coins": 22, "boss_orbs": 6},
+    {"key": "dps_5", "pct": 0.45, "min_dmg": 100_000, "label": "Huyền Thoại Diệt Boss", "gold": 65_000, "food": 32_000, "arena_coins": 32, "boss_orbs": 8},
 )
 
 # Daily rotating Boss pool (all Phase 1 Legendary/Mythic/Heroic species -> guaranteed in active catalog + AI art!)

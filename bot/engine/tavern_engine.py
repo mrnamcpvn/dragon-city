@@ -41,7 +41,7 @@ TAVERN_TIER_SPECS: dict[int, dict[str, Any]] = {
         "req_min_rarity": "R",
         "need_element": True,
         "titles": ("Tiêu Diệt Quái Thú Hoang", "Khai Quật Di Tích Cổ", "Canh Gác Thánh Điện"),
-        "reward": {"gold": 36_000, "food": 16_000, "arena_coins": 15, "gems": 0, "joker_rarity": None, "joker_qty": 0},
+        "reward": {"gold": 36_000, "food": 16_000, "arena_coins": 0, "gems": 0, "joker_rarity": None, "joker_qty": 0},
     },
     5: {
         "weight": 18,
@@ -50,7 +50,7 @@ TAVERN_TIER_SPECS: dict[int, dict[str, Any]] = {
         "req_min_rarity": "E",
         "need_element": True,
         "titles": ("Truy Quét Hang Ổ Hắc Ám", "Bảo Vệ Lò Rèn Huyết Mạch", "Thám Hiểm Vết Nứt Không Gian"),
-        "reward": {"gold": 65_000, "food": 28_000, "arena_coins": 30, "gems": 0, "joker_rarity": "L", "joker_qty": 5},
+        "reward": {"gold": 65_000, "food": 28_000, "arena_coins": 0, "gems": 0, "joker_rarity": "L", "joker_qty": 5},
     },
     6: {
         "weight": 10,
@@ -59,7 +59,7 @@ TAVERN_TIER_SPECS: dict[int, dict[str, Any]] = {
         "req_min_rarity": "L",
         "need_element": True,
         "titles": ("Phong Ấn Long Ma Viễn Cổ", "Chinh Phạt Pháo Đài Bão Tố", "Thu Thập Tinh Thể Thời Không"),
-        "reward": {"gold": 110_000, "food": 50_000, "arena_coins": 50, "gems": 0, "joker_rarity": "M", "joker_qty": 8},
+        "reward": {"gold": 110_000, "food": 50_000, "arena_coins": 0, "gems": 0, "joker_rarity": "M", "joker_qty": 8},
     },
     7: {
         "weight": 4,
@@ -68,7 +68,7 @@ TAVERN_TIER_SPECS: dict[int, dict[str, Any]] = {
         "req_min_rarity": "M",
         "need_element": True,
         "titles": ("Huyết Chiến Đỉnh Long Vương", "Khế Ước Thần Long Vĩnh Hằng", "Bình Định Vực Sâu Hỗn Mang"),
-        "reward": {"gold": 180_000, "food": 90_000, "arena_coins": 80, "gems": 0, "joker_rarity": "H", "joker_qty": 8},
+        "reward": {"gold": 180_000, "food": 90_000, "arena_coins": 0, "gems": 0, "joker_rarity": "H", "joker_qty": 8},
     },
 }
 
@@ -188,6 +188,7 @@ async def get_tavern_snapshot(
     for r in rows:
         rw = json.loads(r["reward_json"])
         rw["gems"] = 0  # Strict server-wide zero-Gem reward rule (also neutralizes any pre-existing OPEN rows!)
+        rw["arena_coins"] = 0  # Arena Coins are reserved for PvP ELO War, World Boss & Abyss (removed from Tavern)
         req_el = r["req_element"]
         el_info = None
         if req_el and req_el in catalog.elements:
@@ -500,7 +501,7 @@ async def claim_tavern_bounty(
         gold = int(rw.get("gold", 0) or 0)
         food = int(rw.get("food", 0) or 0)
         gems = 0  # Strict server-wide zero-Gem reward rule!
-        arena_coins = int(rw.get("arena_coins", 0) or 0)
+        arena_coins = 0  # Arena Coins removed from Tavern to keep ELO PvP meaningful
         joker_rar = rw.get("joker_rarity")
         joker_qty = int(rw.get("joker_qty", 0) or 0)
 

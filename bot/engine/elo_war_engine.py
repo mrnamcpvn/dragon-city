@@ -38,19 +38,19 @@ class EloTierSpec:
 
 
 ELO_TIERS: tuple[EloTierSpec, ...] = (
-    EloTierSpec("dragon_king", "Long Vương", "👑", "#facc15", 2600, 300, 220_000),
-    EloTierSpec("master", "Cao Thủ", "🔥", "#f97316", 2300, 230, 150_000),
-    EloTierSpec("diamond", "Kim Cương", "💎", "#38bdf8", 2000, 175, 100_000),
-    EloTierSpec("platinum", "Bạch Kim", "💠", "#2dd4bf", 1700, 130, 65_000),
-    EloTierSpec("gold", "Vàng", "🥇", "#fbbf24", 1400, 95, 40_000),
-    EloTierSpec("silver", "Bạc", "🥈", "#cbd5e1", 1100, 65, 22_000),
-    EloTierSpec("bronze", "Đồng", "🥉", "#d97706", 0, 40, 10_000),
+    EloTierSpec("dragon_king", "Long Vương", "👑", "#facc15", 2600, 165, 220_000),
+    EloTierSpec("master", "Cao Thủ", "🔥", "#f97316", 2300, 125, 150_000),
+    EloTierSpec("diamond", "Kim Cương", "💎", "#38bdf8", 2000, 90, 100_000),
+    EloTierSpec("platinum", "Bạch Kim", "💠", "#2dd4bf", 1700, 65, 65_000),
+    EloTierSpec("gold", "Vàng", "🥇", "#fbbf24", 1400, 45, 40_000),
+    EloTierSpec("silver", "Bạc", "🥈", "#cbd5e1", 1100, 30, 22_000),
+    EloTierSpec("bronze", "Đồng", "🥉", "#d97706", 0, 20, 10_000),
 )
 
 TOP_RANK_BONUS: dict[int, tuple[int, int]] = {
-    1: (120, 80_000),
-    2: (80, 50_000),
-    3: (50, 30_000),
+    1: (60, 80_000),
+    2: (40, 50_000),
+    3: (25, 30_000),
 }
 
 
@@ -68,14 +68,14 @@ class ArenaShopItem:
 
 
 ARENA_SHOP_ITEMS: tuple[ArenaShopItem, ...] = (
-    ArenaShopItem("joker_h_10", "10 Mảnh Joker Anh Hùng (H)", "👑", "Dùng thay thế mảnh Rồng Heroic khi triệu hồi/nâng sao.", 360, 2, "joker", "H", 10),
-    ArenaShopItem("joker_m_15", "15 Mảnh Joker Thần Thoại (M)", "✨", "Dùng thay thế mảnh Rồng Mythical khi nâng sao.", 260, 2, "joker", "M", 15),
-    ArenaShopItem("joker_l_20", "20 Mảnh Joker Huyền Thoại (L)", "🌟", "Dùng thay thế mảnh Rồng Legendary.", 180, 3, "joker", "L", 20),
-    ArenaShopItem("perk_phoenix", "Ngọc Phượng Hoàng ×1", "🔥", "Hồi sinh 1 lần trong trận khi rồng bị hạ gục.", 280, 2, "perk", "phoenix", 1),
-    ArenaShopItem("perk_damage", "Ngọc Sát Thương ×1", "⚔️", "Tăng vĩnh viễn chỉ số ATK cho rồng được khảm.", 220, 2, "perk", "damage", 1),
-    ArenaShopItem("perk_health", "Ngọc Sinh Mệnh ×1", "💚", "Tăng vĩnh viễn chỉ số HP cho rồng được khảm.", 220, 2, "perk", "health", 1),
-    ArenaShopItem("food_crate", "Rương 40,000 Trái Cây", "🍖", "Nguồn lương thực lớn để nâng cấp Rồng Trụ Cột.", 120, 5, "food", "food", 40_000),
-    ArenaShopItem("gold_crate", "Rương 120,000 Vàng", "🪙", "Vàng trực tiếp đầu tư Chuồng, Thánh Điện & Rèn.", 100, 5, "gold", "gold", 120_000),
+    ArenaShopItem("joker_h_10", "10 Mảnh Joker Anh Hùng (H)", "👑", "Dùng thay thế mảnh Rồng Heroic khi triệu hồi/nâng sao.", 900, 1, "joker", "H", 10),
+    ArenaShopItem("joker_m_15", "15 Mảnh Joker Thần Thoại (M)", "✨", "Dùng thay thế mảnh Rồng Mythical khi nâng sao.", 650, 2, "joker", "M", 15),
+    ArenaShopItem("joker_l_20", "20 Mảnh Joker Huyền Thoại (L)", "🌟", "Dùng thay thế mảnh Rồng Legendary.", 420, 2, "joker", "L", 20),
+    ArenaShopItem("perk_phoenix", "Ngọc Phượng Hoàng ×1", "🔥", "Hồi sinh 1 lần trong trận khi rồng bị hạ gục.", 750, 1, "perk", "phoenix", 1),
+    ArenaShopItem("perk_damage", "Ngọc Sát Thương ×1", "⚔️", "Tăng vĩnh viễn chỉ số ATK cho rồng được khảm.", 550, 2, "perk", "damage", 1),
+    ArenaShopItem("perk_health", "Ngọc Sinh Mệnh ×1", "💚", "Tăng vĩnh viễn chỉ số HP cho rồng được khảm.", 550, 2, "perk", "health", 1),
+    ArenaShopItem("food_crate", "Rương 40,000 Trái Cây", "🍖", "Nguồn lương thực lớn để nâng cấp Rồng Trụ Cột.", 240, 5, "food", "food", 40_000),
+    ArenaShopItem("gold_crate", "Rương 120,000 Vàng", "🪙", "Vàng trực tiếp đầu tư Chuồng, Thánh Điện & Rèn.", 200, 5, "gold", "gold", 120_000),
 )
 ARENA_SHOP_BY_ID: dict[str, ArenaShopItem] = {it.item_id: it for it in ARENA_SHOP_ITEMS}
 

@@ -1544,13 +1544,13 @@ async def settle_arena_match(
                 base_new_p1, base_new_p2 = calc_elo_change(p1_elo, p2_elo)
                 gain = max(1, base_new_p1 - p1_elo)
                 loss = max(1, p2_elo - base_new_p2)
-                arena_coins_reward += 10  # Base PvP victory Arena Coins
+                arena_coins_reward += 5  # Base PvP victory Arena Coins
                 if is_enemy_guild:
                     enemy_guild_hit = True
-                    arena_coins_reward += 15
+                    arena_coins_reward += 10
                     if p2_elo > p1_elo:
                         bounty_triggered = True
-                        arena_coins_reward += 25
+                        arena_coins_reward += 15
                         gain = max(gain + 1, int(round(gain * 1.40)))
                         loss = max(loss + 1, int(round(loss * 1.40)))
                 rev_cur = await db.execute(
@@ -1559,7 +1559,7 @@ async def settle_arena_match(
                 )
                 if await rev_cur.fetchone() is not None:
                     revenge_triggered = True
-                    arena_coins_reward += 20
+                    arena_coins_reward += 10
                 new_p1_elo = p1_elo + gain
                 new_p2_elo = max(100, p2_elo - loss)
             else:

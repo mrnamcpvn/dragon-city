@@ -30,7 +30,7 @@ def _floor_reward_spec(floor_no: int) -> dict[str, Any]:
     is_boss = (f % 5 == 0)
     gold = min(45_000, 2_500 + f * 450 + ((6_000 + f * 300) if is_boss else 0))
     food = min(22_000, 1_000 + f * 220 + ((2_500 + f * 150) if is_boss else 0))
-    arena_coins = 4 + min(10, f // 10) + (8 if is_boss else 0)
+    arena_coins = 2 + min(5, f // 10) + (4 if is_boss else 0)
     gems = 0  # Strict PvE zero-Gem economy rule
     joker_rarity = None
     joker_qty = 0
@@ -59,7 +59,7 @@ def _weekly_reward_for_floor(highest_floor: int) -> dict[str, Any]:
         return {"gold": 0, "food": 0, "arena_coins": 0, "joker_rarity": None, "joker_qty": 0}
     gold = min(150_000, 5_000 + f * 1_200)
     food = min(75_000, 2_500 + f * 600)
-    arena_coins = min(100, 10 + f)
+    arena_coins = min(50, 5 + f // 2)
     if f >= 50:
         jr, jq = "H", 4
     elif f >= 25:

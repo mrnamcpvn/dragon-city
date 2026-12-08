@@ -192,12 +192,12 @@ async def test_elo_war_guild_dominance_bounty_revenge_tribute_and_shop(tmp_path:
         # FrostKing beats FireWarrior first (creates Revenge window for FireWarrior)
         await settle_arena_match(db, "m_first", "2026-W50", "open_masters", 2002, 2001, 1, {}, now=t0)
 
-        # FireWarrior beats higher-ELO Enemy-Guild FrostKing -> Bounty (+40% ELO + 25 coins) + Enemy (+15) + Base (+10) + Revenge (+20) = +70 Arena Coins!
+        # FireWarrior beats higher-ELO Enemy-Guild FrostKing -> Bounty (+40% ELO + 15 coins) + Enemy (+10) + Base (+5) + Revenge (+10) = +40 Arena Coins!
         res = await settle_arena_match(db, "m_bounty", "2026-W50", "open_masters", 2001, 2002, 1, {}, now=t0 + 60)
         assert res["enemy_guild_hit"] is True
         assert res["bounty_triggered"] is True
         assert res["revenge_triggered"] is True
-        assert res["arena_coins_reward"] == 70
+        assert res["arena_coins_reward"] == 40
 
         # Daily ELO Tribute claimable once/day
         trib = await claim_daily_elo_tribute(db, 2001, now=t0 + 100)
@@ -205,15 +205,19 @@ async def test_elo_war_guild_dominance_bounty_revenge_tribute_and_shop(tmp_path:
         with pytest.raises(ValueError, match="đã nhận Cống Phẩm"):
             await claim_daily_elo_tribute(db, 2001, now=t0 + 120)
 
-        # Arena Shop respects balance & weekly limit
-        await db.execute("UPDATE players SET arena_coins = 2000 WHERE user_id = 2001")
+        # Arena Shop respects rebalanced prices & weekly limits (perk_phoenix=750 & 1/wk, perk_damage=550 & 2/wk)
+        await db.execute("UPDATE players SET arena_coins = 3000 WHERE user_id = 2001")
         await db.commit()
         b1 = await buy_arena_shop_item(db, 2001, "perk_phoenix", now=t0 + 150)
-        assert b1["bought_this_week"] == 1
-        b2 = await buy_arena_shop_item(db, 2001, "perk_phoenix", now=t0 + 160)
-        assert b2["bought_this_week"] == 2
+        assert b1["bought_this_week"] == 1 and b1["cost_coins"] == 750
         with pytest.raises(ValueError, match="tối đa"):
-            await buy_arena_shop_item(db, 2001, "perk_phoenix", now=t0 + 170)
+            await buy_arena_shop_item(db, 2001, "perk_phoenix", now=t0 + 160)
+        d1 = await buy_arena_shop_item(db, 2001, "perk_damage", now=t0 + 165)
+        assert d1["bought_this_week"] == 1 and d1["cost_coins"] == 550
+        d2 = await buy_arena_shop_item(db, 2001, "perk_damage", now=t0 + 170)
+        assert d2["bought_this_week"] == 2
+        with pytest.raises(ValueError, match="tối đa"):
+            await buy_arena_shop_item(db, 2001, "perk_damage", now=t0 + 175)
 
         ew_snap = await get_elo_war_snapshot(db, 2001, now=t0 + 200)
         assert ew_snap["tribute"]["claimed_today"] is True
@@ -435,7 +439,7 @@ def test_big_update_web_api_endpoints_e2e(tmp_path: Path):
         try:
             await ensure_alliances_and_cycle(db, now=t0)
             await ensure_player(db, 9001, "WebHero", now=t0)
-            await db.execute("UPDATE players SET gems = 200, gold = 500000, arena_elo = 1800 WHERE user_id = 9001")
+            await db.execute("UPDATE players SET gems = 200, gold = 500000, arena_elo = 1800, arena_coins = 200 WHERE user_id = 9001")
             await db.execute("INSERT INTO alliance_members (user_id, alliance_id, joined_at) VALUES (9001, 'solar_vanguard', ?)", (t0,))
             for i in range(10):
                 await db.execute(
