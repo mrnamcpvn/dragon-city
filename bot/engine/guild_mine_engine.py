@@ -186,10 +186,13 @@ async def get_guild_mines_snapshot(
     econ_mine_bonus = float(bonuses.get("mine_bonus_pct", 0.0) or 0.0)
 
     aura_active = False
+    my_guild_member_count = 0
     if my_aid:
         acur = await db.execute("SELECT boss_aura_until FROM alliance_meta WHERE alliance_id = ?", (my_aid,))
         arow = await acur.fetchone()
         aura_active = bool(arow and int(arow["boss_aura_until"] or 0) > ts)
+        mc_cur = await db.execute("SELECT COUNT(*) FROM alliance_members WHERE alliance_id = ?", (my_aid,))
+        my_guild_member_count = int((await mc_cur.fetchone())[0] or 0)
 
     atk_cur = await db.execute(
         "SELECT attacks_used FROM guild_mine_attacks WHERE user_id = ? AND day_key = ?",
@@ -281,11 +284,20 @@ async def get_guild_mines_snapshot(
             and my_garrison_mine_id is None
             and len(garrisons) < MAX_GARRISON_SLOTS
         )
+        last_breaker_id = int(mr["last_breaker_id"]) if mr.get("last_breaker_id") is not None else None
+        blocked_by_coop = bool(
+            my_aid
+            and not is_mine_owned
+            and len(garrisons) > 0
+            and my_guild_member_count >= 2
+            and last_breaker_id == user_id
+        )
         can_attack = bool(
             my_aid
             and not is_mine_owned
             and shield_left <= 0
             and attacks_left > 0
+            and not blocked_by_coop
         )
 
         mines_out.append(
@@ -310,6 +322,7 @@ async def get_guild_mines_snapshot(
                 "is_me_defending": is_me_defending,
                 "can_deploy": can_deploy,
                 "can_attack": can_attack,
+                "blocked_by_coop": blocked_by_coop,
                 "pending_gold": pending_gold,
                 "pending_food": pending_food,
                 "pending_fund": pending_fund,
@@ -521,6 +534,20 @@ async def prepare_guild_mine_siege(
         (mid,),
     )
     garrisons = [dict(r) for r in await gcur.fetchall()]
+
+    # Enforce 2-player guild coordination: 1 player can only break at most 1 garrison slot per capture wave
+    # when the mine still has remaining defender(s) and the attacker's guild has >= 2 members!
+    if garrisons:
+        last_breaker = int(mine_row["last_breaker_id"]) if mine_row.get("last_breaker_id") is not None else None
+        if last_breaker == attacker_id:
+            mc_cur = await db.execute("SELECT COUNT(*) FROM alliance_members WHERE alliance_id = ?", (my_aid,))
+            guild_members_cnt = int((await mc_cur.fetchone())[0] or 0)
+            if guild_members_cnt >= 2:
+                raise ValueError(
+                    f"🤝 **Luật Phối Hợp Bang:** Bạn vừa đánh bật 1 tướng thủ tại {spec.emoji} **{spec.name_vi}**! "
+                    "Hãy kêu gọi **1 đồng đội khác trong Bang** hạ nốt chốt còn lại để chiếm mỏ nhé!"
+                )
+
     chosen_def: dict[str, Any] | None = None
     if garrisons:
         if target_slot is not None:
@@ -638,10 +665,14 @@ async def settle_guild_mine_siege(
 
     await db.execute("BEGIN IMMEDIATE")
     try:
-        m2 = await db.execute("SELECT owner_alliance_id, shield_until FROM guild_mines WHERE mine_id = ?", (mine_id,))
+        m2 = await db.execute(
+            "SELECT owner_alliance_id, shield_until, last_breaker_id FROM guild_mines WHERE mine_id = ?",
+            (mine_id,),
+        )
         m2r = await m2.fetchone()
         cur_owner_aid = str(m2r["owner_alliance_id"]) if (m2r and m2r["owner_alliance_id"]) else None
         shield_until_cur = int(m2r["shield_until"] or 0) if m2r else 0
+        prev_breaker_id = int(m2r["last_breaker_id"]) if (m2r and m2r["last_breaker_id"] is not None) else None
 
         if consume_attempt:
             if cur_owner_aid == my_aid:
@@ -706,7 +737,7 @@ async def settle_guild_mine_siege(
                 await db.execute(
                     """
                     UPDATE guild_mines
-                    SET owner_alliance_id = ?, captured_at = ?, shield_until = ?, total_captures = total_captures + 1
+                    SET owner_alliance_id = ?, captured_at = ?, shield_until = ?, total_captures = total_captures + 1, last_breaker_id = NULL
                     WHERE mine_id = ?
                     """,
                     (my_aid, ts, shield_until, mine_id),
@@ -721,6 +752,27 @@ async def settle_guild_mine_siege(
                         (mine_id, attacker_id, my_aid, ts),
                     )
                     auto_garrisoned = True
+                # If a teammate broke the first defender in this wave and has no garrison yet, auto-place them in Slot #2!
+                if prev_breaker_id is not None and prev_breaker_id != attacker_id:
+                    pb_m = await db.execute(
+                        "SELECT alliance_id FROM alliance_members WHERE user_id = ?",
+                        (prev_breaker_id,),
+                    )
+                    pb_mr = await pb_m.fetchone()
+                    if pb_mr is not None and str(pb_mr["alliance_id"]) == my_aid:
+                        chk_pb = await db.execute(
+                            "SELECT 1 FROM guild_mine_garrisons WHERE user_id = ?",
+                            (prev_breaker_id,),
+                        )
+                        if (await chk_pb.fetchone()) is None:
+                            slot_for_pb = 2 if auto_garrisoned else 1
+                            await db.execute(
+                                """
+                                INSERT OR IGNORE INTO guild_mine_garrisons (mine_id, slot_index, user_id, alliance_id, deployed_at)
+                                VALUES (?, ?, ?, ?, ?)
+                                """,
+                                (mine_id, slot_for_pb, prev_breaker_id, my_aid, ts),
+                            )
 
                 await db.execute(
                     """
@@ -738,7 +790,7 @@ async def settle_guild_mine_siege(
                     db,
                     my_aid,
                     "mine",
-                    f"🚩 {attacker_name} thắng {score_txt} & chiếm {spec.emoji} {spec.name_vi}! (Khiên 45p • +{MINE_CAPTURE_GUILD_FUND} Quỹ • +{MINE_CAPTURE_BOSS_ENERGY} NL Thần Thú)",
+                    f"🚩 {attacker_name} đánh bại {defender_name}{slot_tag} ({score_txt}) & chiếm thành công {spec.emoji} {spec.name_vi}! (Khiên 45p • +{MINE_CAPTURE_GUILD_FUND} Quỹ • +{MINE_CAPTURE_BOSS_ENERGY} NL Thần Thú)",
                     actor_id=attacker_id,
                     ts=ts,
                 )
@@ -747,16 +799,20 @@ async def settle_guild_mine_siege(
                         db,
                         old_owner_aid,
                         "mine",
-                        f"🔥 CẢNH BÁO: {spec.emoji} {spec.name_vi} vừa bị {my_def.emoji} {my_def.name_vi} ({attacker_name}) đánh chiếm ({score_txt})!",
+                        f"🔥 CẢNH BÁO: {spec.emoji} {spec.name_vi} vừa bị {my_def.emoji} {my_def.name_vi} ({attacker_name} hạ {defender_name}{slot_tag}, {score_txt}) đánh chiếm!",
                         actor_id=attacker_id,
                         ts=ts,
                     )
             else:
+                await db.execute(
+                    "UPDATE guild_mines SET last_breaker_id = ? WHERE mine_id = ?",
+                    (attacker_id, mine_id),
+                )
                 await append_guild_log_in_tx(
                     db,
                     my_aid,
                     "mine",
-                    f"⚔️ {attacker_name} hạ tướng thủ {defender_name}{slot_tag} ({score_txt}) tại {spec.emoji} {spec.name_vi} (còn {remaining_defenders} tướng thủ)!",
+                    f"⚔️ {attacker_name} hạ tướng thủ {defender_name}{slot_tag} ({score_txt}) tại {spec.emoji} {spec.name_vi} (còn {remaining_defenders} chốt — gọi đồng đội hạ nốt để chiếm mỏ)!",
                     actor_id=attacker_id,
                     ts=ts,
                 )

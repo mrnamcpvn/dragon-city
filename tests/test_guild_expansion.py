@@ -285,12 +285,35 @@ async def test_guild_mines_garrison_shield_and_yields(tmp_path: Path) -> None:
         assert atk_slot2["defender_id"] == 4
         assert atk_slot2["captured"] is False  # Slot #1 (user 2) still defending!
         assert atk_slot2["remaining_defenders"] == 1
-        # Targeting now-empty Slot #2 raises clear error
-        with pytest.raises(ValueError, match="Ô Thủ Mỏ #2"):
-            await attack_guild_mine(db, catalog, 3, "gold_vein", target_slot=2, now=t_after2 + 5, rng=random.Random(19))
+
+        # 2-player Guild Coordination Rule: FireTwo (user 3) CANNOT solo-sweep Slot #1 too!
+        with pytest.raises(ValueError, match="Phối Hợp Bang"):
+            await attack_guild_mine(db, catalog, 3, "gold_vein", target_slot=1, now=t_after2 + 5, rng=random.Random(19))
+
+        # Verify snapshot flags `blocked_by_coop = True` for FireTwo, False for teammate FireOne!
+        snap_f2 = await get_guild_mines_snapshot(db, catalog, 3, now=t_after2 + 6)
+        gv_f2 = next(m for m in snap_f2["mines"] if m["mine_id"] == "gold_vein")
+        assert gv_f2["blocked_by_coop"] is True and gv_f2["can_attack"] is False
+
+        # Teammate FireOne (user 1) steps in on a fresh day (or with attacks left) -> beats Slot #1 & captures!
+        t_next_day = t_after2 + 86_400
+        await db.execute("UPDATE player_dragons SET level = 45, stars = 3 WHERE user_id = 1")
+        atk_finish = await attack_guild_mine(
+            db, catalog, 1, "gold_vein", target_slot=1, now=t_next_day, rng=random.Random(23)
+        )
+        assert atk_finish["won"] is True
+        assert atk_finish["captured"] is True
+        assert atk_finish["defender_name"] == "FrostOne"
+
+        # Verify capture guild log explicitly names the defeated final defender (`FrostOne`)!
+        lcur = await db.execute(
+            "SELECT message_vi FROM guild_logs WHERE alliance_id = 'solar_vanguard' AND category = 'mine' ORDER BY log_id DESC LIMIT 1"
+        )
+        last_log = str((await lcur.fetchone())[0])
+        assert "FrostOne" in last_log and "chiếm thành công" in last_log
 
         # Leaving alliance clears player's garrison slot automatically
-        await leave_alliance(db, 3, now=t_after2 + 100)
+        await leave_alliance(db, 3, now=t_next_day + 100)
         g_left = await (await db.execute("SELECT COUNT(*) FROM guild_mine_garrisons WHERE user_id = 3")).fetchone()
         assert int(g_left[0]) == 0
     finally:

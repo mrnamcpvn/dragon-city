@@ -819,7 +819,8 @@ CREATE TABLE IF NOT EXISTS guild_mines (
     owner_alliance_id TEXT    REFERENCES alliances(alliance_id) ON DELETE SET NULL,
     captured_at       INTEGER NOT NULL DEFAULT 0,
     shield_until      INTEGER NOT NULL DEFAULT 0,
-    total_captures    INTEGER NOT NULL DEFAULT 0
+    total_captures    INTEGER NOT NULL DEFAULT 0,
+    last_breaker_id   INTEGER
 );
 
 CREATE TABLE IF NOT EXISTS guild_mine_garrisons (
@@ -1232,6 +1233,11 @@ async def open_db(db_path: Path | str) -> SerializedTxConnection:
     if "xp_reset_v2" not in am_cols:
         await conn.execute("ALTER TABLE alliance_meta ADD COLUMN xp_reset_v2 INTEGER NOT NULL DEFAULT 0")
     await conn.execute("UPDATE alliance_meta SET total_xp = 0, xp_reset_v2 = 1 WHERE xp_reset_v2 = 0")
+
+    gm_cur = await conn.execute("PRAGMA table_info(guild_mines)")
+    gm_cols = {str(r["name"]) for r in await gm_cur.fetchall()}
+    if "last_breaker_id" not in gm_cols:
+        await conn.execute("ALTER TABLE guild_mines ADD COLUMN last_breaker_id INTEGER")
 
     # Additive migration for world_bosses Multi-Bar Endless mode
     wb_cur = await conn.execute("PRAGMA table_info(world_bosses)")

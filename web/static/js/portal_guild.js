@@ -152,7 +152,7 @@
               ${mines.aura_active ? ` • ✨ Hào Quang Thần Thú +${mines.aura_bonus_pct}%` : ''}
             </div>
             <div style="font-size:11.5px;color:#94a3b8;margin-top:3px;">
-              Thể thức <b>Bo3 (3 Đội /doihinh)</b> • Chọn đích danh <b>Ô #1 / Ô #2</b> để <b>Đánh Tay TCG</b> hoặc <b>Đánh Nhanh</b> • Nếu Công thua, tướng thủ hồi full máu giữ chốt • Mỗi người thủ tối đa <b>1 Mỏ</b> (+20% sản lượng) • Khiên <b>45 phút</b> sau khi chiếm.
+              Thể thức <b>Bo3 (3 Đội /doihinh)</b> • <b>Phối hợp 2 người đánh chiếm:</b> 1 người phá tối đa 1 chốt/mỏ (cần đồng đội hạ chốt còn lại!) • Chọn đích danh <b>Ô #1 / Ô #2</b> để <b>Đánh Tay TCG</b> hoặc <b>Đánh Nhanh</b> • Nếu Công thua, tướng thủ hồi full máu giữ chốt • Khiên <b>45 phút</b> sau khi chiếm.
             </div>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -194,6 +194,8 @@
                </button>`;
         } else if (m.shield_remaining_sec > 0) {
           actionBtn = `<button class="btn-rpg" style="width:100%;" disabled>🛡️ Đang có Khiên (<span data-social-cd="${m.shield_remaining_sec}">${fmtCountdown(m.shield_remaining_sec)}</span>)</button>`;
+        } else if (m.blocked_by_coop) {
+          actionBtn = `<div style="font-size:11.5px;color:#fdba74;text-align:center;padding:7px 9px;border-radius:10px;background:rgba(249,115,22,0.12);border:1px solid rgba(249,115,22,0.4);">🤝 Bạn vừa phá 1 chốt tại mỏ này — hãy gọi <b>1 đồng đội trong Bang</b> hạ chốt còn lại để chiếm mỏ!</div>`;
         } else if (mines.attacks_left <= 0) {
           actionBtn = `<button class="btn-rpg" style="width:100%;" disabled>⚔️ Hết lượt công mỏ hôm nay (${mines.attacks_max}/${mines.attacks_max})</button>`;
         } else if ((m.garrisons || []).length > 0) {
