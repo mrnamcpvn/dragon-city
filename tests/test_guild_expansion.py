@@ -268,8 +268,29 @@ async def test_guild_mines_garrison_shield_and_yields(tmp_path: Path) -> None:
         )
         assert atk_frost["captured"] is True
 
+        # Exact target_slot test: Frost has 2 defenders on gold_vein (user 2 in Slot #1, user 4 in Slot #2)
+        await ensure_player(db, 4, "FrostTwo", now=t0)
+        await join_or_switch_alliance(db, 4, "frost_legion", now=t0 + 100)
+        dep_f2 = await deploy_mine_garrison(db, 4, "gold_vein", now=t0 + MINE_CAPTURE_SHIELD_SEC + 130)
+        assert dep_f2["slot_index"] == 2
+
+        # FireTwo (boosted) targets EXPLICIT Slot #2 (FrostTwo) after Frost's 45m shield expires
+        t_after2 = t0 + (MINE_CAPTURE_SHIELD_SEC * 2) + 300
+        await db.execute("UPDATE player_dragons SET level = 45, stars = 3 WHERE user_id = 3")
+        atk_slot2 = await attack_guild_mine(
+            db, catalog, 3, "gold_vein", target_slot=2, now=t_after2, rng=random.Random(19)
+        )
+        assert atk_slot2["won"] is True
+        assert atk_slot2["defender_slot"] == 2
+        assert atk_slot2["defender_id"] == 4
+        assert atk_slot2["captured"] is False  # Slot #1 (user 2) still defending!
+        assert atk_slot2["remaining_defenders"] == 1
+        # Targeting now-empty Slot #2 raises clear error
+        with pytest.raises(ValueError, match="Ô Thủ Mỏ #2"):
+            await attack_guild_mine(db, catalog, 3, "gold_vein", target_slot=2, now=t_after2 + 5, rng=random.Random(19))
+
         # Leaving alliance clears player's garrison slot automatically
-        await leave_alliance(db, 3, now=t0 + 8000)
+        await leave_alliance(db, 3, now=t_after2 + 100)
         g_left = await (await db.execute("SELECT COUNT(*) FROM guild_mine_garrisons WHERE user_id = 3")).fetchone()
         assert int(g_left[0]) == 0
     finally:
@@ -375,10 +396,27 @@ def test_portal_guild_api_endpoints_end_to_end(tmp_path: Path) -> None:
         r_sk = client.post("/api/portal/me/guild/skills/upgrade", json={"skill_id": "atk"}, headers=hdrs)
         assert r_sk.status_code == 200 and r_sk.json()["result"]["new_level"] == 1
 
-        # Attack neutral mine & verify rich battle replay returned
+        # Attack neutral mine (Auto Bo3) & verify full Bo3 replay returned
         r_atk = client.post("/api/portal/me/guild/mines/attack", json={"mine_id": "gold_vein"}, headers=hdrs)
         assert r_atk.status_code == 200 and r_atk.json()["ok"] is True
-        assert "replay" in r_atk.json() and len(r_atk.json()["replay"]["frames"]) > 0
+        assert r_atk.json()["replay"]["bo3"] is True
+        assert len(r_atk.json()["replay"]["rounds"]) >= 1
+        assert len(r_atk.json()["replay"]["frames"]) > 0
+
+        # Interactive Manual Bo3 TCG Mine Siege on food_valley
+        r_mstart = client.post("/api/portal/me/guild/mines/card_battle/start", json={"mine_id": "food_valley"}, headers=hdrs)
+        assert r_mstart.status_code == 200 and r_mstart.json()["ok"] is True
+        assert r_mstart.json()["act_url"] == "/api/portal/me/guild/mines/card_battle/act"
+        if not r_mstart.json().get("finished"):
+            msid = r_mstart.json()["board"]["session_id"]
+            r_mact = client.post(
+                "/api/portal/me/guild/mines/card_battle/act",
+                json={"session_id": msid, "action": {"type": "auto_finish"}},
+                headers=hdrs,
+            )
+            assert r_mact.status_code == 200 and r_mact.json()["ok"] is True
+            assert r_mact.json()["finished"] is True
+            assert r_mact.json()["settled"] is not None
 
         # Summon Guild Guardian & play 8-turn TCG card battle to completion
         r_sum = client.post("/api/portal/me/guild/boss/summon", headers=hdrs)

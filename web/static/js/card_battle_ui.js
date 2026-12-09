@@ -549,9 +549,11 @@
   }
 
   // ==================== 1. INTERACTIVE TACTICAL CARD BATTLE (Bo3 PvP) ====================
-  async function openInteractivePvP({ targetUid = null, squadOrder = [1, 2, 3], onClose = null, existingBoard = null } = {}) {
+  async function openInteractivePvP({ targetUid = null, squadOrder = [1, 2, 3], onClose = null, existingBoard = null, prestartedRes = null } = {}) {
     let startRes = null;
-    if (existingBoard) {
+    if (prestartedRes) {
+      startRes = prestartedRes;
+    } else if (existingBoard) {
       startRes = { ok: true, resumed: true, finished: existingBoard.finished, board: existingBoard, forfeits: [] };
     } else {
       startRes = await apiJson('/api/portal/me/arena/card_battle/start', {
@@ -578,7 +580,7 @@
     const ov = mountShell({
       modeLabel: '🃏 Đấu Thẻ Bài Bo3',
       isReplay: false,
-      headline: `${board.rule_name || 'Đấu Trường'} — ${board.p1_name} vs ${board.p2_name}`,
+      headline: (startRes && startRes.headline) || `${board.rule_name || 'Đấu Trường'} — ${board.p1_name} vs ${board.p2_name}`,
       p1Name: board.p1_name,
       p2Name: board.p2_name,
       isBo3: true,
@@ -780,7 +782,8 @@
       busy = true;
       renderHandDock();
 
-      const res = await apiJson('/api/portal/me/arena/card_battle/act', {
+      const actEndpoint = (startRes && startRes.act_url) || '/api/portal/me/arena/card_battle/act';
+      const res = await apiJson(actEndpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ session_id: board.session_id, action }),

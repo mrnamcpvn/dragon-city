@@ -152,7 +152,7 @@
               ${mines.aura_active ? ` • ✨ Hào Quang Thần Thú +${mines.aura_bonus_pct}%` : ''}
             </div>
             <div style="font-size:11.5px;color:#94a3b8;margin-top:3px;">
-              Luật chiến thuật: Mỗi thành viên chỉ thủ tối đa <b>1 Mỏ</b> (+20% sản lượng cá nhân) • Chiếm xong nhận <b>Khiên Bảo Vệ 45 phút</b> • Tích lũy tối đa 12 giờ.
+              Thể thức <b>Bo3 (3 Đội /doihinh)</b> • Chọn đích danh <b>Ô #1 / Ô #2</b> để <b>Đánh Tay TCG</b> hoặc <b>Đánh Nhanh</b> • Nếu Công thua, tướng thủ hồi full máu giữ chốt • Mỗi người thủ tối đa <b>1 Mỏ</b> (+20% sản lượng) • Khiên <b>45 phút</b> sau khi chiếm.
             </div>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -171,23 +171,40 @@
 
         const garHtml = (m.garrisons || []).length
           ? m.garrisons.map(g => `
-              <div style="display:flex;justify-content:space-between;align-items:center;padding:6px 8px;border-radius:10px;background:rgba(9,13,28,0.72);margin-top:5px;font-size:12px;">
-                <span>🛡️ Ô #${g.slot_index}: <b>${esc(g.username)}</b> ${g.is_me ? '<span style="color:#34d399;">(Bạn)</span>' : ''}</span>
-                <span style="color:#fde047;font-weight:800;">⚔️ ${fmtNum(g.top3_cp)} LC</span>
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:7px 9px;border-radius:10px;background:rgba(9,13,28,0.72);margin-top:6px;font-size:12px;">
+                <div>
+                  <span>🛡️ Ô #${g.slot_index}: <b>${esc(g.username)}</b> ${g.is_me ? '<span style="color:#34d399;">(Bạn)</span>' : ''}</span>
+                  <span style="color:#fde047;font-weight:800;margin-left:6px;">⚔️ ${fmtNum(g.top3_cp)} LC</span>
+                </div>
+                ${!m.is_owned_by_my_guild && m.can_attack
+                  ? `<div style="display:flex;gap:5px;flex-wrap:wrap;">
+                       <button class="btn-sm" style="padding:4px 8px;font-size:11px;background:linear-gradient(90deg,#f59e0b,#eab308);color:#090d1a;" onclick="startGuildMineCardBattlePortal('${esc(m.mine_id)}', ${g.slot_index}, this)">🃏 Đánh Tay Ô #${g.slot_index}</button>
+                       <button class="btn-sm sec" style="padding:4px 8px;font-size:11px;" onclick="attackGuildMinePortal('${esc(m.mine_id)}', ${g.slot_index}, this)">⚡ Nhanh</button>
+                     </div>`
+                  : ''}
               </div>`).join('')
-          : `<div style="font-size:12px;color:#94a3b8;margin-top:6px;"><i>${m.owner_alliance_id ? '⚠️ Chưa có tướng thủ mỏ (dễ bị bang địch đánh úp!)' : '🏔️ Đang được Hộ Vệ Hoang Dã canh giữ'}</i></div>`;
+          : `<div style="font-size:12px;color:#94a3b8;margin-top:6px;"><i>${m.owner_alliance_id ? '⚠️ Chưa có tướng thủ mỏ (dễ bị bang địch đánh úp!)' : '🏔️ Đang được Hộ Vệ Hoang Dã Bo3 canh giữ'}</i></div>`;
 
-        const actionBtn = m.is_owned_by_my_guild
-          ? (m.is_me_defending
-              ? `<button class="btn-sm sec" style="width:100%;" onclick="withdrawGuildMinePortal(this)">🛡️ Đang Thủ Mỏ (+20% sản lượng) • Bấm để Rút Quân</button>`
-              : `<button class="btn-rpg feed" style="width:100%;" ${m.can_deploy ? '' : 'disabled'} onclick="deployGuildMinePortal('${esc(m.mine_id)}', this)">
-                   ${mines.my_garrison_mine_id ? '⚖️ Bạn đã thủ mỏ khác (tối đa 1 mỏ)' : (m.garrisons.length >= m.max_garrison_slots ? '✅ Đã đủ 2/2 tướng thủ' : '🛡️ Đóng Quân Thủ Mỏ (+20% sản lượng)')}
-                 </button>`)
-          : `<button class="btn-rpg empower" style="width:100%;" ${m.can_attack ? '' : 'disabled'} onclick="attackGuildMinePortal('${esc(m.mine_id)}', this)">
-               ${m.shield_remaining_sec > 0
-                 ? `🛡️ Đang có Khiên (<span data-social-cd="${m.shield_remaining_sec}">${fmtCountdown(m.shield_remaining_sec)}</span>)`
-                 : (mines.attacks_left <= 0 ? '⚔️ Hết lượt công mỏ hôm nay' : '⚔️ Xuất Quân Công Chiếm Mỏ!')}
-             </button>`;
+        let actionBtn = '';
+        if (m.is_owned_by_my_guild) {
+          actionBtn = m.is_me_defending
+            ? `<button class="btn-sm sec" style="width:100%;" onclick="withdrawGuildMinePortal(this)">🛡️ Đang Thủ Mỏ (+20% sản lượng) • Bấm để Rút Quân</button>`
+            : `<button class="btn-rpg feed" style="width:100%;" ${m.can_deploy ? '' : 'disabled'} onclick="deployGuildMinePortal('${esc(m.mine_id)}', this)">
+                 ${mines.my_garrison_mine_id ? '⚖️ Bạn đã thủ mỏ khác (tối đa 1 mỏ)' : (m.garrisons.length >= m.max_garrison_slots ? '✅ Đã đủ 2/2 tướng thủ' : '🛡️ Đóng Quân Thủ Mỏ (+20% sản lượng)')}
+               </button>`;
+        } else if (m.shield_remaining_sec > 0) {
+          actionBtn = `<button class="btn-rpg" style="width:100%;" disabled>🛡️ Đang có Khiên (<span data-social-cd="${m.shield_remaining_sec}">${fmtCountdown(m.shield_remaining_sec)}</span>)</button>`;
+        } else if (mines.attacks_left <= 0) {
+          actionBtn = `<button class="btn-rpg" style="width:100%;" disabled>⚔️ Hết lượt công mỏ hôm nay (${mines.attacks_max}/${mines.attacks_max})</button>`;
+        } else if ((m.garrisons || []).length > 0) {
+          actionBtn = `<div style="font-size:11.5px;color:#fde047;text-align:center;padding:6px 8px;border-radius:10px;background:rgba(250,204,21,0.08);border:1px dashed rgba(250,204,21,0.3);">👆 Chọn đích danh <b>🃏 Đánh Tay</b> hoặc <b>⚡ Nhanh Bo3</b> ở Ô Thủ Mỏ phía trên!</div>`;
+        } else {
+          actionBtn = `
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button class="btn-hub-master" style="flex:1;min-width:140px;" onclick="startGuildMineCardBattlePortal('${esc(m.mine_id)}', null, this)">🃏 Đánh Tay Bo3</button>
+              <button class="btn-rpg empower" style="flex:1;min-width:130px;" onclick="attackGuildMinePortal('${esc(m.mine_id)}', null, this)">⚡ Đánh Nhanh Bo3</button>
+            </div>`;
+        }
 
         return `
           <div class="live-card" style="border-color:${m.is_owned_by_my_guild ? '#34d399' : (m.owner_alliance_id ? '#f87171' : 'rgba(255,255,255,0.16)')};">
@@ -441,12 +458,14 @@
     await refreshAllGuildViews();
   };
 
-  window.attackGuildMinePortal = async function (mineId, btn) {
+  window.attackGuildMinePortal = async function (mineId, targetSlot, btn) {
     if (btn) btn.disabled = true;
+    const payload = { mine_id: mineId };
+    if (targetSlot != null) payload.target_slot = Number(targetSlot);
     const res = await apiJson('/api/portal/me/guild/mines/attack', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ mine_id: mineId }),
+      body: JSON.stringify(payload),
     });
     if (!res.ok) {
       toast(res.error || 'Công mỏ thất bại', false);
@@ -456,9 +475,35 @@
     burst(btn, res.captured ? '🚩' : (res.won ? '⚔️' : '💀'), 16);
     toast(res.message, res.won);
     if (res.replay && typeof openBattleReplayModal === 'function') {
-      openBattleReplayModal(res.replay, '⚔️ Trận Chiến Tranh Đoạt Mỏ Khoáng', res.message);
+      openBattleReplayModal(res.replay, '⚔️ Trận Chiến Bo3 Tranh Đoạt Mỏ Khoáng', res.message);
     }
     await refreshAllGuildViews();
+  };
+
+  window.startGuildMineCardBattlePortal = async function (mineId, targetSlot, btn) {
+    if (btn) btn.disabled = true;
+    const payload = { mine_id: mineId };
+    if (targetSlot != null) payload.target_slot = Number(targetSlot);
+    const res = await apiJson('/api/portal/me/guild/mines/card_battle/start', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (btn) btn.disabled = false;
+    if (!res.ok) {
+      toast(res.error || 'Không thể mở trận Công Mỏ Đánh Tay Bo3', false);
+      return;
+    }
+    if (window.DragonCardBattle && typeof window.DragonCardBattle.openInteractivePvP === 'function') {
+      window.DragonCardBattle.openInteractivePvP({
+        prestartedRes: res,
+        onClose: () => {
+          refreshAllGuildViews();
+        },
+      });
+    } else {
+      toast('Bàn đấu TCG chưa sẵn sàng — hãy dùng Đánh Nhanh Bo3!', false);
+    }
   };
 
   window.claimGuildMinesPortal = async function (btn) {

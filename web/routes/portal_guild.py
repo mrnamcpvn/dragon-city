@@ -29,8 +29,11 @@ from bot.engine.guild_boss_engine import (
 from bot.engine.guild_mine_engine import (
     attack_guild_mine,
     claim_guild_mine_yields,
+    consume_mine_attack_attempt,
     deploy_mine_garrison,
     get_guild_mines_snapshot,
+    prepare_guild_mine_siege,
+    settle_guild_mine_siege,
     withdraw_mine_garrison,
 )
 from bot.engine.guild_tech_engine import (
@@ -46,10 +49,15 @@ from bot.engine.world_boss_engine import (
     step_boss_raid_turn,
 )
 from web.card_battle_sessions import (
+    InteractiveCardSession,
+    _advance_to_playable_round,
+    auto_finish_interactive_session,
     build_enemy_intent,
     run_battle_with_rich_replay,
+    serialize_interactive_board,
     serialize_unit_meta_rich,
     serialize_unit_skills,
+    step_interactive_turn,
 )
 from web.routes.portal import _db_path, _get_player_user_id
 
@@ -78,6 +86,59 @@ class _GuildBossSession:
 
 
 _GUILD_BOSS_SESSIONS: dict[str, _GuildBossSession] = {}
+
+
+@dataclass
+class _MineCardSession:
+    session_id: str
+    user_id: int
+    my_aid: str
+    mine_id: str
+    mine_name: str
+    mine_emoji: str
+    old_owner_aid: str | None
+    defender_id: int | None
+    defender_slot: int | None
+    defender_name: str
+    attacker_name: str
+    card_sess: InteractiveCardSession
+    created_at: float = field(default_factory=time.time)
+    updated_at: float = field(default_factory=time.time)
+    settled: bool = False
+
+
+_MINE_CARD_SESSIONS: dict[str, _MineCardSession] = {}
+_USER_MINE_SESSION_ID: dict[int, str] = {}
+
+
+def _prune_mine_card_sessions() -> None:
+    now_f = time.time()
+    stale = [k for k, v in _MINE_CARD_SESSIONS.items() if now_f - v.updated_at > 1800]
+    for k in stale:
+        s = _MINE_CARD_SESSIONS.pop(k, None)
+        if s is not None and _USER_MINE_SESSION_ID.get(s.user_id) == k:
+            _USER_MINE_SESSION_ID.pop(s.user_id, None)
+
+
+def _format_mine_siege_message(res: dict[str, Any]) -> str:
+    score_txt = f"Bo3 {res.get('p1_wins', 0)}-{res.get('p2_wins', 0)}"
+    slot_tag = f" (Ô #{res['defender_slot']})" if res.get("defender_slot") else ""
+    if res["captured"]:
+        gar_note = " & tự động vào Ô Thủ #1" if res["auto_garrisoned"] else ""
+        return (
+            f"🚩 CHIẾM MỎ THÀNH CÔNG ({score_txt})! Hạ {res['defender_name']}{slot_tag} tại "
+            f"{res['mine_emoji']} {res['mine_name']}{gar_note}! "
+            f"(+{res['coins_gained']} Xu Bang, +{res['gold_gained']:,} 🪙, Khiên 45 phút)"
+        )
+    if res["won"]:
+        return (
+            f"⚔️ Thắng {score_txt} — Đánh bật tướng thủ {res['defender_name']}{slot_tag} tại {res['mine_name']}! "
+            f"(Còn {res['remaining_defenders']} tướng thủ • +{res['coins_gained']} Xu Bang, +{res['gold_gained']:,} 🪙)"
+        )
+    return (
+        f"💀 Thất bại ({score_txt}) trước tướng thủ {res['defender_name']}{slot_tag} tại {res['mine_name']} — "
+        "tướng thủ giữ nguyên chốt & hồi phục hoàn toàn!"
+    )
 
 
 def _prune_guild_boss_sessions() -> None:
@@ -308,7 +369,6 @@ async def api_portal_guild_mine_attack(request: Request) -> JSONResponse:
     target_slot_int = int(target_slot) if target_slot is not None else None
     catalog = load_catalog(settings.data_dir, active_phase=4)
     ts = int(time.time())
-    seed = random.randint(1, 2_000_000_000)
     db = await open_db(_db_path(request))
     try:
         res = await attack_guild_mine(
@@ -318,37 +378,50 @@ async def api_portal_guild_mine_attack(request: Request) -> JSONResponse:
             mine_id,
             target_slot=target_slot_int,
             now=ts,
-            rng=random.Random(seed),
+            round_runner=lambda c, st, r: run_battle_with_rich_replay(c, st, rng=r),
         )
-        # Re-run exact seeded replay payload for Web Portal animated Card Battle viewer
-        replay_state = create_battle(
-            catalog,
-            RULES_BY_ID["open_masters"],
-            res["attacker_name"],
-            res["p1_team"],
-            res["defender_name"],
-            res["p2_team"],
-            match_id=res["battle_state"].match_id,
-        )
-        replay = run_battle_with_rich_replay(catalog, replay_state, rng=random.Random(seed))
-        if res["captured"]:
-            gar_note = " & tự động vào Ô Thủ #1" if res["auto_garrisoned"] else ""
-            msg = (
-                f"🚩 CHIẾM MỎ THÀNH CÔNG! Hạ {res['defender_name']} tại {res['mine_emoji']} {res['mine_name']}{gar_note}! "
-                f"(+{res['coins_gained']} Xu Bang, +{res['gold_gained']:,} 🪙, Khiên 45 phút)"
+        bo3 = res["bo3"]
+        rounds_out: list[dict[str, Any]] = []
+        first_played: dict[str, Any] | None = None
+        for rnd in bo3["rounds"]:
+            rnd_replay = rnd.get("extra")
+            if rnd_replay and first_played is None:
+                first_played = rnd_replay
+            rounds_out.append(
+                {
+                    "round_no": rnd["round_no"],
+                    "label": rnd["label"],
+                    "winner_side": rnd["winner_side"],
+                    "forfeit": rnd["forfeit"],
+                    "turns": rnd["turns"],
+                    "note": rnd["note"].replace("**", ""),
+                    "replay": rnd_replay,
+                }
             )
-        elif res["won"]:
-            msg = (
-                f"⚔️ Đánh bại tướng thủ {res['defender_name']} tại {res['mine_name']}! "
-                f"(Còn {res['remaining_defenders']} tướng thủ • +{res['coins_gained']} Xu Bang, +{res['gold_gained']:,} 🪙)"
-            )
-        else:
-            msg = f"💀 Thất bại trước tướng thủ {res['defender_name']} tại {res['mine_name']} — hãy tăng cường đội hình rồi phục thù!"
+        replay = {
+            "match_id": bo3["match_id"],
+            "bo3": True,
+            "p1_name": res["attacker_name"],
+            "p2_name": res["defender_name"],
+            "winner_side": bo3["winner_side"],
+            "p1_wins": bo3["p1_wins"],
+            "p2_wins": bo3["p2_wins"],
+            "is_sweep": bo3["is_sweep"],
+            "rounds": rounds_out,
+            "turns": int(first_played["turns"]) if first_played else 1,
+            "p1_team": first_played["p1_team"] if first_played else [],
+            "p2_team": first_played["p2_team"] if first_played else [],
+            "frames": first_played["frames"] if first_played else [],
+            "logs": first_played["logs"] if first_played else [],
+        }
+        msg = _format_mine_siege_message(res)
         return JSONResponse(
             {
                 "ok": True,
                 "won": res["won"],
                 "captured": res["captured"],
+                "p1_wins": res["p1_wins"],
+                "p2_wins": res["p2_wins"],
                 "remaining_defenders": res["remaining_defenders"],
                 "attacks_left": res["attacks_left"],
                 "coins_gained": res["coins_gained"],
@@ -361,6 +434,203 @@ async def api_portal_guild_mine_attack(request: Request) -> JSONResponse:
         return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
     finally:
         await db.close()
+
+
+@router.post("/api/portal/me/guild/mines/card_battle/start")
+async def api_portal_guild_mine_card_start(request: Request) -> JSONResponse:
+    uid = _get_player_user_id(request)
+    if uid is None:
+        return _unauth_json()
+    _prune_mine_card_sessions()
+    catalog = load_catalog(settings.data_dir, active_phase=4)
+
+    # Resume unfinished Mine Bo3 session if player closed/reloaded mid-fight
+    existing_sid = _USER_MINE_SESSION_ID.get(uid)
+    if existing_sid and existing_sid in _MINE_CARD_SESSIONS:
+        ms = _MINE_CARD_SESSIONS[existing_sid]
+        if not ms.card_sess.finished and not ms.settled:
+            slot_tag = f" (Ô #{ms.defender_slot})" if ms.defender_slot else ""
+            return JSONResponse(
+                {
+                    "ok": True,
+                    "resumed": True,
+                    "act_url": "/api/portal/me/guild/mines/card_battle/act",
+                    "headline": f"⛏️ Công Mỏ Bo3: {ms.mine_emoji} {ms.mine_name} vs {ms.defender_name}{slot_tag}",
+                    "board": serialize_interactive_board(catalog, ms.card_sess),
+                }
+            )
+
+    body = await request.json()
+    mine_id = str(body.get("mine_id") or "").strip()
+    target_slot = body.get("target_slot")
+    target_slot_int = int(target_slot) if target_slot is not None else None
+    ts = int(time.time())
+    db = await open_db(_db_path(request))
+    try:
+        prep = await prepare_guild_mine_siege(
+            db, catalog, uid, mine_id, target_slot=target_slot_int, now=ts
+        )
+        await consume_mine_attack_attempt(db, uid, prep["mine_id"], prep["my_aid"], now=ts)
+
+        sid = f"mcs_{uuid.uuid4().hex[:14]}"
+        csess = InteractiveCardSession(
+            session_id=sid,
+            match_id=f"mine_tcg_{prep['mine_id']}_{ts}",
+            user_id=uid,
+            p2_id=prep["defender_id"],
+            p1_name=prep["attacker_name"],
+            p2_name=prep["defender_name"],
+            week_id="mine_bo3",
+            rule=prep["rule"],
+            p1_squads=prep["p1_squads"],
+            p2_squads=prep["p2_squads"],
+            rng=random.Random(),
+        )
+        _advance_to_playable_round(catalog, csess)
+        ms = _MineCardSession(
+            session_id=sid,
+            user_id=uid,
+            my_aid=prep["my_aid"],
+            mine_id=prep["mine_id"],
+            mine_name=prep["spec"].name_vi,
+            mine_emoji=prep["spec"].emoji,
+            old_owner_aid=prep["old_owner_aid"],
+            defender_id=prep["defender_id"],
+            defender_slot=prep["defender_slot"],
+            defender_name=prep["defender_name"],
+            attacker_name=prep["attacker_name"],
+            card_sess=csess,
+        )
+        slot_tag = f" (Ô #{ms.defender_slot})" if ms.defender_slot else ""
+        headline = f"⛏️ Công Mỏ Bo3: {ms.mine_emoji} {ms.mine_name} vs {ms.defender_name}{slot_tag}"
+
+        if csess.finished:
+            won = int(csess.winner_side or 2) == 1
+            settled = await settle_guild_mine_siege(
+                db,
+                attacker_id=uid,
+                attacker_name=ms.attacker_name,
+                my_aid=ms.my_aid,
+                mine_id=ms.mine_id,
+                won=won,
+                defender_id=ms.defender_id,
+                defender_slot=ms.defender_slot,
+                defender_name=ms.defender_name,
+                old_owner_aid=ms.old_owner_aid,
+                p1_wins=int(csess.p1_wins),
+                p2_wins=int(csess.p2_wins),
+                consume_attempt=False,
+                now=ts,
+            )
+            ms.settled = True
+            return JSONResponse(
+                {
+                    "ok": True,
+                    "resumed": False,
+                    "finished": True,
+                    "won": won,
+                    "act_url": "/api/portal/me/guild/mines/card_battle/act",
+                    "headline": headline,
+                    "board": serialize_interactive_board(catalog, csess),
+                    "settled": settled,
+                    "message": _format_mine_siege_message(settled),
+                }
+            )
+
+        _MINE_CARD_SESSIONS[sid] = ms
+        _USER_MINE_SESSION_ID[uid] = sid
+        return JSONResponse(
+            {
+                "ok": True,
+                "resumed": False,
+                "finished": False,
+                "act_url": "/api/portal/me/guild/mines/card_battle/act",
+                "headline": headline,
+                "board": serialize_interactive_board(catalog, csess),
+            }
+        )
+    except ValueError as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+    finally:
+        await db.close()
+
+
+@router.post("/api/portal/me/guild/mines/card_battle/act")
+async def api_portal_guild_mine_card_act(request: Request) -> JSONResponse:
+    uid = _get_player_user_id(request)
+    if uid is None:
+        return _unauth_json()
+    _prune_mine_card_sessions()
+    body = await request.json()
+    sid = str(body.get("session_id") or "").strip()
+    action = body.get("action") or {}
+    ms = _MINE_CARD_SESSIONS.get(sid)
+    if ms is None or ms.user_id != uid:
+        return JSONResponse({"ok": False, "error": "Phiên Công Mỏ Bo3 đã hết hạn hoặc không hợp lệ."}, status_code=404)
+
+    catalog = load_catalog(settings.data_dir, active_phase=4)
+    csess = ms.card_sess
+    act_type = str(action.get("type") or "skill").strip().lower()
+    try:
+        if act_type == "auto_finish":
+            step_res = auto_finish_interactive_session(catalog, csess)
+            turn_events: list[dict[str, Any]] = []
+            turn_logs = step_res.get("logs") or []
+            round_ended = (step_res.get("rounds_ended") or [None])[-1]
+        else:
+            step_res = step_interactive_turn(catalog, csess, action)
+            turn_events = step_res.get("turn_events") or []
+            turn_logs = step_res.get("turn_logs") or []
+            round_ended = step_res.get("round_ended")
+    except ValueError as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+
+    ms.updated_at = time.time()
+    finished = bool(csess.finished)
+    won = int(csess.winner_side or 2) == 1 if finished else False
+    settled: dict[str, Any] | None = None
+    message = ""
+
+    if finished and not ms.settled:
+        ms.settled = True
+        _MINE_CARD_SESSIONS.pop(sid, None)
+        if _USER_MINE_SESSION_ID.get(uid) == sid:
+            _USER_MINE_SESSION_ID.pop(uid, None)
+        db = await open_db(_db_path(request))
+        try:
+            settled = await settle_guild_mine_siege(
+                db,
+                attacker_id=uid,
+                attacker_name=ms.attacker_name,
+                my_aid=ms.my_aid,
+                mine_id=ms.mine_id,
+                won=won,
+                defender_id=ms.defender_id,
+                defender_slot=ms.defender_slot,
+                defender_name=ms.defender_name,
+                old_owner_aid=ms.old_owner_aid,
+                p1_wins=int(csess.p1_wins),
+                p2_wins=int(csess.p2_wins),
+                consume_attempt=False,
+                now=int(time.time()),
+            )
+            message = _format_mine_siege_message(settled)
+        finally:
+            await db.close()
+
+    return JSONResponse(
+        {
+            "ok": True,
+            "finished": finished,
+            "won": won,
+            "turn_events": turn_events,
+            "turn_logs": turn_logs,
+            "round_ended": round_ended,
+            "board": serialize_interactive_board(catalog, csess),
+            "settled": settled,
+            "message": message,
+        }
+    )
 
 
 @router.post("/api/portal/me/guild/mines/claim")

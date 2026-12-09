@@ -10,11 +10,7 @@ import aiosqlite
 from bot.engine.alliance_engine import ALLIANCES_BY_ID, ensure_alliances_and_cycle
 from bot.engine.alliance_roles import ensure_alliance_leaders
 from bot.engine.arena_rules import RULES_BY_ID
-from bot.engine.battle_engine import (
-    choose_ai_action,
-    create_battle,
-    execute_battle_turn,
-)
+from bot.engine.battle_engine import run_bo3_arena_battle
 from bot.engine.catalog import GameCatalog
 from bot.engine.dragon_engine import calc_dragon_power, list_player_dragons
 from bot.engine.economy import mutate_currency_in_tx
@@ -23,7 +19,7 @@ from bot.engine.guild_tech_engine import (
     get_player_guild_bonuses,
     vn_day_key,
 )
-from bot.engine.team_engine import resolve_battle_team
+from bot.engine.team_engine import resolve_arena_bo3_squads
 
 MAX_GARRISON_SLOTS = 2
 MINE_DAILY_ATTACKS = 3
@@ -136,26 +132,35 @@ def _calc_mine_pending(
     return gold, food, fund, round(mult, 3)
 
 
-def _build_neutral_guardian_team(
+def _build_neutral_guardian_bo3_squads(
     catalog: GameCatalog,
     spec: MineSpec,
-    attacker_team: list[dict[str, Any]],
-) -> list[dict[str, Any]]:
-    """Build a fair neutral mine guardian team (~60% of attacker's power) for capturing unclaimed mines."""
-    avg_lv = int(round(sum(int(d.get("level", 10)) for d in attacker_team) / max(1, len(attacker_team))))
-    g_lv = max(6, min(35, int(round(avg_lv * 0.62))))
-    team_size = max(1, min(3, len(attacker_team)))
-    out = []
-    for sid in spec.guardian_species[:team_size]:
-        sp_id = sid if sid in catalog.dragons else "001"
-        out.append(
-            {
-                "species_id": sp_id,
-                "level": g_lv,
-                "stars": 0,
-                "stat_scale": 0.62,
-            }
-        )
+    attacker_squads: list[list[dict[str, Any]]],
+) -> list[list[dict[str, Any]]]:
+    """Build fair Bo3 neutral mine guardian squads (~62% power of each non-empty attacker squad)."""
+    out: list[list[dict[str, Any]]] = []
+    for sq_idx, sq in enumerate(attacker_squads[:3]):
+        if not sq:
+            out.append([])
+            continue
+        avg_lv = int(round(sum(int(d.get("level", 10)) for d in sq) / max(1, len(sq))))
+        g_lv = max(6, min(36, int(round(avg_lv * 0.62))))
+        team_size = max(1, min(3, len(sq)))
+        rot = spec.guardian_species[sq_idx % len(spec.guardian_species) :] + spec.guardian_species[: sq_idx % len(spec.guardian_species)]
+        squad_units = []
+        for sid in rot[:team_size]:
+            sp_id = sid if sid in catalog.dragons else "001"
+            squad_units.append(
+                {
+                    "species_id": sp_id,
+                    "level": g_lv,
+                    "stars": 0,
+                    "stat_scale": 0.62,
+                }
+            )
+        out.append(squad_units)
+    while len(out) < 3:
+        out.append([])
     return out
 
 
@@ -444,20 +449,19 @@ async def withdraw_mine_garrison(
         raise
 
 
-async def attack_guild_mine(
+async def prepare_guild_mine_siege(
     db: aiosqlite.Connection,
     catalog: GameCatalog,
     attacker_id: int,
     mine_id: str,
     target_slot: int | None = None,
+    squad_order: list[int] | None = None,
     now: int | None = None,
-    rng: random.Random | None = None,
 ) -> dict[str, Any]:
     """
-    Attack an enemy or neutral Guild Mine using real 3v3 combat (`battle_engine.py`):
-    - Enforces 3 attacks/day/player and 45-min post-capture shield.
-    - Beats 1 active garrison defender per attack; when 0 defenders remain, flips mine ownership & activates 45-min shield!
-    - Returns full `battle_state`, `p1_team`, `p2_team` so Web Portal can display a live Card Battle replay!
+    Validate and assemble Bo3 attacker & defender squads for a Guild Mine Siege (auto or interactive TCG).
+    - Uses full 3-Squad Bo3 (`/doihinh`, rule `open_masters`) for both Attacker & Garrison Defender!
+    - Supports explicit `target_slot` (1 or 2) to challenge a specific enemy defender!
     """
     mid = str(mine_id or "").strip()
     spec = MINES_BY_ID.get(mid)
@@ -466,12 +470,10 @@ async def attack_guild_mine(
 
     ts = int(now if now is not None else time.time())
     day_key = vn_day_key(ts)
-    rng = rng or random.Random()
     await ensure_alliances_and_cycle(db, now=ts)
     await ensure_alliance_leaders(db, now=ts)
     await ensure_guild_mines(db)
 
-    # Pre-flight validation (read-only) before building combat teams
     mcur = await db.execute("SELECT alliance_id FROM alliance_members WHERE user_id = ?", (attacker_id,))
     mrow = await mcur.fetchone()
     if mrow is None:
@@ -496,18 +498,18 @@ async def attack_guild_mine(
     if (int(atk_row["attacks_used"]) if atk_row else 0) >= MINE_DAILY_ATTACKS:
         raise ValueError(f"⚔️ Bạn đã dùng hết **{MINE_DAILY_ATTACKS}/{MINE_DAILY_ATTACKS}** lượt Công Mỏ hôm nay!")
 
-    # Resolve attacker 3-dragon squad
     rule = RULES_BY_ID["open_masters"]
-    p1_res = await resolve_battle_team(db, catalog, attacker_id, rule)
-    p1_team = (p1_res.get("team") or p1_res.get("dragons") or [])[:3]
-    if not p1_team:
-        raise ValueError("Bạn chưa có đội hình Rồng để xuất chiến Công Mỏ!")
+    p1_res = await resolve_arena_bo3_squads(
+        db, catalog, attacker_id, rule, for_defense=False, squad_order=squad_order
+    )
+    p1_squads: list[list[dict[str, Any]]] = p1_res.get("squads") or [[], [], []]
+    if not p1_res.get("ok") or not any(p1_squads):
+        raise ValueError(str(p1_res.get("error") or "Bạn chưa có đội hình Rồng Bo3 để xuất chiến Công Mỏ!"))
 
     ucur = await db.execute("SELECT username FROM players WHERE user_id = ?", (attacker_id,))
     urow = await ucur.fetchone()
     attacker_name = urow["username"] if urow else f"Player {attacker_id}"
 
-    # Determine defender (active garrison defender or neutral guardian)
     gcur = await db.execute(
         """
         SELECT g.slot_index, g.user_id, p.username
@@ -522,7 +524,9 @@ async def attack_guild_mine(
     chosen_def: dict[str, Any] | None = None
     if garrisons:
         if target_slot is not None:
-            chosen_def = next((g for g in garrisons if int(g["slot_index"]) == int(target_slot)), garrisons[0])
+            chosen_def = next((g for g in garrisons if int(g["slot_index"]) == int(target_slot)), None)
+            if chosen_def is None:
+                raise ValueError(f"Ô Thủ Mỏ #{target_slot} hiện đang trống hoặc vừa bị đồng đội bạn đánh hạ — hãy làm mới danh sách!")
         else:
             chosen_def = garrisons[0]
 
@@ -532,38 +536,48 @@ async def attack_guild_mine(
         defender_id = int(chosen_def["user_id"])
         defender_slot = int(chosen_def["slot_index"])
         defender_name = chosen_def["username"] or f"Player {defender_id}"
-        p2_res = await resolve_battle_team(db, catalog, defender_id, rule)
-        p2_team = (p2_res.get("team") or p2_res.get("dragons") or [])[:3]
-        if not p2_team:
-            p2_team = _build_neutral_guardian_team(catalog, spec, p1_team)
+        p2_res = await resolve_arena_bo3_squads(db, catalog, defender_id, rule, for_defense=True)
+        p2_squads = p2_res.get("squads") or [[], [], []]
+        if not p2_res.get("ok") or not any(p2_squads):
+            p2_squads = _build_neutral_guardian_bo3_squads(catalog, spec, p1_squads)
     else:
         defender_name = f"Hộ Vệ {spec.name_vi}"
-        p2_team = _build_neutral_guardian_team(catalog, spec, p1_team)
+        p2_squads = _build_neutral_guardian_bo3_squads(catalog, spec, p1_squads)
 
-    # Run real 3v3 combat
-    state = create_battle(
-        catalog,
-        rule,
-        attacker_name,
-        p1_team,
-        defender_name,
-        p2_team,
-        match_id=f"mine_{mid}_{ts}_{rng.randint(100, 999)}",
-    )
-    turn_guard = 0
-    while state.winner_side is None and turn_guard < 45:
-        turn_guard += 1
-        a1 = choose_ai_action(catalog, state, 1)
-        a2 = choose_ai_action(catalog, state, 2)
-        execute_battle_turn(catalog, state, a1, a2, rng=rng)
-    won = state.winner_side == 1
+    return {
+        "mine_id": mid,
+        "spec": spec,
+        "my_aid": my_aid,
+        "old_owner_aid": old_owner_aid,
+        "rule": rule,
+        "attacker_id": attacker_id,
+        "attacker_name": attacker_name,
+        "p1_squads": p1_squads,
+        "defender_id": defender_id,
+        "defender_slot": defender_slot,
+        "defender_name": defender_name,
+        "p2_squads": p2_squads,
+        "garrisons_count": len(garrisons),
+        "ts": ts,
+    }
 
-    # Commit atomic state transition
+
+async def consume_mine_attack_attempt(
+    db: aiosqlite.Connection,
+    attacker_id: int,
+    mine_id: str,
+    my_aid: str,
+    now: int | None = None,
+) -> int:
+    """Atomically verify shield/ownership & consume 1 daily mine attack attempt (used when starting interactive TCG)."""
+    ts = int(now if now is not None else time.time())
+    day_key = vn_day_key(ts)
     await db.execute("BEGIN IMMEDIATE")
     try:
-        # Re-verify shield & daily attack cap atomically
-        m2 = await db.execute("SELECT owner_alliance_id, shield_until FROM guild_mines WHERE mine_id = ?", (mid,))
+        m2 = await db.execute("SELECT owner_alliance_id, shield_until FROM guild_mines WHERE mine_id = ?", (mine_id,))
         m2r = await m2.fetchone()
+        if m2r is None:
+            raise ValueError("Mỏ Khoáng không tồn tại.")
         if str(m2r["owner_alliance_id"] or "") == my_aid:
             raise ValueError("Mỏ Khoáng này vừa được đồng đội của bạn chiếm thành công!")
         if int(m2r["shield_until"] or 0) > ts:
@@ -588,20 +602,97 @@ async def attack_guild_mine(
             """,
             (attacker_id, day_key, ts),
         )
+        await db.execute("COMMIT")
+        return max(0, MINE_DAILY_ATTACKS - (used_now + 1))
+    except Exception:
+        if db.in_transaction:
+            await db.execute("ROLLBACK")
+        raise
+
+
+async def settle_guild_mine_siege(
+    db: aiosqlite.Connection,
+    *,
+    attacker_id: int,
+    attacker_name: str,
+    my_aid: str,
+    mine_id: str,
+    won: bool,
+    defender_id: int | None,
+    defender_slot: int | None,
+    defender_name: str,
+    old_owner_aid: str | None,
+    p1_wins: int,
+    p2_wins: int,
+    consume_attempt: bool = True,
+    now: int | None = None,
+) -> dict[str, Any]:
+    """
+    Atomically settle a completed Bo3 Guild Mine Siege (auto or interactive TCG):
+    - If attacker WINS: knocks out targeted garrison defender; if 0 defenders remain, flips mine & activates 45m shield.
+    - If attacker LOSES: defender stays intact (full HP on next challenge — no persistent chip damage).
+    """
+    spec = MINES_BY_ID[mine_id]
+    ts = int(now if now is not None else time.time())
+    day_key = vn_day_key(ts)
+
+    await db.execute("BEGIN IMMEDIATE")
+    try:
+        m2 = await db.execute("SELECT owner_alliance_id, shield_until FROM guild_mines WHERE mine_id = ?", (mine_id,))
+        m2r = await m2.fetchone()
+        cur_owner_aid = str(m2r["owner_alliance_id"]) if (m2r and m2r["owner_alliance_id"]) else None
+        shield_until_cur = int(m2r["shield_until"] or 0) if m2r else 0
+
+        if consume_attempt:
+            if cur_owner_aid == my_aid:
+                raise ValueError("Mỏ Khoáng này vừa được đồng đội của bạn chiếm thành công!")
+            if shield_until_cur > ts:
+                raise ValueError("Mỏ Khoáng vừa kích hoạt Khiên Bảo Vệ 45 phút!")
+            a2 = await db.execute(
+                "SELECT attacks_used FROM guild_mine_attacks WHERE user_id = ? AND day_key = ?",
+                (attacker_id, day_key),
+            )
+            a2r = await a2.fetchone()
+            used_now = int(a2r["attacks_used"]) if a2r else 0
+            if used_now >= MINE_DAILY_ATTACKS:
+                raise ValueError(f"Bạn đã dùng hết {MINE_DAILY_ATTACKS}/{MINE_DAILY_ATTACKS} lượt Công Mỏ hôm nay!")
+            await db.execute(
+                """
+                INSERT INTO guild_mine_attacks (user_id, day_key, attacks_used, updated_at)
+                VALUES (?, ?, 1, ?)
+                ON CONFLICT(user_id, day_key) DO UPDATE SET
+                    attacks_used = attacks_used + 1,
+                    updated_at = excluded.updated_at
+                """,
+                (attacker_id, day_key, ts),
+            )
+            attacks_left = max(0, MINE_DAILY_ATTACKS - (used_now + 1))
+        else:
+            a2 = await db.execute(
+                "SELECT attacks_used FROM guild_mine_attacks WHERE user_id = ? AND day_key = ?",
+                (attacker_id, day_key),
+            )
+            a2r = await a2.fetchone()
+            attacks_left = max(0, MINE_DAILY_ATTACKS - (int(a2r["attacks_used"]) if a2r else 0))
 
         captured = False
         auto_garrisoned = False
         coins_gained = 0
         gold_gained = 0
-        remaining_defenders = len(garrisons)
+        rcur0 = await db.execute("SELECT COUNT(*) FROM guild_mine_garrisons WHERE mine_id = ?", (mine_id,))
+        remaining_defenders = int((await rcur0.fetchone())[0] or 0)
 
-        if won:
+        already_flipped = (cur_owner_aid == my_aid) or (shield_until_cur > ts)
+        score_txt = f"Bo3 {p1_wins}-{p2_wins}"
+        slot_tag = f" (Ô #{defender_slot})" if defender_slot else ""
+
+        if won and not already_flipped:
             if defender_id is not None:
                 await db.execute(
                     "DELETE FROM guild_mine_garrisons WHERE mine_id = ? AND user_id = ?",
-                    (mid, defender_id),
+                    (mine_id, defender_id),
                 )
-            rcur = await db.execute("SELECT COUNT(*) FROM guild_mine_garrisons WHERE mine_id = ?", (mid,))
+            rcur = await db.execute("SELECT COUNT(*) FROM guild_mine_garrisons WHERE mine_id = ?", (mine_id,))
             remaining_defenders = int((await rcur.fetchone())[0] or 0)
 
             coins_gained = MINE_SIEGE_WIN_COINS
@@ -618,9 +709,8 @@ async def attack_guild_mine(
                     SET owner_alliance_id = ?, captured_at = ?, shield_until = ?, total_captures = total_captures + 1
                     WHERE mine_id = ?
                     """,
-                    (my_aid, ts, shield_until, mid),
+                    (my_aid, ts, shield_until, mine_id),
                 )
-                # Auto-deploy attacker to Slot 1 if they are not garrisoned elsewhere
                 chk_g = await db.execute("SELECT 1 FROM guild_mine_garrisons WHERE user_id = ?", (attacker_id,))
                 if (await chk_g.fetchone()) is None:
                     await db.execute(
@@ -628,11 +718,10 @@ async def attack_guild_mine(
                         INSERT INTO guild_mine_garrisons (mine_id, slot_index, user_id, alliance_id, deployed_at)
                         VALUES (?, 1, ?, ?, ?)
                         """,
-                        (mid, attacker_id, my_aid, ts),
+                        (mine_id, attacker_id, my_aid, ts),
                     )
                     auto_garrisoned = True
 
-                # Reward capturing guild with Fund, Boss Energy, and XP
                 await db.execute(
                     """
                     UPDATE alliance_meta
@@ -649,7 +738,7 @@ async def attack_guild_mine(
                     db,
                     my_aid,
                     "mine",
-                    f"🚩 {attacker_name} chiếm thành công {spec.emoji} {spec.name_vi}! (Khiên 45p • +{MINE_CAPTURE_GUILD_FUND} Quỹ Bang • +{MINE_CAPTURE_BOSS_ENERGY} NL Thần Thú)",
+                    f"🚩 {attacker_name} thắng {score_txt} & chiếm {spec.emoji} {spec.name_vi}! (Khiên 45p • +{MINE_CAPTURE_GUILD_FUND} Quỹ • +{MINE_CAPTURE_BOSS_ENERGY} NL Thần Thú)",
                     actor_id=attacker_id,
                     ts=ts,
                 )
@@ -658,7 +747,7 @@ async def attack_guild_mine(
                         db,
                         old_owner_aid,
                         "mine",
-                        f"🔥 CẢNH BÁO: {spec.emoji} {spec.name_vi} vừa bị {my_def.emoji} {my_def.name_vi} ({attacker_name}) đánh chiếm!",
+                        f"🔥 CẢNH BÁO: {spec.emoji} {spec.name_vi} vừa bị {my_def.emoji} {my_def.name_vi} ({attacker_name}) đánh chiếm ({score_txt})!",
                         actor_id=attacker_id,
                         ts=ts,
                     )
@@ -667,7 +756,7 @@ async def attack_guild_mine(
                     db,
                     my_aid,
                     "mine",
-                    f"⚔️ {attacker_name} đánh bật tướng thủ {defender_name} tại {spec.emoji} {spec.name_vi} (còn {remaining_defenders} tướng thủ)!",
+                    f"⚔️ {attacker_name} hạ tướng thủ {defender_name}{slot_tag} ({score_txt}) tại {spec.emoji} {spec.name_vi} (còn {remaining_defenders} tướng thủ)!",
                     actor_id=attacker_id,
                     ts=ts,
                 )
@@ -676,7 +765,7 @@ async def attack_guild_mine(
                         db,
                         old_owner_aid,
                         "mine",
-                        f"⚠️ Tướng thủ {defender_name} tại {spec.emoji} {spec.name_vi} vừa bị {attacker_name} đánh bại (còn {remaining_defenders} tướng thủ)!",
+                        f"⚠️ Tướng thủ {defender_name}{slot_tag} tại {spec.emoji} {spec.name_vi} vừa bị {attacker_name} đánh bật ({score_txt}, còn {remaining_defenders} tướng thủ)!",
                         actor_id=attacker_id,
                         ts=ts,
                     )
@@ -690,13 +779,24 @@ async def attack_guild_mine(
                 attacker_id,
                 "gold",
                 gold_gained,
-                reason=f"mine_attack_win:{mid}",
+                reason=f"mine_attack_win:{mine_id}",
                 ts=ts,
+            )
+        elif won and already_flipped:
+            # Edge case: mine was already captured by a teammate while interactive match was playing
+            coins_gained = MINE_SIEGE_WIN_COINS
+            gold_gained = MINE_SIEGE_WIN_GOLD
+            await db.execute(
+                "UPDATE players SET guild_coins = guild_coins + ?, updated_at = ? WHERE user_id = ?",
+                (coins_gained, ts, attacker_id),
+            )
+            await mutate_currency_in_tx(
+                db, attacker_id, "gold", gold_gained, reason=f"mine_attack_win:{mine_id}", ts=ts
             )
 
         await db.execute("COMMIT")
         return {
-            "mine_id": mid,
+            "mine_id": mine_id,
             "mine_name": spec.name_vi,
             "mine_emoji": spec.emoji,
             "won": won,
@@ -706,19 +806,79 @@ async def attack_guild_mine(
             "defender_id": defender_id,
             "defender_slot": defender_slot,
             "remaining_defenders": remaining_defenders,
+            "p1_wins": int(p1_wins),
+            "p2_wins": int(p2_wins),
             "coins_gained": coins_gained,
             "gold_gained": gold_gained,
-            "attacks_left": max(0, MINE_DAILY_ATTACKS - (used_now + 1)),
-            "battle_state": state,
-            "p1_team": p1_team,
-            "p2_team": p2_team,
+            "attacks_left": attacks_left,
             "attacker_name": attacker_name,
-            "logs": state.logs[-14:],
         }
     except Exception:
         if db.in_transaction:
             await db.execute("ROLLBACK")
         raise
+
+
+async def attack_guild_mine(
+    db: aiosqlite.Connection,
+    catalog: GameCatalog,
+    attacker_id: int,
+    mine_id: str,
+    target_slot: int | None = None,
+    squad_order: list[int] | None = None,
+    now: int | None = None,
+    rng: random.Random | None = None,
+    round_runner: Any | None = None,
+) -> dict[str, Any]:
+    """
+    Quick Auto Bo3 Guild Mine Siege (synced with Arena `/doihinh` 3-squad Bo3):
+    - Enforces 3 attacks/day/player and 45-min post-capture shield.
+    - Allows picking exact defender slot (`target_slot=1` or `2`).
+    - If attacker loses, defender remains intact at full HP for future battles.
+    """
+    ts = int(now if now is not None else time.time())
+    rng = rng or random.Random()
+    prep = await prepare_guild_mine_siege(
+        db,
+        catalog,
+        attacker_id,
+        mine_id,
+        target_slot=target_slot,
+        squad_order=squad_order,
+        now=ts,
+    )
+    bo3 = run_bo3_arena_battle(
+        catalog,
+        prep["rule"],
+        prep["attacker_name"],
+        prep["p1_squads"],
+        prep["defender_name"],
+        prep["p2_squads"],
+        match_id=f"mine_{prep['mine_id']}_{ts}_{rng.randint(100, 999)}",
+        rng=rng,
+        round_runner=round_runner,
+    )
+    won = int(bo3["winner_side"]) == 1
+    settled = await settle_guild_mine_siege(
+        db,
+        attacker_id=attacker_id,
+        attacker_name=prep["attacker_name"],
+        my_aid=prep["my_aid"],
+        mine_id=prep["mine_id"],
+        won=won,
+        defender_id=prep["defender_id"],
+        defender_slot=prep["defender_slot"],
+        defender_name=prep["defender_name"],
+        old_owner_aid=prep["old_owner_aid"],
+        p1_wins=int(bo3["p1_wins"]),
+        p2_wins=int(bo3["p2_wins"]),
+        consume_attempt=True,
+        now=ts,
+    )
+    settled["bo3"] = bo3
+    settled["p1_squads"] = prep["p1_squads"]
+    settled["p2_squads"] = prep["p2_squads"]
+    return settled
 
 
 async def claim_guild_mine_yields(
