@@ -248,7 +248,7 @@
     body.style.gridTemplateColumns = '1fr';
     bg.classList.add('open');
 
-    const isBoss = board.mode === 'world_boss';
+    const isBoss = board.mode === 'world_boss' || board.mode === 'guild_boss';
     const p1Active = board.p1_team[board.p1_active] || board.p1_team[0];
     const p2Active = board.p2_team[board.p2_active] || board.p2_team[0];
 
@@ -372,6 +372,7 @@
       finished: Boolean(board.finished),
     };
   }
+  window.openPveCardModal = renderPveCardModal;
 
   window.closePveCardModal = function () {
     const cb = LIVE_PVE_SESSION && LIVE_PVE_SESSION.onFinishRefresh;

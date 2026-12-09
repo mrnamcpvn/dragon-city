@@ -31,7 +31,10 @@ from bot.engine.alliance_roles import (
     set_member_role,
     update_alliance_notice,
 )
-from bot.engine.economy import ensure_player
+from bot.engine.economy import InsufficientFundsError, ensure_player
+from bot.engine.guild_boss_engine import GUILD_BOSS_SUMMON_ENERGY, fight_guild_boss_auto
+from bot.engine.guild_mine_engine import claim_guild_mine_yields
+from bot.engine.guild_tech_engine import donate_to_guild
 from bot.engine.perk_rank_engine import PERK_SPECS
 
 if TYPE_CHECKING:
@@ -149,8 +152,27 @@ def build_alliance_room_embed(username: str, room: dict[str, Any]) -> discord.Em
         ),
         inline=False,
     )
+
+    sk = room.get("skill_levels") or {}
+    binfo = room.get("boss_info") or {"tier": 1, "status": "IDLE", "current_hp": 180000, "max_hp": 180000}
+    b_stat_vi = (
+        f"🔥 Đang xuất hiện ({binfo['current_hp']:,}/{binfo['max_hp']:,} HP)"
+        if binfo["status"] == "ACTIVE"
+        else ("🏆 Đã hạ đợt này" if binfo["status"] == "DEFEATED" else "💤 Chờ triệu hồi")
+    )
+    aura_note = " • ✨ **Hào Quang +10% Mỏ**" if room.get("boss_aura_active") else ""
+    emb.add_field(
+        name="🏛️ Hệ Thống Bang Hội Mở Rộng (Chi tiết tại /web → Bang Hội)",
+        value=(
+            f"💰 **Quỹ Bang:** `{int(room.get('guild_fund', 0)):,}` • ⛏️ **Mỏ đang giữ:** `{int(room.get('owned_mines', 0))}/3`{aura_note}\n"
+            f"🐉 **Thần Thú Tầng {binfo['tier']}:** {b_stat_vi} • ⚡ NL: `{int(room.get('boss_energy', 0))}/{GUILD_BOSS_SUMMON_ENERGY}`\n"
+            f"⚡ **Kỹ Năng:** ⚔️ATK `Lv.{sk.get('atk', 0)}` • ❤️HP `Lv.{sk.get('hp', 0)}` • 🛡️DEF `Lv.{sk.get('def', 0)}` • "
+            f"⚡SPD `Lv.{sk.get('spd', 0)}` • 🎯Boss `Lv.{sk.get('boss_crit', 0)}` • 💰Kinh Tế `Lv.{sk.get('economy', 0)}`"
+        ),
+        inline=False,
+    )
     emb.set_footer(
-        text=f"{username} • Bang Chủ/Phó bấm ⚙️ Quản Lý Bang để bổ nhiệm chức vụ & sửa Thông Báo Bang!"
+        text=f"{username} • Dùng /web → Bang Hội để Công Mỏ 3v3, đánh Thần Thú TCG 8 hiệp, nâng Kỹ Năng & mua Tiệm Bang!"
     )
     return emb
 
@@ -633,3 +655,66 @@ class AllianceHubView(discord.ui.View):
         await interaction.response.defer()
         await ensure_player(self.bot.db, interaction.user.id, interaction.user.display_name)
         await self._render_current(interaction)
+
+    # Row 2: Guild Expansion Quick Actions (Donate, Harvest Mines, Quick Guild Boss)
+    @discord.ui.button(label="Cống Hiến Vàng (50k)", emoji="🪙", style=discord.ButtonStyle.primary, row=2)
+    async def btn_donate_gold(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        await interaction.response.defer(ephemeral=True)
+        await ensure_player(self.bot.db, interaction.user.id, interaction.user.display_name)
+        try:
+            res = await donate_to_guild(self.bot.db, interaction.user.id, currency="gold")
+            await interaction.followup.send(
+                f"🏛️ Cống hiến **50,000 🪙** thành công! **+{res['fund_added']} Quỹ Bang** • "
+                f"**+{res['coins_gained']} Xu Bang** • **+{res['xp_added']} XP** • **+{res['boss_energy_added']} NL Thần Thú** "
+                f"*(còn {res['donations_left']}/5 lượt hôm nay)*",
+                ephemeral=True,
+            )
+        except (ValueError, InsufficientFundsError) as exc:
+            await interaction.followup.send(f"⚠️ {exc}", ephemeral=True)
+
+    @discord.ui.button(label="Cống Hiến Food (20k)", emoji="🍖", style=discord.ButtonStyle.primary, row=2)
+    async def btn_donate_food(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        await interaction.response.defer(ephemeral=True)
+        await ensure_player(self.bot.db, interaction.user.id, interaction.user.display_name)
+        try:
+            res = await donate_to_guild(self.bot.db, interaction.user.id, currency="food")
+            await interaction.followup.send(
+                f"🏛️ Cống hiến **20,000 🍖** thành công! **+{res['fund_added']} Quỹ Bang** • "
+                f"**+{res['coins_gained']} Xu Bang** • **+{res['xp_added']} XP** • **+{res['boss_energy_added']} NL Thần Thú** "
+                f"*(còn {res['donations_left']}/5 lượt hôm nay)*",
+                ephemeral=True,
+            )
+        except (ValueError, InsufficientFundsError) as exc:
+            await interaction.followup.send(f"⚠️ {exc}", ephemeral=True)
+
+    @discord.ui.button(label="Thu Hoạch Mỏ", emoji="⛏️", style=discord.ButtonStyle.success, row=2)
+    async def btn_claim_mines(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        await interaction.response.defer(ephemeral=True)
+        await ensure_player(self.bot.db, interaction.user.id, interaction.user.display_name)
+        try:
+            res = await claim_guild_mine_yields(self.bot.db, interaction.user.id)
+            parts = []
+            if res["gold_gained"] > 0:
+                parts.append(f"**+{res['gold_gained']:,} 🪙**")
+            if res["food_gained"] > 0:
+                parts.append(f"**+{res['food_gained']:,} 🍖**")
+            if res["fund_added"] > 0:
+                parts.append(f"**+{res['fund_added']:,} Quỹ Bang**")
+            await interaction.followup.send(f"⛏️ Thu hoạch Mỏ Khoáng: {' • '.join(parts)}!", ephemeral=True)
+        except ValueError as exc:
+            await interaction.followup.send(f"⚠️ {exc}", ephemeral=True)
+
+    @discord.ui.button(label="Đánh Thần Thú", emoji="🐉", style=discord.ButtonStyle.danger, row=2)
+    async def btn_quick_guild_boss(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        await interaction.response.defer(ephemeral=True)
+        await ensure_player(self.bot.db, interaction.user.id, interaction.user.display_name)
+        try:
+            res = await fight_guild_boss_auto(self.bot.db, self.bot.catalog, interaction.user.id)
+            kill_tag = f"\n🏆 **KẾT LIỄU TẦNG {res['cleared_tier']}!** (+{res['clear_fund_bonus']:,} Quỹ Bang & Hào Quang Mỏ 24h!)" if res["defeated_now"] else ""
+            await interaction.followup.send(
+                f"🐉 Gây **{res['damage_dealt']:,} sát thương** lên Thần Thú Bang ({res['breaks_triggered']} lần Phá Giáp) • "
+                f"+{res['hit_coins']} Xu Bang • +{res['hit_gold']:,} 🪙 *(còn {res['attacks_left']}/2 lượt)*{kill_tag}",
+                ephemeral=True,
+            )
+        except ValueError as exc:
+            await interaction.followup.send(f"⚠️ {exc}", ephemeral=True)

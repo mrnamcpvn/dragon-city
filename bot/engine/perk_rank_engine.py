@@ -390,16 +390,19 @@ def apply_rank_and_perk_stats(
     unlocked_tier: int | None = None,
     tempering: dict[str, int] | None = None,
     shrine_bonus_pct: float = 0.0,
+    guild_atk_pct: float = 0.0,
+    guild_hp_pct: float = 0.0,
+    guild_spd_flat: int = 0,
 ) -> dict[str, int]:
     """
     Apply Combat Rank (+0%..+135% HP & ATK), Health/Damage Perks (+8%..+20%),
-    Bloodline Tempering (HP/ATK +1.5%/lv, SPD +2/lv), and Elemental Shrines (+1%/lv)
-    to base stats. Always returns exact {'hp', 'atk', 'spd'} keys.
+    Bloodline Tempering (HP/ATK +1.5%/lv, SPD +2/lv), Elemental Shrines (+1%/lv),
+    and Guild Skills (ATK/HP % & SPD flat) to base stats. Always returns exact {'hp', 'atk', 'spd'} keys.
     """
     rank = get_rank_spec(kills, unlocked_tier=unlocked_tier)
-    hp_mult = 1.0 + rank.stat_bonus_pct + max(0.0, float(shrine_bonus_pct))
-    atk_mult = 1.0 + rank.stat_bonus_pct + max(0.0, float(shrine_bonus_pct))
-    extra_spd = 0
+    hp_mult = 1.0 + rank.stat_bonus_pct + max(0.0, float(shrine_bonus_pct)) + max(0.0, float(guild_hp_pct))
+    atk_mult = 1.0 + rank.stat_bonus_pct + max(0.0, float(shrine_bonus_pct)) + max(0.0, float(guild_atk_pct))
+    extra_spd = max(0, int(guild_spd_flat or 0))
 
     if perks:
         for pk in perks:

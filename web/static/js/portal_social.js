@@ -142,7 +142,9 @@
             </div>
           </div>
         </div>
-        <div class="live-grid">${facCards}</div>`;
+        <div class="live-grid">${facCards}</div>
+        <div id="guild-expansion-root"><div class="live-card" style="margin-top:14px;">⏳ Đang tải Quỹ Bang, Mỏ Khoáng, Thần Thú &amp; Kỹ Năng Bang...</div></div>`;
+      if (typeof window.loadGuildExpansionHub === 'function') window.loadGuildExpansionHub();
       return;
     }
 

@@ -28,6 +28,8 @@ CREATE TABLE IF NOT EXISTS players (
     golden_nets        INTEGER NOT NULL DEFAULT 0 CHECK (golden_nets >= 0),
     breed_stones       INTEGER NOT NULL DEFAULT 0 CHECK (breed_stones >= 0),
     arena_elo          INTEGER NOT NULL DEFAULT 1000,
+    arena_coins        INTEGER NOT NULL DEFAULT 0 CHECK (arena_coins >= 0),
+    guild_coins        INTEGER NOT NULL DEFAULT 0 CHECK (guild_coins >= 0),
     version            INTEGER NOT NULL DEFAULT 1,
     created_at         INTEGER NOT NULL,
     updated_at         INTEGER NOT NULL
@@ -504,11 +506,15 @@ CREATE TABLE IF NOT EXISTS alliance_member_profiles (
 );
 
 CREATE TABLE IF NOT EXISTS alliance_meta (
-    alliance_id TEXT    PRIMARY KEY REFERENCES alliances(alliance_id) ON DELETE CASCADE,
-    notice_vi   TEXT    NOT NULL DEFAULT '',
-    total_xp    INTEGER NOT NULL DEFAULT 0 CHECK (total_xp >= 0),
-    updated_by  INTEGER,
-    updated_at  INTEGER NOT NULL DEFAULT 0
+    alliance_id     TEXT    PRIMARY KEY REFERENCES alliances(alliance_id) ON DELETE CASCADE,
+    notice_vi       TEXT    NOT NULL DEFAULT '',
+    total_xp        INTEGER NOT NULL DEFAULT 0 CHECK (total_xp >= 0),
+    guild_fund      INTEGER NOT NULL DEFAULT 0 CHECK (guild_fund >= 0),
+    boss_energy     INTEGER NOT NULL DEFAULT 0 CHECK (boss_energy >= 0),
+    boss_aura_until INTEGER NOT NULL DEFAULT 0,
+    xp_reset_v2     INTEGER NOT NULL DEFAULT 1,
+    updated_by      INTEGER,
+    updated_at      INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS player_daily_streaks (
@@ -772,6 +778,115 @@ CREATE TABLE IF NOT EXISTS abyss_weekly_claims (
     claimed_at     INTEGER NOT NULL,
     PRIMARY KEY (user_id, week_id)
 );
+
+-- ==================== GUILD EXPANSION (TREASURY, SKILLS, MINES, GUARDIAN BOSS, SHOP, LOGS) ====================
+
+CREATE TABLE IF NOT EXISTS guild_donations (
+    donation_id  INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id      INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
+    alliance_id  TEXT    NOT NULL REFERENCES alliances(alliance_id) ON DELETE CASCADE,
+    day_key      TEXT    NOT NULL,
+    currency     TEXT    NOT NULL CHECK (currency IN ('gold', 'food')),
+    amount_spent INTEGER NOT NULL CHECK (amount_spent > 0),
+    fund_added   INTEGER NOT NULL DEFAULT 0,
+    coins_gained INTEGER NOT NULL DEFAULT 0,
+    xp_added     INTEGER NOT NULL DEFAULT 0,
+    created_at   INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_guild_donations_user_day ON guild_donations(user_id, day_key);
+CREATE INDEX IF NOT EXISTS idx_guild_donations_aid_day ON guild_donations(alliance_id, day_key);
+
+CREATE TABLE IF NOT EXISTS guild_skills (
+    alliance_id TEXT    NOT NULL REFERENCES alliances(alliance_id) ON DELETE CASCADE,
+    skill_id    TEXT    NOT NULL,
+    level       INTEGER NOT NULL DEFAULT 0 CHECK (level BETWEEN 0 AND 10),
+    updated_by  INTEGER,
+    updated_at  INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (alliance_id, skill_id)
+);
+
+CREATE TABLE IF NOT EXISTS guild_shop_purchases (
+    user_id    INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
+    week_id    TEXT    NOT NULL,
+    item_id    TEXT    NOT NULL,
+    qty        INTEGER NOT NULL DEFAULT 0 CHECK (qty >= 0),
+    updated_at INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (user_id, week_id, item_id)
+);
+
+CREATE TABLE IF NOT EXISTS guild_mines (
+    mine_id           TEXT    PRIMARY KEY,
+    owner_alliance_id TEXT    REFERENCES alliances(alliance_id) ON DELETE SET NULL,
+    captured_at       INTEGER NOT NULL DEFAULT 0,
+    shield_until      INTEGER NOT NULL DEFAULT 0,
+    total_captures    INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS guild_mine_garrisons (
+    mine_id     TEXT    NOT NULL REFERENCES guild_mines(mine_id) ON DELETE CASCADE,
+    slot_index  INTEGER NOT NULL CHECK (slot_index BETWEEN 1 AND 2),
+    user_id     INTEGER NOT NULL UNIQUE REFERENCES players(user_id) ON DELETE CASCADE,
+    alliance_id TEXT    NOT NULL REFERENCES alliances(alliance_id) ON DELETE CASCADE,
+    deployed_at INTEGER NOT NULL,
+    PRIMARY KEY (mine_id, slot_index)
+);
+CREATE INDEX IF NOT EXISTS idx_guild_mine_garrisons_aid ON guild_mine_garrisons(alliance_id);
+
+CREATE TABLE IF NOT EXISTS guild_mine_claims (
+    user_id         INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
+    mine_id         TEXT    NOT NULL REFERENCES guild_mines(mine_id) ON DELETE CASCADE,
+    last_claimed_at INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (user_id, mine_id)
+);
+
+CREATE TABLE IF NOT EXISTS guild_mine_attacks (
+    user_id      INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
+    day_key      TEXT    NOT NULL,
+    attacks_used INTEGER NOT NULL DEFAULT 0 CHECK (attacks_used >= 0),
+    updated_at   INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (user_id, day_key)
+);
+
+CREATE TABLE IF NOT EXISTS guild_boss_state (
+    alliance_id             TEXT    PRIMARY KEY REFERENCES alliances(alliance_id) ON DELETE CASCADE,
+    tier                    INTEGER NOT NULL DEFAULT 1 CHECK (tier BETWEEN 1 AND 20),
+    max_tier_cleared        INTEGER NOT NULL DEFAULT 0 CHECK (max_tier_cleared BETWEEN 0 AND 20),
+    raid_epoch              INTEGER NOT NULL DEFAULT 0 CHECK (raid_epoch >= 0),
+    status                  TEXT    NOT NULL DEFAULT 'IDLE' CHECK (status IN ('IDLE', 'ACTIVE', 'DEFEATED')),
+    species_id              TEXT    NOT NULL DEFAULT '054',
+    boss_name               TEXT    NOT NULL DEFAULT '',
+    max_hp                  INTEGER NOT NULL DEFAULT 180000,
+    current_hp              INTEGER NOT NULL DEFAULT 180000,
+    boss_level              INTEGER NOT NULL DEFAULT 22,
+    summoned_by             INTEGER,
+    summoned_at             INTEGER NOT NULL DEFAULT 0,
+    expires_at              INTEGER NOT NULL DEFAULT 0,
+    defeated_at             INTEGER,
+    clear_count             INTEGER NOT NULL DEFAULT 0,
+    last_clear_duration_sec INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS guild_boss_attacks (
+    alliance_id   TEXT    NOT NULL REFERENCES alliances(alliance_id) ON DELETE CASCADE,
+    raid_epoch    INTEGER NOT NULL,
+    user_id       INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
+    total_damage  INTEGER NOT NULL DEFAULT 0 CHECK (total_damage >= 0),
+    attacks_used  INTEGER NOT NULL DEFAULT 0 CHECK (attacks_used >= 0),
+    last_hit_at   INTEGER NOT NULL DEFAULT 0,
+    claimed_clear INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (alliance_id, raid_epoch, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_guild_boss_attacks_epoch ON guild_boss_attacks(alliance_id, raid_epoch, total_damage DESC);
+
+CREATE TABLE IF NOT EXISTS guild_logs (
+    log_id      INTEGER PRIMARY KEY AUTOINCREMENT,
+    alliance_id TEXT    NOT NULL REFERENCES alliances(alliance_id) ON DELETE CASCADE,
+    category    TEXT    NOT NULL DEFAULT 'general',
+    actor_id    INTEGER,
+    message_vi  TEXT    NOT NULL,
+    created_at  INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_guild_logs_aid_time ON guild_logs(alliance_id, created_at DESC);
 """
 
 
@@ -1095,13 +1210,28 @@ async def open_db(db_path: Path | str) -> SerializedTxConnection:
     if "completed_at" not in to_cols:
         await conn.execute("ALTER TABLE trade_offers ADD COLUMN completed_at INTEGER")
 
-    # Additive migration for players.max_storage_slots & players.arena_coins
+    # Additive migration for players.max_storage_slots, arena_coins & guild_coins
     pl_cur = await conn.execute("PRAGMA table_info(players)")
     pl_cols = {str(r["name"]) for r in await pl_cur.fetchall()}
     if "max_storage_slots" not in pl_cols:
         await conn.execute("ALTER TABLE players ADD COLUMN max_storage_slots INTEGER NOT NULL DEFAULT 50")
     if "arena_coins" not in pl_cols:
         await conn.execute("ALTER TABLE players ADD COLUMN arena_coins INTEGER NOT NULL DEFAULT 0")
+    if "guild_coins" not in pl_cols:
+        await conn.execute("ALTER TABLE players ADD COLUMN guild_coins INTEGER NOT NULL DEFAULT 0")
+
+    # Additive migration for alliance_meta (Guild Expansion + one-time reset of legacy Lv.10 XP to Lv.1)
+    am_cur = await conn.execute("PRAGMA table_info(alliance_meta)")
+    am_cols = {str(r["name"]) for r in await am_cur.fetchall()}
+    if "guild_fund" not in am_cols:
+        await conn.execute("ALTER TABLE alliance_meta ADD COLUMN guild_fund INTEGER NOT NULL DEFAULT 0")
+    if "boss_energy" not in am_cols:
+        await conn.execute("ALTER TABLE alliance_meta ADD COLUMN boss_energy INTEGER NOT NULL DEFAULT 0")
+    if "boss_aura_until" not in am_cols:
+        await conn.execute("ALTER TABLE alliance_meta ADD COLUMN boss_aura_until INTEGER NOT NULL DEFAULT 0")
+    if "xp_reset_v2" not in am_cols:
+        await conn.execute("ALTER TABLE alliance_meta ADD COLUMN xp_reset_v2 INTEGER NOT NULL DEFAULT 0")
+    await conn.execute("UPDATE alliance_meta SET total_xp = 0, xp_reset_v2 = 1 WHERE xp_reset_v2 = 0")
 
     # Additive migration for world_bosses Multi-Bar Endless mode
     wb_cur = await conn.execute("PRAGMA table_info(world_bosses)")

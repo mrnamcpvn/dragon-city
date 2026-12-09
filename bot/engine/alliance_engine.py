@@ -301,6 +301,7 @@ async def join_or_switch_alliance(
 
         assigned_role = "leader" if target_cnt == 0 else "member"
         if is_switch:
+            await db.execute("DELETE FROM guild_mine_garrisons WHERE user_id = ?", (user_id,))
             await db.execute(
                 "UPDATE alliance_members SET alliance_id = ?, last_switch_at = ? WHERE user_id = ?",
                 (alliance_id, ts, user_id),
@@ -415,13 +416,14 @@ async def record_alliance_action(
         )
         await db.execute(
             """
-            INSERT INTO alliance_meta (alliance_id, notice_vi, total_xp, updated_by, updated_at)
-            VALUES (?, ?, ?, NULL, ?)
+            INSERT INTO alliance_meta (alliance_id, notice_vi, total_xp, boss_energy, xp_reset_v2, updated_by, updated_at)
+            VALUES (?, ?, ?, ?, 1, NULL, ?)
             ON CONFLICT(alliance_id) DO UPDATE SET
                 total_xp = total_xp + excluded.total_xp,
+                boss_energy = boss_energy + excluded.boss_energy,
                 updated_at = excluded.updated_at
             """,
-            (alliance_id, ALLIANCES_BY_ID[alliance_id].motto_vi, pts, ts),
+            (alliance_id, ALLIANCES_BY_ID[alliance_id].motto_vi, pts, max(1, pts // 4), ts),
         )
         await db.execute("COMMIT")
         adef = ALLIANCES_BY_ID[alliance_id]

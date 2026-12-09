@@ -30,6 +30,7 @@ from bot.engine.elo_war_engine import (
     get_elo_war_snapshot,
     get_guild_elo_dominance_bonus,
 )
+from bot.engine.guild_tech_engine import get_player_guild_bonuses
 from bot.engine.quest_engine import record_quest_action
 from bot.engine.race_engine import record_race_action
 from bot.engine.resonance_engine import (
@@ -367,12 +368,14 @@ async def api_portal_boss_card_start(request: Request) -> JSONResponse:
             return JSONResponse({"ok": False, "error": "Bạn chưa có rồng nào trong đội hình!"}, status_code=400)
 
         guild_dom = await get_guild_elo_dominance_bonus(db, uid)
+        guild_bon = await get_player_guild_bonuses(db, uid)
+        boss_mult = float(guild_dom.get("boss_dmg_mult", 1.0)) + float(guild_bon.get("boss_dmg_pct", 0.0) or 0.0)
         ctx = create_boss_raid_context(
             catalog,
             uname,
             team,
             boss,
-            boss_dmg_mult=float(guild_dom.get("boss_dmg_mult", 1.0)),
+            boss_dmg_mult=boss_mult,
         )
         sid = f"wbs_{uuid.uuid4().hex[:14]}"
         sess = _BossCardSession(

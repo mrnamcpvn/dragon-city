@@ -9,6 +9,7 @@ import aiosqlite
 from bot.engine.catalog import ElementCode, GameCatalog, calc_gold_per_min
 from bot.engine.economy import mutate_currency_in_tx
 from bot.engine.elo_war_engine import get_guild_elo_dominance_bonus
+from bot.engine.guild_tech_engine import get_player_guild_bonuses
 from bot.engine.endgame_engine import calc_shrine_gold_bonus_pct, get_active_gold_buffs, get_player_shrines
 from bot.engine.vip_engine import apply_vip_time, get_player_vip_level, get_vip_spec
 
@@ -237,7 +238,8 @@ async def collect_all_gold(
         gold_buffs = await get_active_gold_buffs(db, user_id, now=ts)
         prosperity_bonus = 0.15 if "blessing_prosperity" in gold_buffs else 0.0
         guild_dom = await get_guild_elo_dominance_bonus(db, user_id)
-        guild_gold_bonus = float(guild_dom.get("gold_bonus", 0.0) or 0.0)
+        guild_bon = await get_player_guild_bonuses(db, user_id)
+        guild_gold_bonus = float(guild_dom.get("gold_bonus", 0.0) or 0.0) + float(guild_bon.get("harvest_bonus_pct", 0.0) or 0.0)
         vip_mult = 1.0 + pass_bonus + vip_spec.resource_bonus + prosperity_bonus + guild_gold_bonus
 
         h_cur = await db.execute("SELECT * FROM habitats WHERE user_id = ?", (user_id,))
@@ -1001,7 +1003,8 @@ async def harvest_ready_farms(
         gold_buffs = await get_active_gold_buffs(db, user_id, now=ts)
         prosperity_bonus = 0.15 if "blessing_prosperity" in gold_buffs else 0.0
         guild_dom = await get_guild_elo_dominance_bonus(db, user_id)
-        guild_food_bonus = float(guild_dom.get("food_bonus", 0.0) or 0.0)
+        guild_bon = await get_player_guild_bonuses(db, user_id)
+        guild_food_bonus = float(guild_dom.get("food_bonus", 0.0) or 0.0) + float(guild_bon.get("harvest_bonus_pct", 0.0) or 0.0)
         vip_mult = 1.0 + pass_bonus + vip_spec.resource_bonus + prosperity_bonus + guild_food_bonus
 
         cur = await db.execute(

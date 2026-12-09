@@ -18,6 +18,7 @@ from bot.engine.battle_engine import (
 from bot.engine.catalog import GameCatalog, calc_stats
 from bot.engine.economy import mutate_currency_in_tx
 from bot.engine.elo_war_engine import get_guild_elo_dominance_bonus
+from bot.engine.guild_tech_engine import get_player_guild_bonuses
 from bot.engine.empower_engine import grant_orbs_in_tx
 from bot.engine.endgame_engine import (
     calc_dragon_shrine_bonus,
@@ -353,6 +354,8 @@ async def get_world_boss_snapshot(
         and not bool(me["claimed_clear"])
     )
     guild_dom = await get_guild_elo_dominance_bonus(db, user_id)
+    guild_bon = await get_player_guild_bonuses(db, user_id)
+    total_boss_mult = float(guild_dom.get("boss_dmg_mult", 1.0)) + float(guild_bon.get("boss_dmg_pct", 0.0) or 0.0)
 
     return {
         "boss": boss,
@@ -372,7 +375,7 @@ async def get_world_boss_snapshot(
         "cooldown_left_sec": cd_left,
         "can_claim_clear": can_claim,
         "claimed_clear": bool(me["claimed_clear"]),
-        "guild_boss_bonus_pct": int(round((float(guild_dom.get("boss_dmg_mult", 1.0)) - 1.0) * 100)),
+        "guild_boss_bonus_pct": int(round((total_boss_mult - 1.0) * 100)),
         "personal_milestones": _build_personal_milestones(bar_max_hp, my_damage, claimed_ms),
         "server_milestones": _build_server_milestones(bars_broken, my_damage, claimed_ms),
     }
@@ -723,7 +726,8 @@ async def attack_world_boss(
         raise ValueError("🏆 Boss Thế Giới hôm nay đã bị tiêu diệt! Hãy bấm **🎁 Nhận Quà Hạ Boss** hoặc chờ 00:00 ngày mai.")
 
     guild_dom = await get_guild_elo_dominance_bonus(db, user_id)
-    boss_dmg_mult = float(guild_dom.get("boss_dmg_mult", 1.0))
+    guild_bon = await get_player_guild_bonuses(db, user_id)
+    boss_dmg_mult = float(guild_dom.get("boss_dmg_mult", 1.0)) + float(guild_bon.get("boss_dmg_pct", 0.0) or 0.0)
 
     ctx = create_boss_raid_context(catalog, player_name, player_team, boss_init, boss_dmg_mult=boss_dmg_mult)
     state: BattleState = ctx["state"]

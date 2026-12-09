@@ -14,7 +14,6 @@ from bot.engine.alliance_engine import (
     get_chest_tier_for_points,
 )
 from bot.engine.catalog import GameCatalog
-from bot.engine.dragon_engine import calc_dragon_power, list_player_dragons
 
 
 @dataclass(frozen=True)
@@ -34,8 +33,8 @@ ROLE_SPECS: dict[str, RoleSpec] = {
 }
 ROLE_LADDER: tuple[str, ...] = ("member", "elder", "co_leader", "leader")
 
-# Alliance Level XP thresholds (Lv.1 -> Lv.10)
-ALLIANCE_LEVEL_XP: tuple[int, ...] = (0, 200, 500, 950, 1550, 2300, 3250, 4400, 5800, 7500)
+# Alliance Level XP thresholds (Lv.1 -> Lv.10, ~48-55 days for a 6-member active guild)
+ALLIANCE_LEVEL_XP: tuple[int, ...] = (0, 2_000, 5_000, 9_500, 15_500, 23_000, 32_000, 42_500, 53_500, 65_000)
 
 
 def calc_alliance_level(total_xp: int) -> tuple[int, int, int | None]:
@@ -65,22 +64,13 @@ async def ensure_alliance_leaders(
     try:
         for adef in ALLIANCE_DEFS:
             aid = adef.alliance_id
-            # Seed alliance_meta row with historical cycle points as initial XP
-            tcur = await db.execute(
-                "SELECT COALESCE(SUM(points), 0) FROM alliance_scores WHERE alliance_id = ?",
-                (aid,),
-            )
-            hist_xp = int((await tcur.fetchone())[0] or 0)
+            # Seed alliance_meta row cleanly at Lv.1 (0 XP) without overwriting after v2 reset
             await db.execute(
                 """
-                INSERT OR IGNORE INTO alliance_meta (alliance_id, notice_vi, total_xp, updated_by, updated_at)
-                VALUES (?, ?, ?, NULL, ?)
+                INSERT OR IGNORE INTO alliance_meta (alliance_id, notice_vi, total_xp, xp_reset_v2, updated_by, updated_at)
+                VALUES (?, ?, 0, 1, NULL, ?)
                 """,
-                (aid, adef.motto_vi, hist_xp, ts),
-            )
-            await db.execute(
-                "UPDATE alliance_meta SET total_xp = MAX(total_xp, ?) WHERE alliance_id = ?",
-                (hist_xp, aid),
+                (aid, adef.motto_vi, ts),
             )
 
             # Ensure all current members have a profile row with backfilled lifetime points
@@ -323,6 +313,7 @@ async def kick_alliance_member(
         a_name = aurow["username"] if aurow else f"Player {actor_id}"
 
         kicked_until = ts + KICK_REJOIN_COOLDOWN_SEC
+        await db.execute("DELETE FROM guild_mine_garrisons WHERE user_id = ?", (target_id,))
         await db.execute("DELETE FROM alliance_members WHERE user_id = ?", (target_id,))
         await db.execute(
             """
@@ -373,6 +364,7 @@ async def leave_alliance(
         aid, role = await get_member_role(db, user_id)
         if aid is None:
             raise ValueError("Bạn chưa tham gia Bang Hội nào.")
+        await db.execute("DELETE FROM guild_mine_garrisons WHERE user_id = ?", (user_id,))
         await db.execute("DELETE FROM alliance_members WHERE user_id = ?", (user_id,))
         await db.execute(
             "UPDATE alliance_member_profiles SET role = 'member', updated_at = ? WHERE user_id = ?",
@@ -419,6 +411,7 @@ async def admin_assign_alliance_member(
         t_name = urow["username"] if urow else f"Player {target_id}"
 
         if alliance_id == "none":
+            await db.execute("DELETE FROM guild_mine_garrisons WHERE user_id = ?", (target_id,))
             await db.execute("DELETE FROM alliance_members WHERE user_id = ?", (target_id,))
             await db.execute(
                 """
@@ -459,6 +452,8 @@ async def admin_assign_alliance_member(
                 (ts, target_id, alliance_id),
             )
 
+        if old_aid is not None and old_aid != alliance_id:
+            await db.execute("DELETE FROM guild_mine_garrisons WHERE user_id = ?", (target_id,))
         await db.execute(
             """
             INSERT INTO alliance_members (user_id, alliance_id, joined_at, last_switch_at)
@@ -523,11 +518,34 @@ async def get_alliance_room_snapshot(
     acur = await db.execute("SELECT wins FROM alliances WHERE alliance_id = ?", (alliance_id,))
     wins = int((await acur.fetchone())["wins"])
 
-    mcur = await db.execute("SELECT notice_vi, total_xp FROM alliance_meta WHERE alliance_id = ?", (alliance_id,))
+    mcur = await db.execute(
+        "SELECT notice_vi, total_xp, guild_fund, boss_energy, boss_aura_until FROM alliance_meta WHERE alliance_id = ?",
+        (alliance_id,),
+    )
     mrow = await mcur.fetchone()
     notice_vi = str(mrow["notice_vi"]) if mrow and mrow["notice_vi"] else adef.motto_vi
     total_xp = int(mrow["total_xp"]) if mrow else 0
+    guild_fund = int(mrow["guild_fund"] or 0) if mrow else 0
+    boss_energy = int(mrow["boss_energy"] or 0) if mrow else 0
+    boss_aura_active = bool(mrow and int(mrow["boss_aura_until"] or 0) > ts)
     level, xp, next_xp = calc_alliance_level(total_xp)
+
+    sk_cur = await db.execute("SELECT skill_id, level FROM guild_skills WHERE alliance_id = ?", (alliance_id,))
+    skill_levels = {str(r["skill_id"]): int(r["level"]) for r in await sk_cur.fetchall()}
+    mn_cur = await db.execute("SELECT COUNT(*) FROM guild_mines WHERE owner_alliance_id = ?", (alliance_id,))
+    owned_mines = int((await mn_cur.fetchone())[0] or 0)
+    bs_cur = await db.execute("SELECT tier, status, current_hp, max_hp FROM guild_boss_state WHERE alliance_id = ?", (alliance_id,))
+    bs_row = await bs_cur.fetchone()
+    boss_info = (
+        {
+            "tier": int(bs_row["tier"]),
+            "status": str(bs_row["status"]),
+            "current_hp": int(bs_row["current_hp"]),
+            "max_hp": int(bs_row["max_hp"]),
+        }
+        if bs_row
+        else {"tier": 1, "status": "IDLE", "current_hp": 180_000, "max_hp": 180_000}
+    )
 
     # Current cycle points for this alliance & rival alliance
     tcur = await db.execute(
@@ -555,6 +573,8 @@ async def get_alliance_room_snapshot(
         (cid, alliance_id),
     )
     members_raw = [dict(r) for r in await mem_cur.fetchall()]
+
+    from bot.engine.dragon_engine import calc_dragon_power, list_player_dragons
 
     members: list[dict[str, Any]] = []
     total_guild_cp = 0
@@ -592,6 +612,12 @@ async def get_alliance_room_snapshot(
         "level": level,
         "total_xp": xp,
         "next_level_xp": next_xp,
+        "guild_fund": guild_fund,
+        "boss_energy": boss_energy,
+        "boss_aura_active": boss_aura_active,
+        "skill_levels": skill_levels,
+        "owned_mines": owned_mines,
+        "boss_info": boss_info,
         "notice_vi": notice_vi,
         "total_guild_cp": total_guild_cp,
         "members": members,

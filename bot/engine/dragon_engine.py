@@ -24,6 +24,7 @@ from bot.engine.endgame_engine import (
     get_player_shrines,
     get_players_shrines_map,
 )
+from bot.engine.guild_tech_engine import get_player_guild_bonuses, get_players_guild_bonuses_map
 from bot.engine.perk_rank_engine import (
     apply_rank_and_perk_stats,
     extract_crit_chance_pct,
@@ -75,6 +76,7 @@ async def get_dragon_leaderboards(
     rows = await cur.fetchall()
     rp_map = await get_dragons_rank_perk_map(db, [str(r["dragon_uid"]) for r in rows])
     shrines_by_user = await get_players_shrines_map(db, [int(r["user_id"]) for r in rows])
+    guild_by_user = await get_players_guild_bonuses_map(db, [int(r["user_id"]) for r in rows])
 
     all_dragons: list[dict[str, Any]] = []
     by_user: dict[int, dict[str, Any]] = {}
@@ -91,6 +93,7 @@ async def get_dragon_leaderboards(
         uid = int(r["user_id"])
         rp = rp_map.get(duid, {"kills": 0, "unlocked_tier": 1, "perks": [], "tempering": {}})
         shrine_bonus = calc_dragon_shrine_bonus(sp.elements, shrines_by_user.get(uid))
+        gbon = guild_by_user.get(uid, {})
         stats = apply_rank_and_perk_stats(
             calc_stats(sp, lv, st),
             kills=rp["kills"],
@@ -98,8 +101,11 @@ async def get_dragon_leaderboards(
             unlocked_tier=rp.get("unlocked_tier", 1),
             tempering=rp.get("tempering"),
             shrine_bonus_pct=shrine_bonus,
+            guild_atk_pct=float(gbon.get("atk_pct", 0.0) or 0.0),
+            guild_hp_pct=float(gbon.get("hp_pct", 0.0) or 0.0),
+            guild_spd_flat=int(gbon.get("spd_flat", 0) or 0),
         )
-        crit_pct = extract_crit_chance_pct(rp.get("tempering"))
+        crit_pct = extract_crit_chance_pct(rp.get("tempering")) + float(gbon.get("crit_add", 0.0) or 0.0)
         power = calc_dragon_power(stats, crit_pct=crit_pct)
         stage = get_evolution_stage(lv)
         uname = r["username"] or f"Player {uid}"
@@ -229,6 +235,12 @@ async def list_player_dragons(
     )
     rp_map = await get_dragons_rank_perk_map(db, [str(r["dragon_uid"]) for r in rows])
     shrines = await get_player_shrines(db, user_id)
+    guild_bon = await get_player_guild_bonuses(db, user_id)
+    g_atk_pct = float(guild_bon.get("atk_pct", 0.0) or 0.0)
+    g_hp_pct = float(guild_bon.get("hp_pct", 0.0) or 0.0)
+    g_def_pct = float(guild_bon.get("def_pct", 0.0) or 0.0)
+    g_spd_flat = int(guild_bon.get("spd_flat", 0) or 0)
+    g_crit_add = float(guild_bon.get("crit_add", 0.0) or 0.0)
     gold_buffs = await get_active_gold_buffs(db, user_id)
     war_mult = 1.10 if "blessing_war" in gold_buffs else 1.0
     res_map = await get_player_resonance_map(db, user_id, catalog=catalog)
@@ -264,8 +276,11 @@ async def list_player_dragons(
             unlocked_tier=rp.get("unlocked_tier", 1),
             tempering=rp.get("tempering"),
             shrine_bonus_pct=shrine_bonus,
+            guild_atk_pct=g_atk_pct,
+            guild_hp_pct=g_hp_pct,
+            guild_spd_flat=g_spd_flat,
         )
-        crit_pct = extract_crit_chance_pct(rp.get("tempering"))
+        crit_pct = extract_crit_chance_pct(rp.get("tempering")) + g_crit_add
         out.append(
             {
                 "stable_id": int(r["stable_id"]),
@@ -294,6 +309,11 @@ async def list_player_dragons(
                 "perks": list(rp["perks"]),
                 "tempering": dict(rp.get("tempering") or {"hp_lv": 0, "atk_lv": 0, "spd_lv": 0, "crit_lv": 0}),
                 "shrine_bonus_pct": shrine_bonus,
+                "guild_atk_pct": g_atk_pct,
+                "guild_hp_pct": g_hp_pct,
+                "guild_def_pct": g_def_pct,
+                "guild_spd_flat": g_spd_flat,
+                "guild_crit_add": g_crit_add,
                 "crit_pct": crit_pct,
                 "war_blessing_mult": war_mult,
                 "skills": eff_skills,

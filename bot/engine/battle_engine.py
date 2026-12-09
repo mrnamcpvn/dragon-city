@@ -55,6 +55,7 @@ class CombatUnit:
     rank_label: str = ""
     crit_chance: float = 0.0
     war_blessing_mult: float = 1.0
+    dmg_reduction_pct: float = 0.0
 
     @property
     def alive(self) -> bool:
@@ -118,6 +119,11 @@ def build_combat_unit(
     perks = dragon_record.get("perks") or []
     tempering = dragon_record.get("tempering") or None
     shrine_bonus = float(dragon_record.get("shrine_bonus_pct", 0.0) or 0.0)
+    g_atk_pct = float(dragon_record.get("guild_atk_pct", 0.0) or 0.0)
+    g_hp_pct = float(dragon_record.get("guild_hp_pct", 0.0) or 0.0)
+    g_def_pct = float(dragon_record.get("guild_def_pct", 0.0) or 0.0)
+    g_spd_flat = int(dragon_record.get("guild_spd_flat", 0) or 0)
+    g_crit_add = float(dragon_record.get("guild_crit_add", 0.0) or 0.0)
     war_mult = float(dragon_record.get("war_blessing_mult", 1.0) or 1.0)
     stat_scale = float(dragon_record.get("stat_scale", 1.0) or 1.0)
 
@@ -128,11 +134,14 @@ def build_combat_unit(
         unlocked_tier=unlocked_tier,
         tempering=tempering,
         shrine_bonus_pct=shrine_bonus,
+        guild_atk_pct=g_atk_pct,
+        guild_hp_pct=g_hp_pct,
+        guild_spd_flat=g_spd_flat,
     )
     rank_spec = get_rank_spec(kills, unlocked_tier=unlocked_tier)
     rank_label = f"{rank_spec.emoji}{rank_spec.short_label}" if rank_spec.short_label else ""
     phoenix_pct = extract_phoenix_revive_pct(perks)
-    crit_chance = extract_crit_chance_pct(tempering)
+    crit_chance = min(0.75, extract_crit_chance_pct(tempering) + max(0.0, g_crit_add))
 
     hp, atk, spd = base["hp"], base["atk"], base["spd"]
     if stat_scale != 1.0:
@@ -185,6 +194,7 @@ def build_combat_unit(
         rank_label=rank_label,
         crit_chance=crit_chance,
         war_blessing_mult=war_mult,
+        dmg_reduction_pct=min(0.25, max(0.0, g_def_pct)),
     )
 
 
@@ -831,6 +841,8 @@ def _execute_single_attack(
         dmg *= 1.0 - defender.statuses["buff_dr"]["pct"]
     if not ignore_dr and float(def_syn.get("dr_pct", 0.0) or 0.0) > 0.0:
         dmg *= 1.0 - float(def_syn["dr_pct"])
+    if not ignore_dr and defender.dmg_reduction_pct > 0.0:
+        dmg *= 1.0 - min(0.35, float(defender.dmg_reduction_pct))
 
     if defender.passive_id and not ignore_dr:
         dpa = catalog.passives[defender.passive_id]
