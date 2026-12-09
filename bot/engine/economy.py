@@ -17,6 +17,12 @@ class DuplicateTransactionError(ValueError):
     pass
 
 
+async def player_exists(db: aiosqlite.Connection, user_id: int) -> bool:
+    """Read-only check whether a Discord user is already registered in Dragon Realm (never auto-creates)."""
+    cur = await db.execute("SELECT 1 FROM players WHERE user_id = ? LIMIT 1", (int(user_id),))
+    return (await cur.fetchone()) is not None
+
+
 async def ensure_player(
     db: aiosqlite.Connection,
     user_id: int,

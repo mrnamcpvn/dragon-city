@@ -19,7 +19,7 @@ from bot.engine.alliance_roles import (
 from bot.engine.catalog import RARITY_META
 from bot.engine.collection_engine import get_player_collections_status
 from bot.engine.dragon_engine import list_player_dragons, resolve_player_dragon
-from bot.engine.economy import ensure_player
+from bot.engine.economy import ensure_player, player_exists
 from bot.engine.hub_engine import get_player_hub_snapshot
 from bot.engine.inventory_engine import get_player_inventory_snapshot
 from bot.engine.perk_rank_engine import get_player_perks
@@ -159,7 +159,12 @@ class ProgressionCog(commands.Cog):
 
             await interaction.response.defer()
             await ensure_player(self.bot.db, interaction.user.id, interaction.user.display_name)
-            await ensure_player(self.bot.db, them_vao_bang.id, them_vao_bang.display_name)
+            if not await player_exists(self.bot.db, them_vao_bang.id):
+                await interaction.followup.send(
+                    f"⚠️ Người chơi **{them_vao_bang.display_name}** chưa tham gia Dragon Realm — cần tự tạo tài khoản trước khi thêm vào Bang!",
+                    ephemeral=True,
+                )
+                return
             target_aid = bang
             if not target_aid:
                 admin_aid, _ = await get_member_role(self.bot.db, interaction.user.id)
@@ -231,8 +236,14 @@ class ProgressionCog(commands.Cog):
     @app_commands.describe(nguoi_choi="Xem hành trang công khai của đồng đội (bỏ trống để xem túi của bạn)")
     async def cmd_inventory(self, interaction: discord.Interaction, nguoi_choi: discord.Member | None = None) -> None:
         await interaction.response.defer()
+        await ensure_player(self.bot.db, interaction.user.id, interaction.user.display_name)
         target = nguoi_choi if (nguoi_choi is not None and not nguoi_choi.bot) else interaction.user
-        await ensure_player(self.bot.db, target.id, target.display_name)
+        if target.id != interaction.user.id and not await player_exists(self.bot.db, target.id):
+            await interaction.followup.send(
+                f"⚠️ Người chơi **{target.display_name}** chưa tham gia Dragon Realm — chưa có Túi Đồ để xem!",
+                ephemeral=True,
+            )
+            return
         await ensure_alliance_leaders(self.bot.db)
         snap = await get_player_inventory_snapshot(self.bot.db, self.bot.catalog, target.id)
         view = InventoryHubView(self.bot, interaction.user.id, target.id, snap, tab="overview")

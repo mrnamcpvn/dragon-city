@@ -11,7 +11,7 @@ from discord.ext import commands
 from bot.engine.auction_engine import create_server_auction, get_active_auctions
 from bot.engine.catalog import RARITY_META
 from bot.engine.dragon_engine import get_dragon_leaderboards, list_player_dragons, resolve_player_dragon
-from bot.engine.economy import InsufficientFundsError, ensure_player
+from bot.engine.economy import InsufficientFundsError, ensure_player, player_exists
 from bot.engine.empower_engine import (
     SUMMON_ORB_COSTS,
     TRADE_FEE_GOLD,
@@ -621,7 +621,12 @@ class SocialEventsCog(commands.Cog):
             if muc_tieu.bot:
                 await interaction.followup.send("⚠️ Không thể trộm trái cây của Bot!", ephemeral=True)
                 return
-            await ensure_player(self.bot.db, muc_tieu.id, muc_tieu.display_name)
+            if muc_tieu.id != interaction.user.id and not await player_exists(self.bot.db, muc_tieu.id):
+                await interaction.followup.send(
+                    f"⚠️ Người chơi **{muc_tieu.display_name}** chưa tham gia Dragon Realm — không có vườn để trộm!",
+                    ephemeral=True,
+                )
+                return
             try:
                 res = await attempt_farm_raid(
                     self.bot.db, self.bot.catalog, interaction.user.id, muc_tieu.id

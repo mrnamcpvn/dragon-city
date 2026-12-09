@@ -31,7 +31,7 @@ from bot.engine.catalog import RARITY_META
 from bot.engine.dragon_engine import list_player_dragons, resolve_player_dragon
 from bot.engine.dungeon_engine import WING_ORDER, get_dungeon_overview
 from bot.engine.duel_engine import create_live_duel, get_duel_bet_summary
-from bot.engine.economy import ensure_player
+from bot.engine.economy import ensure_player, player_exists
 from bot.engine.perk_rank_engine import record_dragon_kills
 from bot.engine.quest_engine import format_quest_credit_note, record_quest_action
 from bot.engine.race_engine import format_race_credit_note, record_race_action
@@ -410,6 +410,12 @@ class CombatWildCog(commands.Cog):
         p1_squads = p1_res["squads"]
 
         target_pvp_id = doi_thu.id if (doi_thu and not doi_thu.bot and doi_thu.id != interaction.user.id) else None
+        if target_pvp_id is not None and not await player_exists(self.bot.db, target_pvp_id):
+            await interaction.followup.send(
+                f"⚠️ Người chơi **{doi_thu.display_name}** chưa tham gia Dragon Realm — không thể khiêu chiến!",
+                ephemeral=True,
+            )
+            return
         energy_res = await consume_arena_energy(self.bot.db, interaction.user.id, target_user_id=target_pvp_id)
         if not energy_res["ok"]:
             if energy_res.get("reason") == "NO_ENERGY":
@@ -425,7 +431,6 @@ class CombatWildCog(commands.Cog):
 
         p2_id: int | None = None
         if doi_thu and not doi_thu.bot and doi_thu.id != interaction.user.id:
-            await ensure_player(self.bot.db, doi_thu.id, doi_thu.display_name)
             p2_res = await resolve_arena_bo3_squads(self.bot.db, self.bot.catalog, doi_thu.id, rule, for_defense=True)
             p2_squads = p2_res["squads"] if p2_res["ok"] else []
             p2_name = doi_thu.display_name
@@ -548,7 +553,12 @@ class CombatWildCog(commands.Cog):
             return
         await interaction.response.defer()
         await ensure_player(self.bot.db, interaction.user.id, interaction.user.display_name)
-        await ensure_player(self.bot.db, doi_thu.id, doi_thu.display_name)
+        if not await player_exists(self.bot.db, doi_thu.id):
+            await interaction.followup.send(
+                f"⚠️ Người chơi **{doi_thu.display_name}** chưa tham gia Dragon Realm — không thể thách đấu!",
+                ephemeral=True,
+            )
+            return
         try:
             duel = await create_live_duel(
                 self.bot.db,
