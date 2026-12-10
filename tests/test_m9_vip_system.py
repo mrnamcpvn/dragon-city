@@ -217,6 +217,26 @@ async def test_monthly_donate_leaderboard_reset_no_double_count_discord_and_web(
         assert dec_lb["prev_month"]["top3"][0]["username"] == "ThuongQuanC"
         assert dec_lb["prev_month"]["top3"][0]["donated_gems"] == 900
 
+        # Admin account 454923120986292224 is excluded from Monthly Donate Leaderboard even if present in ledger + table
+        admin_uid = 454923120986292224
+        await ensure_player(db, admin_uid, "AdminHidden", now=t_dec1)
+        await apply_currency_delta(db, admin_uid, "gems", 5000, reason="admin_donate_approved", ref_id="ADM-1", now=t_dec1)
+        await record_vip_donation(db, admin_uid, 5000, now=t_dec1)
+
+        # Manual correction in monthly_vip_donations overrides inflated historical ledger (e.g. 800 -> 600)
+        await db.execute(
+            "INSERT OR REPLACE INTO monthly_vip_donations (month_key, user_id, donated_gems, updated_at) VALUES ('2026-12', 9702, 600, ?)",
+            (t_dec2,),
+        )
+        await db.commit()
+        dec_corr = await get_monthly_donate_leaderboard(db, now=t_dec2 + 60)
+        assert all(r["user_id"] != admin_uid for r in dec_corr["leaderboard"])
+        assert [(r["username"], r["donated_gems"]) for r in dec_corr["leaderboard"]] == [
+            ("HoPhapB", 600),
+            ("KimChuA", 500),
+            ("ThuongQuanC", 300),
+        ]
+
         # January 2027 resets automatically to 0 donors while Dec 2026 becomes prev_month!
         t_jan = int(datetime.datetime(2027, 1, 2, 9, 0, tzinfo=VN_TZ).timestamp())
         jan_lb = await get_monthly_donate_leaderboard(db, now=t_jan)

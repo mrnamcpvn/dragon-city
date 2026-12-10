@@ -9,6 +9,9 @@ import aiosqlite
 
 VN_TZ = datetime.timezone(datetime.timedelta(hours=7))
 
+# Admin/internal accounts excluded from the public Monthly Donate Leaderboard
+DONATE_LEADERBOARD_EXCLUDED_USER_IDS: frozenset[int] = frozenset({454923120986292224})
+
 MONTHLY_DONATE_REWARDS: tuple[dict[str, Any], ...] = (
     {
         "rank": 1,
@@ -322,10 +325,18 @@ async def _query_month_donate_rows(
     month_key: str,
     limit: int = 15,
 ) -> tuple[list[dict[str, Any]], int, int]:
-    """Read-only merge of monthly_vip_donations and historical donate rows in currency_ledger (MAX per user, zero double-count)."""
+    """Read-only monthly donate query: monthly_vip_donations is authoritative when present, else falls back to currency_ledger."""
     start_ts, end_ts = get_vn_month_bounds(month_key)
+    excl_ids = sorted(DONATE_LEADERBOARD_EXCLUDED_USER_IDS)
+    excl_sql = ""
+    params: list[Any] = [start_ts, end_ts, month_key]
+    if excl_ids:
+        placeholders = ",".join("?" for _ in excl_ids)
+        excl_sql = f" AND c.user_id NOT IN ({placeholders})"
+        params.extend(excl_ids)
+
     cur = await db.execute(
-        """
+        f"""
         WITH ledger_m AS (
             SELECT l.user_id,
                    SUM(l.delta) AS ledger_gems,
@@ -342,7 +353,7 @@ async def _query_month_donate_rows(
         table_m AS (
             SELECT user_id, donated_gems AS table_gems, updated_at AS table_last_at
             FROM monthly_vip_donations
-            WHERE month_key = ? AND donated_gems > 0
+            WHERE month_key = ?
         ),
         combined_ids AS (
             SELECT user_id FROM ledger_m
@@ -352,16 +363,17 @@ async def _query_month_donate_rows(
         SELECT c.user_id,
                p.username,
                p.vip_level,
-               MAX(COALESCE(t.table_gems, 0), COALESCE(l.ledger_gems, 0)) AS donated_gems,
+               CASE WHEN t.user_id IS NOT NULL THEN t.table_gems ELSE COALESCE(l.ledger_gems, 0) END AS donated_gems,
                MAX(COALESCE(t.table_last_at, 0), COALESCE(l.ledger_last_at, 0)) AS last_donate_at
         FROM combined_ids c
         JOIN players p ON p.user_id = c.user_id
         LEFT JOIN table_m t ON t.user_id = c.user_id
         LEFT JOIN ledger_m l ON l.user_id = c.user_id
-        WHERE MAX(COALESCE(t.table_gems, 0), COALESCE(l.ledger_gems, 0)) > 0
+        WHERE (CASE WHEN t.user_id IS NOT NULL THEN t.table_gems ELSE COALESCE(l.ledger_gems, 0) END) > 0
+        {excl_sql}
         ORDER BY donated_gems DESC, last_donate_at ASC, c.user_id ASC
         """,
-        (start_ts, end_ts, month_key),
+        tuple(params),
     )
     all_rows = await cur.fetchall()
     total_gems = sum(int(r["donated_gems"]) for r in all_rows)
