@@ -398,6 +398,24 @@ CREATE TABLE IF NOT EXISTS monthly_vip_donations (
 CREATE INDEX IF NOT EXISTS idx_monthly_vip_donations_rank
     ON monthly_vip_donations(month_key, donated_gems DESC, updated_at ASC);
 
+CREATE TABLE IF NOT EXISTS monthly_donate_payouts (
+    month_key         TEXT    NOT NULL,
+    rank              INTEGER NOT NULL CHECK (rank BETWEEN 1 AND 3),
+    user_id           INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
+    dragon_species_id TEXT    NOT NULL,
+    dragon_uid        TEXT    NOT NULL,
+    summary_vi        TEXT    NOT NULL DEFAULT '',
+    granted_at        INTEGER NOT NULL,
+    PRIMARY KEY (month_key, rank)
+);
+
+CREATE TABLE IF NOT EXISTS server_runtime_flags (
+    flag_key   TEXT    PRIMARY KEY,
+    flag_int   INTEGER NOT NULL DEFAULT 0,
+    note       TEXT    NOT NULL DEFAULT '',
+    updated_at INTEGER NOT NULL DEFAULT 0
+);
+
 CREATE TABLE IF NOT EXISTS dragon_ranks (
     dragon_uid    TEXT    PRIMARY KEY REFERENCES player_dragons(dragon_uid) ON DELETE CASCADE,
     kills         INTEGER NOT NULL DEFAULT 0 CHECK (kills >= 0),

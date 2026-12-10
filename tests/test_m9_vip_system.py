@@ -281,3 +281,190 @@ async def test_monthly_donate_leaderboard_reset_no_double_count_discord_and_web(
             app.state.db_path = old_db
 
 
+@pytest.mark.asyncio
+async def test_monthly_donate_payouts_and_admin_gift_tools(tmp_path: Path):
+    """Verify Top 1-2-3 Monthly Donate reward settlement, idempotency, rarity guard, trade-lock dragon, and Admin Gift endpoints."""
+    import datetime
+    from fastapi.testclient import TestClient
+
+    from bot.config import settings
+    from bot.engine.vip_engine import (
+        VN_TZ,
+        admin_grant_item_package,
+        get_monthly_donate_payouts,
+        get_party_buff_until,
+        grant_monthly_donate_rank_reward,
+    )
+    from web.app import app
+
+    catalog = load_catalog(DATA_DIR, active_phase=settings.active_phase)
+    heroic_id = next(d.id for d in catalog.dragons.values() if d.rarity == "H")
+    mythic_id = next(d.id for d in catalog.dragons.values() if d.rarity == "M")
+    legendary_id = next(d.id for d in catalog.dragons.values() if d.rarity == "L")
+
+    db_path = tmp_path / "donate_payouts.db"
+    db = await open_db(db_path)
+    t_dec = int(datetime.datetime(2026, 12, 15, 12, 0, tzinfo=VN_TZ).timestamp())
+    try:
+        for uid, name, gems in (
+            (9801, "TopOne", 900),
+            (9802, "TopTwo", 600),
+            (9803, "TopThree", 300),
+            (9804, "GiftTarget", 0),
+        ):
+            await ensure_player(db, uid, name, now=t_dec)
+            if gems > 0:
+                await record_vip_donation(db, uid, gems, now=t_dec)
+
+        # Wrong rarity rejected (Top 1 requires H, not M)
+        with pytest.raises(ValueError, match="bậc H"):
+            await grant_monthly_donate_rank_reward(db, catalog, "2026-12", 1, mythic_id, now=t_dec + 10)
+
+        # Top 2 payout via engine
+        r2 = await grant_monthly_donate_rank_reward(db, catalog, "2026-12", 2, mythic_id, now=t_dec + 20)
+        assert r2["user_id"] == 9802 and r2["dragon_species_id"] == mythic_id
+        d2 = await (await db.execute("SELECT species_id, is_shiny, trade_count FROM player_dragons WHERE dragon_uid = ?", (r2["dragon_uid"],))).fetchone()
+        assert dict(d2) == {"species_id": mythic_id, "is_shiny": 1, "trade_count": 1}
+        j2_h = await (await db.execute("SELECT amount FROM player_joker_orbs WHERE user_id = 9802 AND rarity = 'H'")).fetchone()
+        j2_m = await (await db.execute("SELECT amount FROM player_joker_orbs WHERE user_id = 9802 AND rarity = 'M'")).fetchone()
+        pk2 = await (await db.execute("SELECT amount FROM player_perks WHERE user_id = 9802 AND perk_type = 'phoenix'")).fetchone()
+        gn2 = await (await db.execute("SELECT golden_nets FROM players WHERE user_id = 9802")).fetchone()
+        assert int(j2_h["amount"]) == 25 and int(j2_m["amount"]) == 30
+        assert int(pk2["amount"]) == 1 and int(gn2["golden_nets"]) == 3
+
+        # Duplicate Top 2 rejected
+        with pytest.raises(ValueError, match="đã được trao"):
+            await grant_monthly_donate_rank_reward(db, catalog, "2026-12", 2, mythic_id, now=t_dec + 25)
+
+        # Top 3 payout via engine
+        r3 = await grant_monthly_donate_rank_reward(
+            db, catalog, "2026-12", 3, legendary_id, now=t_dec + 30, rng=random.Random(7)
+        )
+        assert r3["user_id"] == 9803
+        d3 = await (await db.execute("SELECT species_id, is_shiny, trade_count FROM player_dragons WHERE dragon_uid = ?", (r3["dragon_uid"],))).fetchone()
+        assert dict(d3) == {"species_id": legendary_id, "is_shiny": 1, "trade_count": 1}
+        j3_h = await (await db.execute("SELECT amount FROM player_joker_orbs WHERE user_id = 9803 AND rarity = 'H'")).fetchone()
+        j3_m = await (await db.execute("SELECT amount FROM player_joker_orbs WHERE user_id = 9803 AND rarity = 'M'")).fetchone()
+        pk3_sum = await (await db.execute("SELECT SUM(amount) AS total FROM player_perks WHERE user_id = 9803")).fetchone()
+        gn3 = await (await db.execute("SELECT golden_nets FROM players WHERE user_id = 9803")).fetchone()
+        assert int(j3_h["amount"]) == 15 and int(j3_m["amount"]) == 20
+        assert int(pk3_sum["total"]) == 1 and int(gn3["golden_nets"]) == 2
+
+        # Admin gift helper covers items + monthly pass + party fireworks
+        g_joker = await admin_grant_item_package(db, 9804, "joker_H", 12, now=t_dec + 40)
+        g_perk = await admin_grant_item_package(db, 9804, "perk_phoenix", 2, now=t_dec + 41)
+        g_stone = await admin_grant_item_package(db, 9804, "breed_stones", 3, now=t_dec + 42)
+        g_pass = await admin_grant_item_package(db, 9804, "monthly_pass_30d", 1, now=t_dec + 43)
+        assert "+12" in g_joker["summary_vi"] and "+2" in g_perk["summary_vi"]
+        assert "+3" in g_stone["summary_vi"] and "+30 ngày" in g_pass["summary_vi"]
+        p4 = await (await db.execute("SELECT breed_stones, monthly_pass_until FROM players WHERE user_id = 9804")).fetchone()
+        assert int(p4["breed_stones"]) == 3
+        assert int(p4["monthly_pass_until"]) == (t_dec + 43) + 30 * 86400
+    finally:
+        await db.close()
+
+    # End-to-end Web Admin routes via TestClient
+    old_db = getattr(app.state, "db_path", None)
+    app.state.db_path = db_path
+    try:
+        client = TestClient(app)
+        login = client.post("/login", data={"password": settings.web_admin_password}, follow_redirects=False)
+        assert login.status_code == 303
+
+        # 1. GET /admin?tab=events&donate_month=2026-12 renders settlement + gift cards
+        page = client.get("/admin?tab=events&donate_month=2026-12")
+        assert page.status_code == 200
+        assert "Chốt Sổ &amp; Trao Thưởng Top 1–2–3 Donate Tháng" in page.text
+        assert "Cấp Tặng Vật Phẩm" in page.text
+        assert "TopOne" in page.text
+
+        # 2. POST /admin/donate/grant_reward for Top 1 with fireworks enabled
+        grant1 = client.post(
+            "/admin/donate/grant_reward",
+            data={
+                "month_key": "2026-12",
+                "rank": "1",
+                "dragon_species_id": heroic_id,
+                "activate_fireworks": "1",
+            },
+            follow_redirects=False,
+        )
+        assert grant1.status_code == 303
+        assert "msg=" in grant1.headers["location"] and "err=" not in grant1.headers["location"]
+
+        # Duplicate POST redirects with err=
+        dup1 = client.post(
+            "/admin/donate/grant_reward",
+            data={
+                "month_key": "2026-12",
+                "rank": "1",
+                "dragon_species_id": heroic_id,
+                "activate_fireworks": "1",
+            },
+            follow_redirects=False,
+        )
+        assert dup1.status_code == 303 and "err=" in dup1.headers["location"]
+
+        # 3. POST /admin/grant_dragon with trade_locked=1
+        gd = client.post(
+            "/admin/grant_dragon",
+            data={
+                "custom_user_id": "9804",
+                "species_id": heroic_id,
+                "level": "1",
+                "stars": "0",
+                "is_shiny": "1",
+                "trade_locked": "1",
+            },
+            follow_redirects=False,
+        )
+        assert gd.status_code == 303 and "msg=" in gd.headers["location"]
+
+        # 4. POST /admin/grant_item (golden_nets + party_fireworks)
+        gi = client.post(
+            "/admin/grant_item",
+            data={"custom_user_id": "9804", "item_type": "golden_nets", "amount": "5"},
+            follow_redirects=False,
+        )
+        assert gi.status_code == 303 and "msg=" in gi.headers["location"]
+    finally:
+        if old_db is None:
+            if hasattr(app.state, "db_path"):
+                delattr(app.state, "db_path")
+        else:
+            app.state.db_path = old_db
+
+    # Verify DB state after HTTP calls
+    db2 = await open_db(db_path)
+    try:
+        payouts = await get_monthly_donate_payouts(db2, "2026-12")
+        assert set(payouts.keys()) == {1, 2, 3}
+        assert payouts[1]["user_id"] == 9801
+        d1 = await (
+            await db2.execute(
+                "SELECT species_id, is_shiny, trade_count FROM player_dragons WHERE dragon_uid = ?",
+                (payouts[1]["dragon_uid"],),
+            )
+        ).fetchone()
+        assert dict(d1) == {"species_id": heroic_id, "is_shiny": 1, "trade_count": 1}
+        p1 = await (await db2.execute("SELECT golden_nets, monthly_pass_until FROM players WHERE user_id = 9801")).fetchone()
+        j1 = await (await db2.execute("SELECT amount FROM player_joker_orbs WHERE user_id = 9801 AND rarity = 'H'")).fetchone()
+        pk1 = await (await db2.execute("SELECT amount FROM player_perks WHERE user_id = 9801 AND perk_type = 'phoenix'")).fetchone()
+        assert int(p1["golden_nets"]) == 1 and int(p1["monthly_pass_until"]) > 0
+        assert int(j1["amount"]) == 40 and int(pk1["amount"]) == 2
+        assert await get_party_buff_until(db2) > 0
+
+        d4 = await (
+            await db2.execute(
+                "SELECT species_id, is_shiny, trade_count FROM player_dragons WHERE user_id = 9804 AND species_id = ?",
+                (heroic_id,),
+            )
+        ).fetchone()
+        assert dict(d4) == {"species_id": heroic_id, "is_shiny": 1, "trade_count": 1}
+        gn4 = await (await db2.execute("SELECT golden_nets FROM players WHERE user_id = 9804")).fetchone()
+        assert int(gn4["golden_nets"]) == 5
+    finally:
+        await db2.close()
+
+
+

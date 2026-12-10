@@ -40,7 +40,20 @@ from bot.engine.race_engine import (
     start_heroic_race,
     update_active_race_prize,
 )
-from bot.engine.vip_engine import backfill_vip_from_ledger, calc_vip_level, is_non_donate_reason, record_vip_donation_in_tx
+from bot.engine.vip_engine import (
+    ADMIN_GIFT_ITEMS,
+    admin_grant_item_package,
+    backfill_vip_from_ledger,
+    calc_vip_level,
+    get_monthly_donate_leaderboard,
+    get_monthly_donate_payouts,
+    get_party_buff_until,
+    get_prev_vn_month_key,
+    get_vn_month_key,
+    grant_monthly_donate_rank_reward,
+    is_non_donate_reason,
+    record_vip_donation_in_tx,
+)
 from bot.engine.harvest_guard import (
     admin_update_harvest_guard,
     get_harvest_audit_logs,
@@ -143,6 +156,7 @@ async def admin_dashboard(
     err: str = "",
     selected_uid: str = "",
     tab: str = "",
+    donate_month: str = "",
     ledger_uid: str = "",
     ledger_currency: str = "",
     ledger_direction: str = "",
@@ -157,6 +171,15 @@ async def admin_dashboard(
     active_tab = tab.strip().lower() if tab.strip().lower() in valid_tabs else "trades"
     parsed_luid = int(ledger_uid.strip()) if ledger_uid.strip().isdigit() else None
     safe_limit = max(20, min(200, int(ledger_limit or 80)))
+
+    now_ts = int(time.time())
+    cur_month_key = get_vn_month_key(now_ts)
+    prev_month_key = get_prev_vn_month_key(cur_month_key)
+    sel_donate_month = cur_month_key
+    raw_dm = donate_month.strip()
+    if len(raw_dm) == 7 and raw_dm[4] == "-" and raw_dm[:4].isdigit() and raw_dm[5:].isdigit():
+        if 1 <= int(raw_dm[5:]) <= 12:
+            sel_donate_month = raw_dm
 
     catalog = load_catalog(settings.data_dir, active_phase=settings.active_phase)
     db = await open_db(_get_db_path(request))
@@ -200,9 +223,16 @@ async def admin_dashboard(
         else:
             race_lb = []
 
+        donate_lb = await get_monthly_donate_leaderboard(
+            db, month_key=sel_donate_month, limit=10, now=now_ts, include_prev=False
+        )
+        donate_payouts = await get_monthly_donate_payouts(db, sel_donate_month)
+        party_buff_until = await get_party_buff_until(db)
+        party_buff_remaining_min = max(0, (party_buff_until - now_ts + 59) // 60) if party_buff_until > now_ts else 0
+
         wb_cur = await db.execute(
             "SELECT * FROM world_bosses WHERE day_key = ? LIMIT 1",
-            (_vn_day_key(int(time.time())),),
+            (_vn_day_key(now_ts),),
         )
         wb_row = await wb_cur.fetchone()
         today_boss = dict(wb_row) if wb_row is not None else None
@@ -214,6 +244,8 @@ async def admin_dashboard(
 
     dragons_sorted = [catalog.dragons[k] for k in sorted(catalog.dragons.keys())]
     heroics = [d for d in dragons_sorted if d.rarity == "H"]
+    mythics = [d for d in dragons_sorted if d.rarity == "M"]
+    legendaries = [d for d in dragons_sorted if d.rarity == "L"]
     counter_ctx = build_counter_guide_context(catalog, today_boss=today_boss)
     return templates.TemplateResponse(
         request,
@@ -236,6 +268,15 @@ async def admin_dashboard(
             "harvest_suspects": harvest_suspects,
             "dragons": dragons_sorted,
             "heroics": heroics,
+            "mythics": mythics,
+            "legendaries": legendaries,
+            "admin_gift_items": ADMIN_GIFT_ITEMS,
+            "donate_month": sel_donate_month,
+            "cur_month_key": cur_month_key,
+            "prev_month_key": prev_month_key,
+            "donate_lb": donate_lb,
+            "donate_payouts": donate_payouts,
+            "party_buff_remaining_min": party_buff_remaining_min,
             "elements": catalog.elements,
             "active_race": active_race,
             "next_season_no": next_season_no,
@@ -650,19 +691,21 @@ async def admin_grant_dragon(
     level: int = Form(1),
     stars: int = Form(0),
     is_shiny: int = Form(0),
+    trade_locked: int = Form(0),
 ):
     if not _is_authed(request):
         return JSONResponse({"ok": False, "error": "Unauthorized"}, status_code=401)
     try:
         target_uid = _resolve_target_user_id(user_id, custom_user_id)
     except ValueError as exc:
-        return RedirectResponse(url=f"/admin?err={exc}", status_code=303)
+        return RedirectResponse(url=f"/admin?tab=players&err={quote_plus(str(exc))}", status_code=303)
     catalog = load_catalog(settings.data_dir, active_phase=settings.active_phase)
     sid = species_id.zfill(3)
     if sid not in catalog.dragons:
-        return RedirectResponse(url="/admin?err=Mã+rồng+không+tồn+tại", status_code=303)
+        return RedirectResponse(url="/admin?tab=players&err=Mã+rồng+không+tồn+tại", status_code=303)
     lv = max(1, min(MAX_LEVEL, level))
     st = max(0, min(MAX_STARS, stars))
+    locked_flag = 1 if trade_locked else 0
     ts = int(time.time())
 
     db = await open_db(_get_db_path(request))
@@ -672,15 +715,89 @@ async def admin_grant_dragon(
         await db.execute("BEGIN IMMEDIATE")
         await db.execute(
             """
-            INSERT INTO player_dragons (dragon_uid, user_id, species_id, level, stars, is_shiny, habitat_id, status, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, NULL, 'IDLE', ?)
+            INSERT INTO player_dragons (dragon_uid, user_id, species_id, level, stars, is_shiny, habitat_id, status, trade_count, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, NULL, 'IDLE', ?, ?)
             """,
-            (uuid.uuid4().hex, target_uid, sid, lv, st, 1 if is_shiny else 0, ts),
+            (uuid.uuid4().hex, target_uid, sid, lv, st, 1 if is_shiny else 0, locked_flag, ts),
         )
         await db.execute("COMMIT")
         sp = catalog.dragons[sid]
+        shiny_tag = " ✨ Shiny" if is_shiny else ""
+        lock_tag = " 🔒 Khóa Trade" if locked_flag else ""
+        msg_txt = f"Đã tặng {sp.name_vi} Lv.{lv} {st}★{shiny_tag}{lock_tag} cho {uname} ({target_uid})"
         return RedirectResponse(
-            url=f"/admin?tab=players&selected_uid={target_uid}&msg=Đã+tặng+{sp.name_vi}+Lv.{lv}+{st}★+cho+{uname}+({target_uid})",
+            url=f"/admin?tab=players&selected_uid={target_uid}&msg={quote_plus(msg_txt)}",
+            status_code=303,
+        )
+    finally:
+        await db.close()
+
+
+@app.post("/admin/grant_item")
+async def admin_grant_item(
+    request: Request,
+    user_id: str = Form(""),
+    custom_user_id: str = Form(""),
+    item_type: str = Form(...),
+    amount: int = Form(1),
+):
+    if not _is_authed(request):
+        return JSONResponse({"ok": False, "error": "Unauthorized"}, status_code=401)
+    try:
+        target_uid = _resolve_target_user_id(user_id, custom_user_id)
+    except ValueError as exc:
+        return RedirectResponse(url=f"/admin?tab=players&err={quote_plus(str(exc))}", status_code=303)
+
+    db = await open_db(_get_db_path(request))
+    try:
+        await ensure_player(db, target_uid)
+        res = await admin_grant_item_package(db, target_uid, item_type, amount)
+        msg_txt = f"Đã cấp quà cho {res['username']} ({target_uid}): {res['summary_vi']}"
+        return RedirectResponse(
+            url=f"/admin?tab=players&selected_uid={target_uid}&msg={quote_plus(msg_txt)}",
+            status_code=303,
+        )
+    except ValueError as exc:
+        return RedirectResponse(
+            url=f"/admin?tab=players&selected_uid={target_uid}&err={quote_plus(str(exc))}",
+            status_code=303,
+        )
+    finally:
+        await db.close()
+
+
+@app.post("/admin/donate/grant_reward")
+async def admin_grant_donate_reward(
+    request: Request,
+    month_key: str = Form(...),
+    rank: int = Form(...),
+    dragon_species_id: str = Form(...),
+    activate_fireworks: int = Form(0),
+):
+    if not _is_authed(request):
+        return JSONResponse({"ok": False, "error": "Unauthorized"}, status_code=401)
+    catalog = load_catalog(settings.data_dir, active_phase=settings.active_phase)
+    db = await open_db(_get_db_path(request))
+    try:
+        res = await grant_monthly_donate_rank_reward(
+            db,
+            catalog,
+            month_key=month_key,
+            rank=rank,
+            dragon_species_id=dragon_species_id,
+            activate_fireworks=bool(activate_fireworks),
+        )
+        msg_txt = (
+            f"Đã trao trọn gói Top #{res['rank']} Donate Tháng {res['month_label']} "
+            f"cho {res['username']} ({res['user_id']}): {res['summary_vi']}"
+        )
+        return RedirectResponse(
+            url=f"/admin?tab=events&donate_month={quote_plus(res['month_key'])}&msg={quote_plus(msg_txt)}",
+            status_code=303,
+        )
+    except ValueError as exc:
+        return RedirectResponse(
+            url=f"/admin?tab=events&donate_month={quote_plus(month_key.strip())}&err={quote_plus(str(exc))}",
             status_code=303,
         )
     finally:

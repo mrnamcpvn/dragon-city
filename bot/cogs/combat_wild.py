@@ -50,6 +50,7 @@ from bot.engine.team_engine import (
     resolve_battle_team,
     set_team_slot,
 )
+from bot.engine.vip_engine import get_party_buff_until
 from bot.engine.wild_spawn import mark_wild_spawn_sent, record_wild_spawn_activity, spawn_wild_dragon
 from bot.engine.world_boss_engine import get_world_boss_snapshot
 from bot.views.campaign_views import CampaignHubView, build_campaign_hub_embed
@@ -196,7 +197,8 @@ class CombatWildCog(commands.Cog):
         channel: discord.abc.Messageable,
         forced_rarity: str | None = None,
     ) -> dict:
-        party_on = int(time.time()) < self.party_buff_until
+        db_party_until = await get_party_buff_until(self.bot.db)
+        party_on = int(time.time()) < max(self.party_buff_until, db_party_until)
         sp = await spawn_wild_dragon(
             self.bot.db,
             self.bot.catalog,

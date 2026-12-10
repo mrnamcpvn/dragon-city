@@ -1,11 +1,17 @@
 from __future__ import annotations
 
 import datetime
+import random
 import time
+import uuid
 from dataclasses import dataclass
 from typing import Any
 
 import aiosqlite
+
+from bot.engine.catalog import GameCatalog
+from bot.engine.joker_engine import grant_joker_orbs_in_tx
+from bot.engine.perk_rank_engine import PERK_ORDER, PERK_SPECS, grant_perk_in_tx
 
 VN_TZ = datetime.timezone(datetime.timedelta(hours=7))
 
@@ -462,3 +468,298 @@ async def get_monthly_donate_leaderboard(
         "leaderboard": rows,
         "prev_month": prev_data,
     }
+
+
+MONTHLY_DONATE_RANK_RARITY: dict[int, str] = {1: "H", 2: "M", 3: "L"}
+
+
+async def get_party_buff_until(db: aiosqlite.Connection) -> int:
+    """Read cross-process Party Fireworks expiration timestamp from SQLite."""
+    cur = await db.execute(
+        "SELECT flag_int FROM server_runtime_flags WHERE flag_key = 'party_buff_until'"
+    )
+    row = await cur.fetchone()
+    return int(row["flag_int"]) if row is not None else 0
+
+
+async def set_party_buff_until_in_tx(
+    db: aiosqlite.Connection,
+    until_ts: int,
+    note: str = "",
+    ts: int | None = None,
+) -> int:
+    now_ts = int(ts if ts is not None else time.time())
+    cur = await db.execute(
+        "SELECT flag_int FROM server_runtime_flags WHERE flag_key = 'party_buff_until'"
+    )
+    row = await cur.fetchone()
+    eff_until = max(int(row["flag_int"]) if row is not None else 0, int(until_ts))
+    await db.execute(
+        """
+        INSERT INTO server_runtime_flags (flag_key, flag_int, note, updated_at)
+        VALUES ('party_buff_until', ?, ?, ?)
+        ON CONFLICT(flag_key) DO UPDATE SET
+            flag_int = excluded.flag_int,
+            note = excluded.note,
+            updated_at = excluded.updated_at
+        """,
+        (eff_until, str(note or ""), now_ts),
+    )
+    return eff_until
+
+
+async def get_monthly_donate_payouts(
+    db: aiosqlite.Connection,
+    month_key: str,
+) -> dict[int, dict[str, Any]]:
+    """Return already-granted Top 1-3 payouts keyed by rank for a given YYYY-MM."""
+    cur = await db.execute(
+        """
+        SELECT p.month_key, p.rank, p.user_id, pl.username, p.dragon_species_id, p.dragon_uid, p.summary_vi, p.granted_at
+        FROM monthly_donate_payouts p
+        LEFT JOIN players pl ON pl.user_id = p.user_id
+        WHERE p.month_key = ?
+        ORDER BY p.rank ASC
+        """,
+        (str(month_key).strip(),),
+    )
+    out: dict[int, dict[str, Any]] = {}
+    for r in await cur.fetchall():
+        d = dict(r)
+        out[int(d["rank"])] = d
+    return out
+
+
+async def grant_monthly_donate_rank_reward(
+    db: aiosqlite.Connection,
+    catalog: GameCatalog,
+    month_key: str,
+    rank: int,
+    dragon_species_id: str,
+    *,
+    activate_fireworks: bool = True,
+    now: int | None = None,
+    rng: random.Random | None = None,
+) -> dict[str, Any]:
+    """
+    Idempotently grant the exact Top 1 / Top 2 / Top 3 Monthly Donate reward pack:
+    - Top 1: Chosen Heroic (H) ✨ Shiny Trade-Locked + 40 Joker H + 2 Phoenix Perks + Monthly Pass 30d + 1 Golden Net + optional 60m Party Fireworks!
+    - Top 2: Chosen Mythic (M) ✨ Shiny Trade-Locked + 25 Joker H + 30 Joker M + 1 Phoenix Perk + 3 Golden Nets
+    - Top 3: Chosen Legendary (L) ✨ Shiny Trade-Locked + 15 Joker H + 20 Joker M + 1 Random Perk Chest + 2 Golden Nets
+    """
+    rk = int(rank)
+    if rk not in (1, 2, 3):
+        raise ValueError("Chỉ hỗ trợ trao thưởng Top 1, Top 2 hoặc Top 3.")
+    mkey = str(month_key or "").strip()
+    if not mkey:
+        raise ValueError("Thiếu mã tháng (YYYY-MM).")
+
+    sid = str(dragon_species_id or "").strip().zfill(3)
+    sp = catalog.dragons.get(sid)
+    req_rar = MONTHLY_DONATE_RANK_RARITY[rk]
+    if sp is None:
+        raise ValueError(f"Mã rồng #{sid} không tồn tại trong Giai đoạn hiện tại.")
+    if sp.rarity != req_rar:
+        raise ValueError(f"Top {rk} yêu cầu rồng bậc {req_rar}, nhưng #{sid} {sp.name_vi} là bậc {sp.rarity}!")
+
+    ts = int(now if now is not None else time.time())
+    rand = rng or random.Random()
+    lb = await get_monthly_donate_leaderboard(db, month_key=mkey, limit=3, now=ts, include_prev=False)
+    target = next((r for r in lb["leaderboard"] if int(r["rank"]) == rk), None)
+    if target is None:
+        raise ValueError(f"Tháng {lb['month_label']} chưa có người chơi ở hạng Top {rk}.")
+
+    uid = int(target["user_id"])
+    uname = str(target["username"])
+
+    await db.execute("BEGIN IMMEDIATE")
+    try:
+        ex_cur = await db.execute(
+            "SELECT user_id, summary_vi FROM monthly_donate_payouts WHERE month_key = ? AND rank = ?",
+            (mkey, rk),
+        )
+        ex = await ex_cur.fetchone()
+        if ex is not None:
+            raise ValueError(f"Quà Top {rk} tháng {lb['month_label']} đã được trao trước đó ({ex['summary_vi']})!")
+
+        pcur = await db.execute("SELECT monthly_pass_until FROM players WHERE user_id = ?", (uid,))
+        prow = await pcur.fetchone()
+        if prow is None:
+            raise ValueError(f"Không tìm thấy người chơi ID {uid}.")
+
+        # 1. Grant chosen ✨ Shiny Trade-Locked dragon (trade_count = 1 prevents Market/Trade sale)
+        duid = uuid.uuid4().hex
+        await db.execute(
+            """
+            INSERT INTO player_dragons (dragon_uid, user_id, species_id, level, stars, is_shiny, habitat_id, status, trade_count, created_at)
+            VALUES (?, ?, ?, 1, 0, 1, NULL, 'IDLE', 1, ?)
+            """,
+            (duid, uid, sid, ts),
+        )
+
+        parts = [f"1 Rồng #{sid} {sp.name_vi} ({sp.rarity} ✨ Shiny • Khóa Trade)"]
+        party_until = 0
+
+        if rk == 1:
+            await grant_joker_orbs_in_tx(db, uid, "H", 40)
+            await grant_perk_in_tx(db, uid, "phoenix", 2)
+            base_until = max(ts, int(prow["monthly_pass_until"] or 0))
+            new_until = base_until + 30 * 86400
+            await db.execute(
+                "UPDATE players SET monthly_pass_until = ?, golden_nets = golden_nets + 1, updated_at = ? WHERE user_id = ?",
+                (new_until, ts, uid),
+            )
+            parts.extend(["+40 🃏 Joker H", "+2 🔥 Ngọc Phượng Hoàng", "Thẻ Tháng +30 ngày", "+1 🕸️ Lưới Vàng"])
+            if activate_fireworks:
+                party_until = await set_party_buff_until_in_tx(
+                    db, ts + 3600, note=f"Top 1 Donate {lb['month_label']}: {uname}", ts=ts
+                )
+                parts.append("🎆 Đã bắn Pháo Hoa Đảo 60 phút cho cả server")
+        elif rk == 2:
+            await grant_joker_orbs_in_tx(db, uid, "H", 25)
+            await grant_joker_orbs_in_tx(db, uid, "M", 30)
+            await grant_perk_in_tx(db, uid, "phoenix", 1)
+            await db.execute(
+                "UPDATE players SET golden_nets = golden_nets + 3, updated_at = ? WHERE user_id = ?",
+                (ts, uid),
+            )
+            parts.extend(["+25 🃏 Joker H", "+30 🃏 Joker M", "+1 🔥 Ngọc Phượng Hoàng", "+3 🕸️ Lưới Vàng"])
+        else:
+            await grant_joker_orbs_in_tx(db, uid, "H", 15)
+            await grant_joker_orbs_in_tx(db, uid, "M", 20)
+            picked_perk = rand.choice(PERK_ORDER)
+            perk_spec = PERK_SPECS[picked_perk]
+            await grant_perk_in_tx(db, uid, picked_perk, 1)
+            await db.execute(
+                "UPDATE players SET golden_nets = golden_nets + 2, updated_at = ? WHERE user_id = ?",
+                (ts, uid),
+            )
+            parts.extend([
+                "+15 🃏 Joker H",
+                "+20 🃏 Joker M",
+                f"+1 {perk_spec.emoji} {perk_spec.name_vi} (Rương Ngọc)",
+                "+2 🕸️ Lưới Vàng",
+            ])
+
+        summary_vi = " • ".join(parts)
+        await db.execute(
+            """
+            INSERT INTO monthly_donate_payouts (month_key, rank, user_id, dragon_species_id, dragon_uid, summary_vi, granted_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (mkey, rk, uid, sid, duid, summary_vi, ts),
+        )
+        await db.execute("COMMIT")
+        return {
+            "month_key": mkey,
+            "month_label": lb["month_label"],
+            "rank": rk,
+            "user_id": uid,
+            "username": uname,
+            "dragon_uid": duid,
+            "dragon_species_id": sid,
+            "dragon_name_vi": sp.name_vi,
+            "party_buff_until": party_until,
+            "summary_vi": summary_vi,
+        }
+    except Exception:
+        if db.in_transaction:
+            await db.execute("ROLLBACK")
+        raise
+
+
+ADMIN_GIFT_ITEMS: tuple[tuple[str, str], ...] = (
+    ("joker_H", "🃏 Mảnh Vạn Năng Heroic (H)"),
+    ("joker_M", "🃏 Mảnh Vạn Năng Mythic (M)"),
+    ("joker_L", "🃏 Mảnh Vạn Năng Legendary (L)"),
+    ("joker_E", "🃏 Mảnh Vạn Năng Epic (E)"),
+    ("perk_phoenix", "🔥 Ngọc Phượng Hoàng"),
+    ("perk_damage", "⚔️ Ngọc Công Phá"),
+    ("perk_health", "❤️ Ngọc Sinh Mệnh"),
+    ("perk_breeding", "🥚 Ngọc Lai Tạo"),
+    ("perk_chest", "💎 Rương Ngọc Ngẫu Nhiên"),
+    ("golden_nets", "🕸️ Lưới Hoàng Kim (Bắt 100%)"),
+    ("breed_stones", "🔮 Đá Bảo Toàn Lai"),
+    ("monthly_pass_30d", "👑 Thẻ Tháng Long Vương (+30 ngày / lượt)"),
+    ("party_fireworks", "🎆 Kích Hoạt Pháo Hoa Đảo (x2 Rồng Lạc & Shiny 60p/lượt)"),
+)
+
+
+async def admin_grant_item_package(
+    db: aiosqlite.Connection,
+    user_id: int,
+    item_type: str,
+    amount: int = 1,
+    *,
+    now: int | None = None,
+    rng: random.Random | None = None,
+) -> dict[str, Any]:
+    """Admin helper to grant Joker Orbs, Perks, Golden Nets, Breed Stones, Monthly Pass, or Party Fireworks."""
+    qty = max(1, min(999, int(amount)))
+    key = str(item_type or "").strip()
+    ts = int(now if now is not None else time.time())
+    rand = rng or random.Random()
+
+    await db.execute("BEGIN IMMEDIATE")
+    try:
+        pcur = await db.execute("SELECT username, monthly_pass_until FROM players WHERE user_id = ?", (user_id,))
+        prow = await pcur.fetchone()
+        if prow is None:
+            raise ValueError(f"Không tìm thấy người chơi ID {user_id}.")
+        uname = str(prow["username"] or user_id)
+
+        if key in ("joker_H", "joker_M", "joker_L", "joker_E"):
+            rar = key.split("_", 1)[1]
+            total = await grant_joker_orbs_in_tx(db, user_id, rar, qty)
+            summary = f"+{qty} 🃏 Mảnh Vạn Năng bậc {rar} (Tổng: {total})"
+        elif key in ("perk_phoenix", "perk_damage", "perk_health", "perk_breeding"):
+            ptype = key.split("_", 1)[1]
+            spec = PERK_SPECS[ptype]
+            total = await grant_perk_in_tx(db, user_id, ptype, qty)
+            summary = f"+{qty} {spec.emoji} {spec.name_vi} (Tổng: {total})"
+        elif key == "perk_chest":
+            counts: dict[str, int] = {}
+            for _ in range(qty):
+                picked = rand.choice(PERK_ORDER)
+                await grant_perk_in_tx(db, user_id, picked, 1)
+                counts[picked] = counts.get(picked, 0) + 1
+            got_str = ", ".join(f"+{v} {PERK_SPECS[k].emoji}{PERK_SPECS[k].name_vi}" for k, v in counts.items())
+            summary = f"Mở {qty} Rương Ngọc: {got_str}"
+        elif key == "golden_nets":
+            await db.execute(
+                "UPDATE players SET golden_nets = golden_nets + ?, updated_at = ? WHERE user_id = ?",
+                (qty, ts, user_id),
+            )
+            summary = f"+{qty} 🕸️ Lưới Hoàng Kim"
+        elif key == "breed_stones":
+            await db.execute(
+                "UPDATE players SET breed_stones = breed_stones + ?, updated_at = ? WHERE user_id = ?",
+                (qty, ts, user_id),
+            )
+            summary = f"+{qty} 🔮 Đá Bảo Toàn Lai"
+        elif key == "monthly_pass_30d":
+            days = 30 * qty
+            base_until = max(ts, int(prow["monthly_pass_until"] or 0))
+            new_until = base_until + days * 86400
+            await db.execute(
+                "UPDATE players SET monthly_pass_until = ?, updated_at = ? WHERE user_id = ?",
+                (new_until, ts, user_id),
+            )
+            summary = f"Kích hoạt Thẻ Tháng Long Vương (+{days} ngày)"
+        elif key == "party_fireworks":
+            mins = 60 * qty
+            await set_party_buff_until_in_tx(db, ts + mins * 60, note=f"Admin Pháo Hoa ({uname})", ts=ts)
+            await db.execute(
+                "UPDATE players SET golden_nets = golden_nets + ?, updated_at = ? WHERE user_id = ?",
+                (qty, ts, user_id),
+            )
+            summary = f"🎆 Đã bắn Pháo Hoa Đảo ({mins} phút x2 Rồng Lạc & Shiny toàn server) + {qty} 🕸️ Lưới Vàng"
+        else:
+            raise ValueError(f"Loại vật phẩm không hợp lệ: {key}")
+
+        await db.execute("COMMIT")
+        return {"user_id": user_id, "username": uname, "item_type": key, "amount": qty, "summary_vi": summary}
+    except Exception:
+        if db.in_transaction:
+            await db.execute("ROLLBACK")
+        raise
