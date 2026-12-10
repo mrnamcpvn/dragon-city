@@ -192,8 +192,10 @@ async def test_monthly_donate_leaderboard_reset_no_double_count_discord_and_web(
         # December: KimChuA has a ledger donate row + record_vip_donation of SAME 500 -> must NOT double-count (stays 500!)
         await apply_currency_delta(db, 9701, "gems", 500, reason="admin_donate", ref_id="DEC-1", now=t_dec1)
         await record_vip_donation(db, 9701, 500, now=t_dec1)
-        # Promo bonus must NEVER count toward monthly donate!
+        # Promo bonus & Vietnamese promo/gift reasons must NEVER count toward monthly donate!
         await apply_currency_delta(db, 9701, "gems", 250, reason="promo_bonus", ref_id="DEC-1:bonus", now=t_dec1)
+        await apply_currency_delta(db, 9701, "gems", 200, reason="admin_khuyen_mai", ref_id="DEC-1:km", now=t_dec1)
+        await apply_currency_delta(db, 9701, "gems", 150, reason="admin_gift_no_vip", ref_id="DEC-1:gift", now=t_dec1)
 
         # December: HoPhapB donated 800 via ledger ONLY (historical pre-deploy) -> MUST show up!
         await apply_currency_delta(db, 9702, "gems", 800, reason="admin_donate_approved", ref_id="DEC-2", now=t_dec2)

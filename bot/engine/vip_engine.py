@@ -12,6 +12,24 @@ VN_TZ = datetime.timezone(datetime.timedelta(hours=7))
 # Admin/internal accounts excluded from the public Monthly Donate Leaderboard
 DONATE_LEADERBOARD_EXCLUDED_USER_IDS: frozenset[int] = frozenset({454923120986292224})
 
+_NON_DONATE_REASON_TOKENS: tuple[str, ...] = (
+    "promo",
+    "bonus",
+    "khuyen",
+    "khuyến",
+    "gift",
+    "no_vip",
+    "denbu",
+    "đền bù",
+    "clawback",
+)
+
+
+def is_non_donate_reason(reason: str | None) -> bool:
+    """Return True if a currency ledger reason represents promo/bonus/gift/clawback (must NEVER count as real Donate/VIP)."""
+    low = str(reason or "").strip().lower()
+    return any(tok in low for tok in _NON_DONATE_REASON_TOKENS)
+
 MONTHLY_DONATE_REWARDS: tuple[dict[str, Any], ...] = (
     {
         "rank": 1,
@@ -278,6 +296,11 @@ async def backfill_vip_from_ledger(
               AND (LOWER(l.reason) LIKE '%donate%' OR LOWER(l.reason) LIKE 'admin_%')
               AND LOWER(l.reason) NOT LIKE '%promo%'
               AND LOWER(l.reason) NOT LIKE '%bonus%'
+              AND LOWER(l.reason) NOT LIKE '%khuyen%'
+              AND LOWER(l.reason) NOT LIKE '%khuyến%'
+              AND LOWER(l.reason) NOT LIKE '%gift%'
+              AND LOWER(l.reason) NOT LIKE '%no_vip%'
+              AND LOWER(l.reason) NOT LIKE '%clawback%'
             GROUP BY l.user_id
             """
         )
@@ -347,6 +370,10 @@ async def _query_month_donate_rows(
               AND (LOWER(l.reason) LIKE '%donate%' OR LOWER(l.reason) LIKE 'admin_%')
               AND LOWER(l.reason) NOT LIKE '%promo%'
               AND LOWER(l.reason) NOT LIKE '%bonus%'
+              AND LOWER(l.reason) NOT LIKE '%khuyen%'
+              AND LOWER(l.reason) NOT LIKE '%khuyến%'
+              AND LOWER(l.reason) NOT LIKE '%gift%'
+              AND LOWER(l.reason) NOT LIKE '%no_vip%'
               AND LOWER(l.reason) NOT LIKE '%clawback%'
             GROUP BY l.user_id
         ),

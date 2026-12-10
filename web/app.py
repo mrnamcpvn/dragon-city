@@ -40,7 +40,7 @@ from bot.engine.race_engine import (
     start_heroic_race,
     update_active_race_prize,
 )
-from bot.engine.vip_engine import backfill_vip_from_ledger, calc_vip_level, record_vip_donation_in_tx
+from bot.engine.vip_engine import backfill_vip_from_ledger, calc_vip_level, is_non_donate_reason, record_vip_donation_in_tx
 from bot.engine.harvest_guard import (
     admin_update_harvest_guard,
     get_harvest_audit_logs,
@@ -338,16 +338,27 @@ async def admin_grant_currency(
 
         await db.execute("BEGIN IMMEDIATE")
         try:
+            raw_reason = reason.strip() or "admin_grant"
+            should_count_donate = (
+                currency == "gems"
+                and delta > 0
+                and bool(count_vip)
+                and not is_non_donate_reason(raw_reason)
+            )
+            effective_reason = raw_reason
+            if currency == "gems" and delta > 0 and not should_count_donate and "donate" in raw_reason.lower():
+                effective_reason = "admin_gift_no_vip"
+
             if delta != 0:
                 new_bal = await mutate_currency_in_tx(
-                    db, target_uid, currency, delta, reason.strip() or "admin_grant", ref_id=ref, ts=ts, track_gem_spend=False
+                    db, target_uid, currency, delta, effective_reason, ref_id=ref, ts=ts, track_gem_spend=False
                 )
             if bonus_delta > 0:
                 bonus_ref = f"{ref}:bonus" if (ref and delta != 0) else ref
                 new_bal = await mutate_currency_in_tx(
                     db, target_uid, currency, bonus_delta, "promo_bonus", ref_id=bonus_ref, ts=ts
                 )
-            if currency == "gems" and delta > 0 and count_vip:
+            if should_count_donate:
                 vres = await record_vip_donation_in_tx(db, target_uid, delta, ts)
             await db.execute("COMMIT")
         except Exception:
