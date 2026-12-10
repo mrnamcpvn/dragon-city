@@ -1238,16 +1238,25 @@ async def api_portal_boss_attack(request: Request) -> JSONResponse:
         await db.close()
 
     replay = _serialize_existing_battle_replay(catalog, res["battle_state"])
+    # World Boss raid is an 8-turn damage run (never a PvP defeat); mark winner_side=1 so replay shows victory banner.
+    replay["winner_side"] = 1
+    bars_broken_now = int(res.get("bars_broken_this_hit") or 0)
+    cur_bar = int(res.get("current_bar") or 1)
     msg = (
-        f"🐉 KẾT LIỄU BOSS {res['boss_name']}! Gây {res['damage_dealt']:,} sát thương (+{res['hit_gold']:,} 🪙 • +{res['hit_food']:,} 🍖)!"
+        f"💥 PHÁ VỠ {max(1, bars_broken_now)} THANH MÁU {res['boss_name']} (→ Thanh #{cur_bar})! "
+        f"Gây {res['damage_dealt']:,} sát thương (+{res['hit_gold']:,} 🪙 • +{res['hit_food']:,} 🍖) — "
+        f"Hãy bấm 🎁 Nhận Quà Hạ Thanh #1!"
         if res["killed"]
-        else f"⚔️ Gây {res['damage_dealt']:,} sát thương lên {res['boss_name']} (+{res['hit_gold']:,} 🪙 • +{res['hit_food']:,} 🍖)!"
+        else f"⚔️ Gây {res['damage_dealt']:,} sát thương lên {res['boss_name']} (Thanh #{cur_bar}) • +{res['hit_gold']:,} 🪙 • +{res['hit_food']:,} 🍖!"
     )
     return JSONResponse(
         {
             "ok": True,
             "damage_dealt": res["damage_dealt"],
             "killed": res["killed"],
+            "bars_broken_this_hit": bars_broken_now,
+            "bars_broken_total": int(res.get("bars_broken_total") or 0),
+            "current_bar": cur_bar,
             "hit_gold": res["hit_gold"],
             "hit_food": res["hit_food"],
             "replay": replay,
@@ -1269,16 +1278,17 @@ async def api_portal_boss_claim_clear(request: Request) -> JSONResponse:
         return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
     finally:
         await db.close()
+    reward_parts = []
+    if int(res.get("gems_reward", 0)) > 0:
+        reward_parts.append(f"+{int(res.get('gems_reward', 0)):,} 💎")
+    reward_parts.append(f"+{int(res.get('gold_reward', 0)):,} 🪙")
+    reward_parts.append(f"+{int(res.get('food_reward', 0)):,} 🍖")
+    reward_parts.append(f"+{int(res.get('orbs_reward', 0))} Mảnh")
     return JSONResponse(
         {
             "ok": True,
             **res,
-            "message": (
-                f"🎁 Nhận quà hạ Boss: +{int(res.get('gems_reward', 0)):,} 💎"
-                f" • +{int(res.get('gold_reward', 0)):,} 🪙"
-                f" • +{int(res.get('food_reward', 0)):,} 🍖"
-                f" • +{int(res.get('orbs_reward', 0))} Mảnh!"
-            ),
+            "message": f"🎁 Nhận quà hạ Boss: {' • '.join(reward_parts)}!",
         }
     )
 

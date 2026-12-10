@@ -397,9 +397,11 @@ class Battle3v3View(discord.ui.View):
         title_override: str | None = None,
         allow_auto: bool = True,
         on_finish_ctx: Callable[[BattleState, discord.Interaction, "Battle3v3View"], Awaitable[str]] | None = None,
+        catalog: Any | None = None,
     ) -> None:
         super().__init__(timeout=240.0)
         self.bot = bot
+        self.catalog = catalog or getattr(bot, "pve_catalog", None) or bot.catalog
         self.owner_id = owner_id
         self.p2_id = p2_id
         self.week_id = week_id
@@ -425,13 +427,13 @@ class Battle3v3View(discord.ui.View):
             else None
         )
         for idx, sk_id in enumerate(u.skills):
-            sk = self.bot.catalog.skills[sk_id]
-            el = self.bot.catalog.elements[sk.element]
+            sk = self.catalog.skills[sk_id]
+            el = self.catalog.elements[sk.element]
             cd = u.cooldowns.get(sk_id, 0)
             is_locked = sk_id not in unlocked
             disabled = is_locked or (cd > 0 and sk_id != fallback_sk)
             sk_lv = u.skill_level(sk_id)
-            eff_p = u.effective_skill_power(self.bot.catalog, sk_id)
+            eff_p = u.effective_skill_power(self.catalog, sk_id)
             lv_tag = f" Lv{sk_lv}" if sk_lv > 1 else ""
             suffix = "🔒" if is_locked else (f"CD{cd}" if cd > 0 else f"P{eff_p}")
             self.add_item(
@@ -520,7 +522,7 @@ class Battle3v3View(discord.ui.View):
                         f"Thưởng: **+{settled['gold_reward']:,} 🪙**, **+{settled['food_reward']:,} 🍖**{race_note}"
                     )
         if self.fast_mode and self.state.winner_side is None:
-            emb = build_fast_battle_embed(self.bot.catalog, self.state, title)
+            emb = build_fast_battle_embed(self.catalog, self.state, title)
             await interaction.edit_original_response(content=note, embed=emb, attachments=[], view=self)
             return
         png = await self.bot.renderer.render_battle_3v3(self.state, title)
@@ -538,7 +540,7 @@ class Battle3v3View(discord.ui.View):
 
     async def handle_turn(self, interaction: discord.Interaction, action: dict[str, Any]) -> None:
         await interaction.response.defer()
-        execute_battle_turn(self.bot.catalog, self.state, action)
+        execute_battle_turn(self.catalog, self.state, action)
         await self._render_and_update(interaction)
 
     async def _on_swap(self, interaction: discord.Interaction) -> None:
@@ -552,7 +554,7 @@ class Battle3v3View(discord.ui.View):
 
     async def _on_auto(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer()
-        run_auto_battle(self.bot.catalog, self.state)
+        run_auto_battle(self.catalog, self.state)
         await self._render_and_update(interaction)
 
 

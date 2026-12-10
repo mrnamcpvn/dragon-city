@@ -38,6 +38,7 @@ from bot.engine.race_engine import (
     get_race_qualify_lap,
     settle_heroic_race,
     start_heroic_race,
+    update_active_race_prize,
 )
 from bot.engine.vip_engine import backfill_vip_from_ledger, calc_vip_level, record_vip_donation_in_tx
 from bot.engine.harvest_guard import (
@@ -729,6 +730,28 @@ async def admin_start_race(
             url=f"/admin?tab=events&msg={quote_plus(msg_txt)}",
             status_code=303,
         )
+    except Exception as exc:
+        return RedirectResponse(url=f"/admin?tab=events&err={quote_plus(str(exc))}", status_code=303)
+    finally:
+        await db.close()
+
+
+@app.post("/admin/race/update_prize")
+async def admin_update_race_prize(
+    request: Request,
+    race_id: int = Form(...),
+    heroic_species_id: str = Form(...),
+):
+    if not _is_authed(request):
+        return JSONResponse({"ok": False, "error": "Unauthorized"}, status_code=401)
+    from urllib.parse import quote_plus
+
+    catalog = load_catalog(settings.data_dir, active_phase=settings.active_phase)
+    db = await open_db(_get_db_path(request))
+    try:
+        res = await update_active_race_prize(db, catalog, race_id, heroic_species_id)
+        msg_txt = f"Đã đổi quà Heroic Race Mùa #{res['season_no']}: #{res['old_species_id']} → #{res['new_species_id']} {res['new_name_vi']}"
+        return RedirectResponse(url=f"/admin?tab=events&msg={quote_plus(msg_txt)}", status_code=303)
     except Exception as exc:
         return RedirectResponse(url=f"/admin?tab=events&err={quote_plus(str(exc))}", status_code=303)
     finally:

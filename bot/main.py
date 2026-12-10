@@ -22,6 +22,7 @@ class DragonRealmBot(commands.Bot):
         intents.message_content = True
         super().__init__(command_prefix="!", intents=intents)
         self.catalog = load_catalog(settings.data_dir, active_phase=settings.active_phase)
+        self.pve_catalog = load_catalog(settings.data_dir, active_phase=4)
         self.render_pool = RenderPool(
             max_pages=settings.render_max_pages,
             default_format=settings.render_format,
@@ -38,7 +39,7 @@ class DragonRealmBot(commands.Bot):
         await self.render_pool.warmup()
         self.renderer = CardRenderer(
             pool=self.render_pool,
-            catalog=self.catalog,
+            catalog=self.pve_catalog,
             assets_dir=settings.assets_dir,
             cache_dir=settings.render_cache_dir,
         )

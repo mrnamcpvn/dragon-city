@@ -44,7 +44,7 @@ from bot.engine.race_engine import (
 )
 from bot.engine.raid_engine import attempt_farm_raid, get_raid_hub_state
 from bot.engine.shop_engine import SHOP_ITEMS, buy_gem_shop_item
-from bot.engine.vip_engine import VIP_TIERS, get_player_vip_info
+from bot.engine.vip_engine import VIP_TIERS, get_monthly_donate_leaderboard, get_player_vip_info
 from bot.views.auction_views import AuctionHouseView, build_auction_embed
 from bot.views.market_views import MarketHubView, build_market_embed
 from bot.views.raid_views import RaidHubView, build_raid_hub_embed, build_raid_outcome_embed
@@ -154,7 +154,63 @@ class HeroicRaceView(discord.ui.View):
         await self._render_update(interaction)
 
 
-def _build_bxh_embed(data: dict, tab: str) -> discord.Embed:
+def _fmt_month_countdown(sec: int) -> str:
+    s = max(0, int(sec))
+    days, rem = divmod(s, 86400)
+    hours = rem // 3600
+    if days > 0:
+        return f"Còn {days} ngày {hours} giờ"
+    mins = (rem % 3600) // 60
+    return f"Còn {hours} giờ {mins} phút"
+
+
+def _build_donate_bxh_embed(donate_data: dict) -> discord.Embed:
+    rows = donate_data.get("leaderboard") or []
+    mlabel = donate_data.get("month_label") or donate_data.get("month_key") or ""
+    ends_txt = _fmt_month_countdown(int(donate_data.get("ends_in_sec") or 0))
+    total_gems = int(donate_data.get("total_gems") or 0)
+    medals = {1: "👑", 2: "🥈", 3: "🥉"}
+    lines: list[str] = []
+    for r in rows[:15]:
+        rk = int(r["rank"])
+        tag = medals.get(rk, f"`#{rk:02d}`")
+        vbadge = f" • {r['vip_badge']}" if r.get("vip_badge") else ""
+        lines.append(f"{tag} **{r['username']}** — 💎 **{int(r['donated_gems']):,} Gems**{vbadge}")
+
+    desc_head = f"📅 **Tháng {mlabel}** • ⏳ *{ends_txt}* • 💎 Tổng nạp server: **{total_gems:,} Gems**\n\n"
+    body = "\n".join(lines) if lines else "*Chưa có lượt donate nào trong tháng này — hãy là người mở hàng!*"
+    emb = discord.Embed(
+        title=f"💎 BXH Donate Tháng {mlabel} (Reset 00:00 Ngày 1)",
+        description=desc_head + body,
+        color=discord.Color.from_rgb(245, 158, 11),
+    )
+    rewards = donate_data.get("rewards_preview") or []
+    if rewards:
+        rw_lines = [
+            f"{rw['medal']} **Top {rw['rank']} ({rw['title_vi']}):** {rw['summary_vi']}"
+            for rw in rewards
+        ]
+        emb.add_field(name="🎁 Quà Vinh Danh Cuối Tháng (Top 1 – 2 – 3)", value="\n".join(rw_lines), inline=False)
+
+    prev = donate_data.get("prev_month")
+    if prev and prev.get("top3"):
+        p_lines = [
+            f"{medals.get(int(p['rank']), '#' + str(p['rank']))} **{p['username']}** (`{int(p['donated_gems']):,} 💎`)"
+            for p in prev["top3"]
+        ]
+        emb.add_field(
+            name=f"🏆 Vinh Danh Tháng Trước ({prev['month_label']})",
+            value=" • ".join(p_lines),
+            inline=False,
+        )
+    emb.set_footer(text="Chỉ tính Gems Donate thật (không tính Gems khuyến mãi). Tự động reset 00:00 ngày 1 hằng tháng (UTC+7)!")
+    return emb
+
+
+def _build_bxh_embed(data: dict, tab: str, donate_data: dict | None = None) -> discord.Embed:
+    if tab == "donate" and donate_data is not None:
+        return _build_donate_bxh_embed(donate_data)
+
     if tab == "teams":
         rows = data["top_teams"]
         lines = [
@@ -200,7 +256,7 @@ def _build_bxh_embed(data: dict, tab: str) -> discord.Embed:
         description="\n".join(lines) if lines else "Chưa có con rồng nào trên server.",
         color=discord.Color.gold(),
     )
-    emb.set_footer(text="Bấm các nút bên dưới để chuyển giữa Top Rồng, Top Đội Hình 3v3 và Top Sưu Tập!")
+    emb.set_footer(text="Bấm các nút bên dưới để chuyển giữa Top Rồng, Top Đội Hình 3v3, Vua Sưu Tập và Top Donate Tháng!")
     return emb
 
 
@@ -211,8 +267,12 @@ class LeaderboardView(discord.ui.View):
 
     async def _switch(self, interaction: discord.Interaction, tab: str) -> None:
         await interaction.response.defer()
-        data = await get_dragon_leaderboards(self.bot.db, self.bot.catalog, limit=15)
-        emb = _build_bxh_embed(data, tab)
+        if tab == "donate":
+            donate_data = await get_monthly_donate_leaderboard(self.bot.db, limit=15)
+            emb = _build_donate_bxh_embed(donate_data)
+        else:
+            data = await get_dragon_leaderboards(self.bot.db, self.bot.catalog, limit=15)
+            emb = _build_bxh_embed(data, tab)
         await interaction.edit_original_response(embed=emb, view=self)
 
     @discord.ui.button(label="Top Rồng Mạnh Nhất", emoji="🐉", style=discord.ButtonStyle.primary)
@@ -226,6 +286,10 @@ class LeaderboardView(discord.ui.View):
     @discord.ui.button(label="Vua Sưu Tập", emoji="📚", style=discord.ButtonStyle.success)
     async def btn_collectors(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         await self._switch(interaction, "collectors")
+
+    @discord.ui.button(label="Top Donate Tháng", emoji="💎", style=discord.ButtonStyle.secondary)
+    async def btn_donate(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        await self._switch(interaction, "donate")
 
 
 class SocialEventsCog(commands.Cog):
@@ -550,15 +614,43 @@ class SocialEventsCog(commands.Cog):
             view=view,
         )
 
-    @app_commands.command(name="bxh", description="Xem Bảng Xếp Hạng Rồng Mạnh Nhất, Đội Hình 3v3 và Vua Sưu Tập toàn server.")
-    @app_commands.describe(loai="Chọn tab mở đầu: rong (Top Rồng), doihinh (Top 3v3), suutap (Vua Sưu Tập)")
+    @app_commands.command(name="bxh", description="Xem BXH Top Rồng, Đội Hình 3v3, Vua Sưu Tập & Top Donate Tháng toàn server.")
+    @app_commands.describe(loai="Chọn tab: rong (Top Rồng), doihinh (Top 3v3), suutap (Vua Sưu Tập), donate (Top Donate Tháng)")
     async def cmd_leaderboard(self, interaction: discord.Interaction, loai: str = "rong") -> None:
         await interaction.response.defer()
         await ensure_player(self.bot.db, interaction.user.id, interaction.user.display_name)
-        data = await get_dragon_leaderboards(self.bot.db, self.bot.catalog, limit=15)
-        tab_map = {"rong": "dragons", "doihinh": "teams", "suutap": "collectors"}
+        tab_map = {
+            "rong": "dragons",
+            "doihinh": "teams",
+            "suutap": "collectors",
+            "donate": "donate",
+            "nap": "donate",
+            "topdonate": "donate",
+        }
         tab = tab_map.get(loai.strip().lower(), "dragons")
-        emb = _build_bxh_embed(data, tab)
+        if tab == "donate":
+            donate_data = await get_monthly_donate_leaderboard(self.bot.db, limit=15)
+            emb = _build_donate_bxh_embed(donate_data)
+        else:
+            data = await get_dragon_leaderboards(self.bot.db, self.bot.catalog, limit=15)
+            emb = _build_bxh_embed(data, tab)
+        await interaction.followup.send(embed=emb, view=LeaderboardView(self.bot))
+
+    @app_commands.command(name="topdonate", description="Xem Bảng Xếp Hạng Donate Tháng & Quà Top 1–2–3 cuối tháng!")
+    @app_commands.describe(thang="Xem tháng cụ thể dạng YYYY-MM (vd: 2026-11). Bỏ trống = tháng hiện tại.")
+    async def cmd_top_donate(self, interaction: discord.Interaction, thang: str | None = None) -> None:
+        await interaction.response.defer()
+        await ensure_player(self.bot.db, interaction.user.id, interaction.user.display_name)
+        mkey = None
+        if thang and thang.strip():
+            raw = thang.strip()
+            parts = raw.split("-")
+            if len(parts) != 2 or not (parts[0].isdigit() and parts[1].isdigit() and 1 <= int(parts[1]) <= 12):
+                await interaction.followup.send("⚠️ Định dạng tháng phải là `YYYY-MM` (ví dụ: `2026-12`).", ephemeral=True)
+                return
+            mkey = f"{int(parts[0]):04d}-{int(parts[1]):02d}"
+        donate_data = await get_monthly_donate_leaderboard(self.bot.db, month_key=mkey, limit=15)
+        emb = _build_donate_bxh_embed(donate_data)
         await interaction.followup.send(embed=emb, view=LeaderboardView(self.bot))
 
     async def _shop_item_autocomplete(
@@ -696,7 +788,7 @@ class SocialEventsCog(commands.Cog):
             color=discord.Color.gold() if lv > 0 else discord.Color.blurple(),
         )
         emb.add_field(name="📋 Bảng 6 Cấp VIP Tích Lũy", value="\n".join(tier_lines), inline=False)
-        emb.set_footer(text="VIP tự động tăng khi Admin duyệt nạp Gems • Không cộng chỉ số HP/ATK trong PvP để giữ công bằng!")
+        emb.set_footer(text="VIP tự động tăng khi Admin duyệt nạp Gems • Xem BXH Donate Tháng bằng /bxh donate hoặc /topdonate!")
         await interaction.followup.send(embed=emb)
 
     @app_commands.command(

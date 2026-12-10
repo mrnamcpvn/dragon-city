@@ -29,6 +29,7 @@ from bot.engine.world_boss_engine import (
     RANK_BONUSES,
     attack_world_boss,
     claim_world_boss_clear_reward,
+    claim_world_boss_milestone,
     get_world_boss_snapshot,
 )
 from bot.views.m2_views import Battle3v3View
@@ -350,6 +351,9 @@ def build_world_boss_embed(
     boss = snap["boss"]
     sp = snap["species"]
     defeated = boss["status"] == "DEFEATED"
+    bars_broken = int(snap.get("bars_broken") or boss.get("bars_broken") or 0)
+    current_bar = int(snap.get("current_bar") or (bars_broken + 1))
+    total_dmg_dealt = int(snap.get("total_damage_dealt") or boss.get("total_damage_dealt") or 0)
     el_str = " ".join(f"{catalog.elements[e].emoji} {catalog.elements[e].name_vi}" for e in sp.elements)
     weak_str = (
         " • ".join(f"{e.emoji} **{e.name_vi}**" for e in snap["weak_elements"])
@@ -363,8 +367,18 @@ def build_world_boss_embed(
             f"🎁 Tất cả đồng đội đã tham chiến hãy bấm **🎁 Nhận Quà Hạ Boss** bên dưới!"
         )
     else:
+        bar_clear_banner = ""
+        if bars_broken >= 1:
+            killer_txt = f" *(phá Thanh #1: **{snap['killer_name']}**)*" if snap.get("killer_name") else ""
+            bar_clear_banner = (
+                f"🏆 **ĐÃ PHÁ {bars_broken} THANH MÁU!**{killer_txt} — "
+                f"Bấm ngay **🎁 Nhận Quà Hạ Boss** & **🎯 Nhận Mốc**!\n"
+                f"🔄 *Chế độ Đa Thanh Máu: Boss mở tiếp **Thanh #{current_bar}** (+15% HP/thanh) để đồng đội chưa đánh vẫn tham chiến được.*\n"
+            )
         status_block = (
-            f"❤️ **HP Chung Toàn Server:** `{hp_bar}` **{int(boss['current_hp']):,} / {int(boss['max_hp']):,}** (`{snap['hp_pct']}%`)\n"
+            f"{bar_clear_banner}"
+            f"❤️ **HP Chung Toàn Server (Thanh #{current_bar}):** `{hp_bar}` **{int(boss['current_hp']):,} / {int(boss['max_hp']):,}** (`{snap['hp_pct']}%`)\n"
+            f"💥 **Tiến độ server:** Đã phá **{bars_broken} thanh** • Tổng ST: **{total_dmg_dealt:,}**\n"
             f"⚔️ **Khắc Hệ Gây Sát Thương x2.0:** {weak_str}"
         )
 
@@ -379,40 +393,46 @@ def build_world_boss_embed(
 
     cd_note = f" • ⏳ Hồi chiêu `{snap['cooldown_left_sec']}s`" if snap["cooldown_left_sec"] > 0 and not defeated else ""
     claim_note = " • 🎁 **Sẵn sàng nhận quà!**" if snap["can_claim_clear"] else (" • ✅ Đã nhận quà" if snap["claimed_clear"] else "")
+    ready_ms = [
+        m for m in (list(snap.get("personal_milestones") or []) + list(snap.get("server_milestones") or []))
+        if m.get("can_claim")
+    ]
+    ms_note = f" • 🎯 **{len(ready_ms)} mốc sẵn sàng nhận!**" if ready_ms else ""
 
     emb = discord.Embed(
-        title=f"🐉 BOSS THẾ GIỚI ({boss['day_key']}) — {boss['boss_name']}",
+        title=f"🐉 BOSS THẾ GIỚI ({boss['day_key']}) — {boss['boss_name']} [Thanh #{current_bar}]",
         description=(
             f"**Chủng loài:** `#{sp.id}` **{sp.name_vi}** *(Rarity {sp.rarity} • Lv.{boss['boss_level']} — tự động scale theo lực chiến server)*\n"
             f"**Nguyên tố:** {el_str}\n\n"
             f"{status_block}"
         ),
-        color=discord.Color.green() if defeated else discord.Color.dark_red(),
+        color=discord.Color.green() if (defeated or bars_broken >= 1) else discord.Color.dark_red(),
     )
     emb.add_field(name="🏆 Bảng Sát Thương Co-op Toàn Server", value=lb_text, inline=False)
     emb.add_field(
         name=f"📊 Chiến Tích Của {username}",
         value=(
             f"💥 Tổng sát thương: **{snap['my_damage']:,}** • "
-            f"⚔️ Lượt hôm nay: **{snap['attacks_left']}/{snap['attacks_max']}**{cd_note}{claim_note}"
+            f"⚔️ Lượt hôm nay: **{snap['attacks_left']}/{snap['attacks_max']}**{cd_note}{claim_note}{ms_note}"
         ),
         inline=False,
     )
     r1, r2, r3 = RANK_BONUSES[1], RANK_BONUSES[2], RANK_BONUSES[3]
     emb.add_field(
-        name="🎁 Cơ Chế Phần Thưởng Co-op (Tính Theo Sát Thương — Không Rình KS!)",
+        name="🎁 Cơ Chế Phần Thưởng Co-op (Đa Thanh Máu — Không Khóa Người Đến Sau!)",
         value=(
-            f"• **Mỗi lượt đánh:** `+1,500 → 6,000 🪙` & `+400 → 2,000 🍖` theo sát thương.\n"
-            f"• **Quà Hạ Boss (Mọi người tham chiến):** `+{CLEAR_REWARD_ORBS} Mảnh {sp.name_vi}`, `+{CLEAR_REWARD_GOLD:,} 🪙`, `+{CLEAR_REWARD_FOOD:,} 🍖`.\n"
+            f"• **Mỗi lượt đánh:** `+1,500 → 12,000 🪙` & `+400 → 4,500 🍖` theo sát thương.\n"
+            f"• **Quà Hạ Thanh #1 (Mọi người tham chiến):** `+{CLEAR_REWARD_ORBS} Mảnh {sp.name_vi}`, `+{CLEAR_REWARD_GOLD:,} 🪙`, `+{CLEAR_REWARD_FOOD:,} 🍖`.\n"
             f"• **🥇 Top 1 Sát Thương:** thêm `+{r1['orbs']} Mảnh`, `+{r1['gold']:,} 🪙`, `+{r1['food']:,} 🍖`\n"
             f"• **🥈 Top 2 Sát Thương:** thêm `+{r2['orbs']} Mảnh`, `+{r2['gold']:,} 🪙`, `+{r2['food']:,} 🍖`\n"
-            f"• **🥉 Top 3 Sát Thương:** thêm `+{r3['orbs']} Mảnh`, `+{r3['gold']:,} 🪙`, `+{r3['food']:,} 🍖`"
+            f"• **🥉 Top 3 Sát Thương:** thêm `+{r3['orbs']} Mảnh`, `+{r3['gold']:,} 🪙`, `+{r3['food']:,} 🍖`\n"
+            f"• **🎯 Mốc Cá Nhân & Phá 1/3/5/8 Thanh Server:** Bấm **🎯 Nhận Mốc** (hoặc `/web`) nhận thêm Vàng, Xu Vinh Quang, Mảnh Boss & Joker!"
         ),
         inline=False,
     )
     if has_thumbnail:
         emb.set_thumbnail(url="attachment://boss_sprite.webp")
-    emb.set_footer(text="Bất kỳ ai trong kênh đều có thể bấm nút Đánh Boss cùng nhau! Reset Boss mới lúc 00:00 mỗi ngày.")
+    emb.set_footer(text="Boss Đa Thanh Máu: hạ hết Thanh #1 sẽ mở Quà Hạ Boss và tiếp tục sang Thanh #2 (+15% HP) cho cả server đua sát thương! Reset 00:00 mỗi ngày.")
     return emb
 
 
@@ -426,8 +446,10 @@ class WorldBossView(discord.ui.View):
 
     def _sync_buttons(self, snap: dict[str, Any]) -> None:
         defeated = snap["boss"]["status"] == "DEFEATED"
+        bars_broken = int(snap.get("bars_broken") or snap["boss"].get("bars_broken") or 0)
+        bar1_cleared = defeated or bars_broken >= 1
         self.btn_attack.disabled = defeated
-        self.btn_claim.disabled = not defeated
+        self.btn_claim.disabled = not bar1_cleared
 
     async def _refresh_board(self, interaction: discord.Interaction, user_id: int, username: str) -> dict[str, Any]:
         snap = await get_world_boss_snapshot(self.bot.db, self.bot.catalog, user_id)
@@ -469,17 +491,19 @@ class WorldBossView(discord.ui.View):
         png = await self.bot.renderer.render_battle_3v3(res["battle_state"], res["boss_name"])
         hp_pct = max(0, min(100, int(round(res["hp_after"] / max(1, res["max_hp"]) * 100))))
 
+        cur_bar = int(res.get("current_bar") or 1)
+        broken_now = int(res.get("bars_broken_this_hit") or 0)
         if res["killed"]:
             msg = (
-                f"🏆🔥 **CHIẾN THẮNG TOÀN SERVER!** **{uname}** vừa tung đòn quyết định gây **{res['damage_dealt']:,} sát thương**, "
-                f"chính thức hạ gục **{res['boss_name']}**!\n"
+                f"🏆🔥 **PHÁ VỠ {max(1, broken_now)} THANH MÁU!** **{uname}** vừa tung đòn quyết định gây **{res['damage_dealt']:,} sát thương** lên **{res['boss_name']}**!\n"
+                f"🔄 Boss chuyển sang **Thanh #{cur_bar}** (**{res['hp_after']:,}/{res['max_hp']:,} HP**, `{hp_pct}%`) để đồng đội chưa đánh vẫn tham chiến được • Lượt còn lại: **{res['attacks_left']}/{res.get('attacks_max', 3)}**\n"
                 f"🎁 Thưởng lượt đánh: **+{res['hit_gold']:,} 🪙**, **+{res['hit_food']:,} 🍖**{q_note}\n"
-                f"📣 *Tất cả đồng đội đã tham gia đánh Boss hôm nay hãy bấm nút **🎁 Nhận Quà Hạ Boss** trên bảng Boss để nhận thưởng + thưởng Top 1–3 Sát Thương!*"
+                f"📣 *Tất cả đồng đội đã tham gia đánh Boss hôm nay hãy bấm nút **🎁 Nhận Quà Hạ Boss** & **🎯 Nhận Mốc** trên bảng Boss để nhận thưởng + thưởng Top 1–3 Sát Thương!*"
             )
         else:
             msg = (
                 f"⚔️ **{uname}** xuất kích gây **{res['damage_dealt']:,} sát thương** lên **{res['boss_name']}**!\n"
-                f"❤️ HP Boss còn lại: **{res['hp_after']:,}/{res['max_hp']:,}** (`{hp_pct}%`) • "
+                f"❤️ HP Thanh #{cur_bar} còn lại: **{res['hp_after']:,}/{res['max_hp']:,}** (`{hp_pct}%`) • "
                 f"Lượt còn lại của bạn: **{res['attacks_left']}/{res.get('attacks_max', 3)}**\n"
                 f"🎁 Thưởng lượt đánh: **+{res['hit_gold']:,} 🪙**, **+{res['hit_food']:,} 🍖**{q_note}"
             )
@@ -507,6 +531,57 @@ class WorldBossView(discord.ui.View):
         await interaction.followup.send(
             f"🎁 **Đã nhận Quà Hạ Boss {res['boss_name']}!**{rank_tag}\n"
             f"Nhận: **+{res['orbs_reward']} Mảnh {res['species_name']}** • **+{res['gold_reward']:,} 🪙** • **+{res['food_reward']:,} 🍖**!",
+            ephemeral=True,
+        )
+
+    @discord.ui.button(label="Nhận Mốc", emoji="🎯", style=discord.ButtonStyle.primary, row=0)
+    async def btn_claim_milestones(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        await interaction.response.defer(ephemeral=True)
+        uid = interaction.user.id
+        uname = interaction.user.display_name
+        await ensure_player(self.bot.db, uid, uname)
+        snap = await get_world_boss_snapshot(self.bot.db, self.bot.catalog, uid)
+        ready = [
+            m for m in (list(snap.get("personal_milestones") or []) + list(snap.get("server_milestones") or []))
+            if m.get("can_claim")
+        ]
+        if not ready:
+            await interaction.followup.send(
+                "🎯 Bạn chưa có Mốc Sát Thương Cá Nhân hoặc Rương Phá Thanh Server nào sẵn sàng nhận hôm nay.",
+                ephemeral=True,
+            )
+            return
+
+        total_gold = total_food = total_coins = total_orbs = 0
+        jokers: dict[str, int] = {}
+        labels: list[str] = []
+        for m in ready:
+            try:
+                res = await claim_world_boss_milestone(self.bot.db, self.bot.catalog, uid, str(m["key"]))
+            except ValueError:
+                continue
+            labels.append(str(res["label"]))
+            total_gold += int(res["gold"])
+            total_food += int(res["food"])
+            total_coins += int(res["arena_coins"])
+            total_orbs += int(res["boss_orbs"])
+            if res.get("joker_rarity") and int(res.get("joker_qty") or 0) > 0:
+                jr = str(res["joker_rarity"])
+                jokers[jr] = jokers.get(jr, 0) + int(res["joker_qty"])
+
+        if not labels:
+            await interaction.followup.send("⚠️ Các mốc thưởng này đã được nhận trước đó rồi!", ephemeral=True)
+            return
+
+        await self._refresh_board(interaction, uid, uname)
+        parts = [f"**+{total_gold:,} 🪙**", f"**+{total_food:,} 🍖**", f"**+{total_coins} 🏅 Xu**"]
+        if total_orbs > 0:
+            parts.append(f"**+{total_orbs} 🔮 Mảnh Boss**")
+        for jr, jq in jokers.items():
+            parts.append(f"**+{jq} 🃏 Joker ({jr})**")
+        await interaction.followup.send(
+            f"🎯 **Đã nhận {len(labels)} Mốc Boss** ({', '.join(labels)})!\n"
+            f"🎁 Tổng thưởng: {' • '.join(parts)}",
             ephemeral=True,
         )
 

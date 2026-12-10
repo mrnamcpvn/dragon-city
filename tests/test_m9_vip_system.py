@@ -165,3 +165,97 @@ async def test_serialized_tx_connection_handles_concurrent_transactions(tmp_path
     finally:
         await db.close()
 
+
+@pytest.mark.asyncio
+async def test_monthly_donate_leaderboard_reset_no_double_count_discord_and_web(tmp_path: Path):
+    """Verify Monthly Donate Leaderboard tracks per-VN-month donations, excludes promo_bonus, merges ledger without double-count, and works on Discord + Web."""
+    import datetime
+    from types import SimpleNamespace
+    from fastapi.testclient import TestClient
+
+    from bot.cogs.social_events import LeaderboardView, SocialEventsCog, _build_donate_bxh_embed
+    from bot.engine.vip_engine import VN_TZ, get_monthly_donate_leaderboard
+    from web.app import app
+
+    db_path = tmp_path / "monthly_donate.db"
+    db = await open_db(db_path)
+    t_nov = int(datetime.datetime(2026, 11, 20, 12, 0, tzinfo=VN_TZ).timestamp())
+    t_dec1 = int(datetime.datetime(2026, 12, 5, 10, 0, tzinfo=VN_TZ).timestamp())
+    t_dec2 = int(datetime.datetime(2026, 12, 10, 14, 0, tzinfo=VN_TZ).timestamp())
+    try:
+        for uid, name in ((9701, "KimChuA"), (9702, "HoPhapB"), (9703, "ThuongQuanC")):
+            await ensure_player(db, uid, name, now=t_nov)
+
+        # November donation (should appear ONLY in prev_month, NOT in December!)
+        await record_vip_donation(db, 9703, 900, now=t_nov)
+
+        # December: KimChuA has a ledger donate row + record_vip_donation of SAME 500 -> must NOT double-count (stays 500!)
+        await apply_currency_delta(db, 9701, "gems", 500, reason="admin_donate", ref_id="DEC-1", now=t_dec1)
+        await record_vip_donation(db, 9701, 500, now=t_dec1)
+        # Promo bonus must NEVER count toward monthly donate!
+        await apply_currency_delta(db, 9701, "gems", 250, reason="promo_bonus", ref_id="DEC-1:bonus", now=t_dec1)
+
+        # December: HoPhapB donated 800 via ledger ONLY (historical pre-deploy) -> MUST show up!
+        await apply_currency_delta(db, 9702, "gems", 800, reason="admin_donate_approved", ref_id="DEC-2", now=t_dec2)
+
+        # December: ThuongQuanC donated 300 via record_vip_donation
+        await record_vip_donation(db, 9703, 300, now=t_dec2 + 10)
+
+        dec_lb = await get_monthly_donate_leaderboard(db, now=t_dec2 + 60)
+        assert dec_lb["month_key"] == "2026-12"
+        assert dec_lb["month_label"] == "12/2026"
+        assert dec_lb["total_gems"] == 800 + 500 + 300
+        assert dec_lb["donor_count"] == 3
+        assert [(r["rank"], r["username"], r["donated_gems"]) for r in dec_lb["leaderboard"]] == [
+            (1, "HoPhapB", 800),
+            (2, "KimChuA", 500),
+            (3, "ThuongQuanC", 300),
+        ]
+        # Previous month (2026-11) honors preserved cleanly
+        assert dec_lb["prev_month"] is not None
+        assert dec_lb["prev_month"]["month_key"] == "2026-11"
+        assert dec_lb["prev_month"]["top3"][0]["username"] == "ThuongQuanC"
+        assert dec_lb["prev_month"]["top3"][0]["donated_gems"] == 900
+
+        # January 2027 resets automatically to 0 donors while Dec 2026 becomes prev_month!
+        t_jan = int(datetime.datetime(2027, 1, 2, 9, 0, tzinfo=VN_TZ).timestamp())
+        jan_lb = await get_monthly_donate_leaderboard(db, now=t_jan)
+        assert jan_lb["month_key"] == "2027-01"
+        assert jan_lb["leaderboard"] == []
+        assert jan_lb["prev_month"]["month_key"] == "2026-12"
+        assert jan_lb["prev_month"]["top3"][0]["username"] == "HoPhapB"
+
+        # Discord embed, LeaderboardView (4 buttons incl. Top Donate Tháng), and /topdonate command metadata
+        emb = _build_donate_bxh_embed(dec_lb)
+        assert "12/2026" in emb.title
+        assert "HoPhapB" in emb.description and "800" in emb.description
+        assert any("Quà Vinh Danh" in f.name for f in emb.fields)
+        view = LeaderboardView(bot=None)  # type: ignore[arg-type]
+        assert len(view.children) == 4
+        cog = SocialEventsCog(SimpleNamespace(db=db, catalog=None))  # type: ignore[arg-type]
+        assert cog.cmd_top_donate.name == "topdonate"
+        assert len(cog.cmd_top_donate.description) <= 100
+        assert len(cog.cmd_leaderboard.description) <= 100
+    finally:
+        await db.close()
+
+    # Web Portal GET /api/portal/live exposes monthly_donate payload
+    old_db = getattr(app.state, "db_path", None)
+    app.state.db_path = db_path
+    try:
+        client = TestClient(app)
+        resp = client.get("/api/portal/live")
+        assert resp.status_code == 200
+        payload = resp.json()
+        assert "monthly_donate" in payload
+        md = payload["monthly_donate"]
+        assert "month_key" in md and "leaderboard" in md and "rewards_preview" in md
+        assert len(md["rewards_preview"]) == 3
+    finally:
+        if old_db is None:
+            if hasattr(app.state, "db_path"):
+                delattr(app.state, "db_path")
+        else:
+            app.state.db_path = old_db
+
+

@@ -194,6 +194,49 @@ async def start_heroic_race(
         raise
 
 
+async def update_active_race_prize(
+    db: aiosqlite.Connection,
+    catalog: GameCatalog,
+    race_id: int,
+    heroic_species_id: str,
+) -> dict[str, Any]:
+    """Update the Heroic prize species_id of an ACTIVE Heroic Race cleanly (before settlement)."""
+    new_sid = str(heroic_species_id or "").strip().zfill(3)
+    sp = catalog.dragons.get(new_sid)
+    if sp is None or sp.rarity != "H":
+        raise ValueError(f"Mã rồng #{new_sid} không phải Rồng Thần (Heroic) hợp lệ trong Giai đoạn hiện tại.")
+
+    await db.execute("BEGIN IMMEDIATE")
+    try:
+        cur = await db.execute(
+            "SELECT race_id, season_no, heroic_species_id, status FROM heroic_races WHERE race_id = ?",
+            (int(race_id),),
+        )
+        row = await cur.fetchone()
+        if row is None:
+            raise ValueError(f"Không tìm thấy mùa Heroic Race #{race_id}.")
+        if str(row["status"]) != "ACTIVE":
+            raise ValueError("Chỉ có thể đổi rồng giải nhất khi mùa Heroic Race đang diễn ra (ACTIVE).")
+
+        old_sid = str(row["heroic_species_id"])
+        await db.execute(
+            "UPDATE heroic_races SET heroic_species_id = ? WHERE race_id = ? AND status = 'ACTIVE'",
+            (new_sid, int(race_id)),
+        )
+        await db.execute("COMMIT")
+        return {
+            "race_id": int(row["race_id"]),
+            "season_no": int(row["season_no"]),
+            "old_species_id": old_sid,
+            "new_species_id": new_sid,
+            "new_name_vi": sp.name_vi,
+        }
+    except Exception:
+        if db.in_transaction:
+            await db.execute("ROLLBACK")
+        raise
+
+
 async def enroll_all_players_in_race(
     db: aiosqlite.Connection,
     race_id: int,

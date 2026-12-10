@@ -400,3 +400,37 @@ async def test_campaign_fight_all_cooldown_swapped_skills_no_indexerror(tmp_path
         assert res["lane_states"][0].winner_side in (1, 2)
     finally:
         await db.close()
+
+
+@pytest.mark.asyncio
+async def test_discord_campaign_and_arena_bot_match_web_phase4_enemies(tmp_path):
+    """Discord Campaign & Arena Bot must use active_phase=4 PvE catalog (matching Web) while bot.catalog stays at settings.active_phase."""
+    from bot.engine.campaign_engine import get_node_spec
+    from bot.views.campaign_views import _pve_catalog as camp_pve_catalog
+
+    cat_active = load_catalog(settings.data_dir, active_phase=2)
+    cat_p4 = load_catalog(settings.data_dir, active_phase=4)
+    assert len(cat_p4.dragons) > len(cat_active.dragons)
+
+    fake_bot = SimpleNamespace(db=None, catalog=cat_active)
+    # 1. Campaign PvE catalog resolves to full Phase 4 (same as Web!)
+    resolved_cat = camp_pve_catalog(fake_bot)
+    assert len(resolved_cat.dragons) == len(cat_p4.dragons)
+
+    # Exact regression from live screenshot: Node 2-33 on Web & Discord must match 100%!
+    spec_web = get_node_spec(cat_p4, 2, 33)
+    spec_discord = get_node_spec(resolved_cat, 2, 33)
+    web_ids = [d["species_id"] for d in spec_web["lanes"][0]["dragons"]]
+    disc_ids = [d["species_id"] for d in spec_discord["lanes"][0]["dragons"]]
+    assert disc_ids == web_ids == ["126", "013", "026"]
+
+    # 2. Discord Arena Bot opponent pool uses Phase 4 dragons (includes Phase 3/4 species!)
+    cog = CombatWildCog(fake_bot)
+    rule = RULES_BY_ID["open_masters"]
+    seen_phases: set[int] = set()
+    for _ in range(40):
+        opp = cog._generate_bot_opponent(20, rule, count=3)
+        for d in opp:
+            seen_phases.add(cat_p4.dragons[d["species_id"]].phase)
+    assert 3 in seen_phases or 4 in seen_phases, "Arena Bot pool did not include Phase 3/4 dragons!"
+

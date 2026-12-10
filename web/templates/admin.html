@@ -916,6 +916,16 @@
       <h2>🏆 Điều Hành Heroic Race (Số Vòng Tự Động Theo Thời Lượng)</h2>
       {% if active_race %}
         <p style="font-size:13px; color:#86efac;">Đang diễn ra: <strong>Mùa #{{ active_race.season_no }}</strong> ({{ active_race_max_lap }} Vòng • Mốc thưởng Vòng {{ active_race_qualify_lap }} • Prize #{{ active_race.heroic_species_id }} • {{ race_lb|length }} tay đua)</p>
+        <form method="post" action="/admin/race/update_prize" style="max-width:440px; margin-bottom:14px;">
+          <input type="hidden" name="race_id" value="{{ active_race.race_id }}">
+          <label>Đổi Rồng Thần Giải Nhất (Heroic) Đang Diễn Ra</label>
+          <select name="heroic_species_id">
+            {% for h in heroics %}
+            <option value="{{ h.id }}" {% if h.id == active_race.heroic_species_id %}selected{% endif %}>#{{ h.id }} — {{ h.name_vi }} ({{ h.name_en }})</option>
+            {% endfor %}
+          </select>
+          <button type="submit">Cập Nhật Quà Đua Rồng Mùa #{{ active_race.season_no }}</button>
+        </form>
         <form method="post" action="/admin/race/settle" style="max-width:340px;">
           <input type="hidden" name="race_id" value="{{ active_race.race_id }}">
           <button type="submit" class="danger">Chốt Sổ &amp; Trao Thưởng Mùa #{{ active_race.season_no }}</button>

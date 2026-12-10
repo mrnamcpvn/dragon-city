@@ -83,6 +83,66 @@
   }
 
   function renderLivePro(data) {
+    // 0. Monthly Donate Leaderboard (3D Podium + End-of-Month Rewards + Prev Month Honors)
+    const donateBox = document.getElementById('monthly-donate-box');
+    const md = data.monthly_donate;
+    if (donateBox && md) {
+      const rows = md.leaderboard || [];
+      const endsSec = Math.max(0, Number(md.ends_in_sec || 0));
+      const dLeft = Math.floor(endsSec / 86400);
+      const hLeft = Math.floor((endsSec % 86400) / 3600);
+      const endsLabel = dLeft > 0 ? `Còn ${dLeft} ngày ${hLeft} giờ` : `Còn ${hLeft} giờ`;
+      const metaBar = `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;font-size:12px;">
+          <span class="hub-chip" style="color:#fde047;">📅 Tháng <b>${esc(md.month_label || md.month_key || '')}</b> • ⏳ ${esc(endsLabel)}</span>
+          <span class="hub-chip" style="color:#7dd3fc;">💎 Tổng nạp tháng: <b>${fmtNum(md.total_gems || 0)}</b></span>
+        </div>`;
+
+      const rewardsHtml = Array.isArray(md.rewards_preview) && md.rewards_preview.length
+        ? `<div style="margin-top:10px;padding:10px 12px;border-radius:12px;background:rgba(245,158,11,0.09);border:1px solid rgba(251,191,36,0.28);font-size:11.5px;line-height:1.55;color:#e2e8f0;">
+             <div style="font-weight:900;color:#fde047;margin-bottom:4px;">🎁 Quà Vinh Danh Cuối Tháng (Reset 00:00 Ngày 1)</div>
+             ${md.rewards_preview.map(rw => `<div>${esc(rw.medal)} <b style="color:#fef08a;">Top ${rw.rank} (${esc(rw.title_vi)}):</b> ${esc(rw.summary_vi)}</div>`).join('')}
+           </div>`
+        : '';
+
+      const prev = md.prev_month;
+      const prevHtml = prev && Array.isArray(prev.top3) && prev.top3.length
+        ? `<div style="margin-top:8px;font-size:11.5px;color:#94a3b8;">
+             🏆 <b>Tháng trước (${esc(prev.month_label)}):</b>
+             ${prev.top3.map(p => `${p.rank === 1 ? '👑' : (p.rank === 2 ? '🥈' : '🥉')} <b style="color:#e2e8f0;">${esc(p.username)}</b> (${fmtNum(p.donated_gems)}💎)`).join(' • ')}
+           </div>`
+        : '';
+
+      if (!rows.length) {
+        donateBox.innerHTML = `${metaBar}<p style="color:#94a3b8;font-size:13px;margin:8px 0;">Chưa có lượt donate nào trong tháng ${esc(md.month_label || '')} — hãy là người mở hàng!</p>${rewardsHtml}${prevHtml}`;
+      } else {
+        const podium = renderPodium(rows, {
+          getName: r => r.username || `Player ${r.user_id}`,
+          getUid: r => r.user_id_str || String(r.user_id),
+          getMetric: r => `💎 ${fmtNum(r.donated_gems)}`,
+          getSub: r => r.vip_badge || `VIP ${r.vip_level || 0}`,
+        });
+        const maxG = Math.max(1, Number((rows[0] && rows[0].donated_gems) || 1));
+        const rest = rows.slice(3).map((r, idx) => {
+          const uid = esc(r.user_id_str || String(r.user_id));
+          const pct = Math.min(100, Math.round((Number(r.donated_gems || 0) / maxG) * 100));
+          return `
+            <div class="bxh-rank-row" style="flex-direction:column;align-items:stretch;gap:4px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+                  <span class="bxh-rank-num">#${idx + 4}</span>
+                  <button type="button" class="player-link-btn" style="color:#fff;font-size:13px;" onclick="openPlayerProfile('${uid}')">${esc(r.username || r.user_id)}</button>
+                  ${r.vip_badge ? `<span style="font-size:11px;color:#fde047;">${esc(r.vip_badge)}</span>` : ''}
+                </div>
+                <span style="font-weight:900;color:#38bdf8;font-size:13px;font-variant-numeric:tabular-nums;">💎 ${fmtNum(r.donated_gems)}</span>
+              </div>
+              <div class="cap-bar" style="height:4px;margin:0;"><div class="cap-fill" style="width:${pct}%;background:linear-gradient(90deg,#38bdf8,#facc15);"></div></div>
+            </div>`;
+        }).join('');
+        donateBox.innerHTML = `${metaBar}${podium}${rest ? `<div class="bxh-rank-list">${rest}</div>` : ''}${rewardsHtml}${prevHtml}`;
+      }
+    }
+
     // 1. ELO Podium & Ranked Cards
     const eloBox = document.getElementById('elo-box');
     const players = data.players || [];

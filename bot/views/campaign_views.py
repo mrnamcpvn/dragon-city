@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING, Any
 
 import discord
 
+from bot.config import settings
 from bot.engine.arena_rules import CAMPAIGN_RESONANCE_RULE
 from bot.engine.battle_engine import BattleState
 from bot.engine.campaign_engine import (
@@ -13,11 +14,24 @@ from bot.engine.campaign_engine import (
     refill_campaign_energy_with_gems,
     settle_prepared_campaign_node,
 )
+from bot.engine.catalog import GameCatalog, load_catalog
 from bot.engine.team_engine import auto_fill_all_squads_for_rule, copy_arena_squads_to_campaign
 from bot.views.m2_views import Battle3v3View
 
 if TYPE_CHECKING:
     from bot.main import DragonRealmBot
+
+
+def _pve_catalog(bot: Any) -> GameCatalog:
+    """Use full Phase 4 catalog for PvE Campaign enemies so Discord matches Web Portal 100%."""
+    cat = getattr(bot, "pve_catalog", None)
+    if cat is None:
+        cat = load_catalog(settings.data_dir, active_phase=4)
+        try:
+            bot.pve_catalog = cat
+        except Exception:
+            pass
+    return cat
 
 
 def build_campaign_hub_embed(ov: dict[str, Any], node_no: int | None = None) -> discord.Embed:
@@ -103,7 +117,7 @@ async def _refresh_hub_message_safe(
     if hub_message is None:
         return
     try:
-        ov = await get_campaign_overview(bot.db, bot.catalog, owner_id, map_id=map_id)
+        ov = await get_campaign_overview(bot.db, _pve_catalog(bot), owner_id, map_id=map_id)
         view = CampaignHubView(bot, owner_id, ov, node_no=node_no)
         await hub_message.edit(embed=build_campaign_hub_embed(ov, node_no), view=view)
     except Exception:
@@ -185,7 +199,8 @@ async def launch_campaign_manual_battle(
     send_fn: Any,
     hub_message: discord.Message | None = None,
 ) -> None:
-    prep = await prepare_campaign_node(bot.db, bot.catalog, owner_id, map_id, node_no)
+    pve_cat = _pve_catalog(bot)
+    prep = await prepare_campaign_node(bot.db, pve_cat, owner_id, map_id, node_no)
     if not prep.get("ok"):
         await send_fn(prep.get("message", "Không thể vào trận."), ephemeral=True)
         return
@@ -200,7 +215,7 @@ async def launch_campaign_manual_battle(
         async def _on_lane_done(finished_st: BattleState, ctx_inter: discord.Interaction, battle_view: Battle3v3View) -> str:
             if finished_st.winner_side != 1 or (lane_idx + 1 >= sq_cnt):
                 settled = await settle_prepared_campaign_node(
-                    bot.db, bot.catalog, owner_id, map_id, node_no, lane_states
+                    bot.db, pve_cat, owner_id, map_id, node_no, lane_states
                 )
                 if settled.get("won") and settled.get("has_next_node"):
                     nm, nn = int(settled["next_map_id"]), int(settled["next_node_no"])
@@ -220,6 +235,7 @@ async def launch_campaign_manual_battle(
             title_override=title,
             allow_auto=allow_auto,
             on_finish_ctx=_on_lane_done,
+            catalog=pve_cat,
         )
         png = await bot.renderer.render_battle_3v3(st, title)
         await cur_send_fn(
@@ -239,7 +255,7 @@ async def run_campaign_quick_clear(
     interaction: discord.Interaction,
     hub_message: discord.Message | None = None,
 ) -> dict[str, Any]:
-    res = await fight_campaign_node(bot.db, bot.catalog, owner_id, map_id, node_no, quick_clear=True)
+    res = await fight_campaign_node(bot.db, _pve_catalog(bot), owner_id, map_id, node_no, quick_clear=True)
     if not res.get("ok"):
         await interaction.followup.send(res.get("message", "Không thể đánh nhanh."), ephemeral=True)
         return res
@@ -293,7 +309,7 @@ class CampaignHubView(discord.ui.View):
 
     async def _refresh(self, interaction: discord.Interaction, map_id: int | None = None, node_no: int | None = None) -> None:
         req_map = int(map_id if map_id is not None else self.map_id)
-        self.ov = await get_campaign_overview(self.bot.db, self.bot.catalog, self.owner_id, map_id=req_map)
+        self.ov = await get_campaign_overview(self.bot.db, _pve_catalog(self.bot), self.owner_id, map_id=req_map)
         self.map_id = int(self.ov["active_map"]["map_id"])
         self.node_no = int(node_no if node_no is not None else (self.ov["progress"]["current_target_node"] or 1))
         self._sync_controls()
@@ -317,14 +333,14 @@ class CampaignHubView(discord.ui.View):
     async def btn_autofill(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         await interaction.response.defer()
         await auto_fill_all_squads_for_rule(
-            self.bot.db, self.bot.catalog, self.owner_id, CAMPAIGN_RESONANCE_RULE, table_name="campaign_squads"
+            self.bot.db, _pve_catalog(self.bot), self.owner_id, CAMPAIGN_RESONANCE_RULE, table_name="campaign_squads"
         )
         await self._refresh(interaction, map_id=self.map_id, node_no=self.node_no)
 
     @discord.ui.button(label="Chép Đấu Trường", emoji="📋", style=discord.ButtonStyle.secondary, row=0)
     async def btn_copy_arena(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         await interaction.response.defer()
-        await copy_arena_squads_to_campaign(self.bot.db, self.bot.catalog, self.owner_id)
+        await copy_arena_squads_to_campaign(self.bot.db, _pve_catalog(self.bot), self.owner_id)
         await self._refresh(interaction, map_id=self.map_id, node_no=self.node_no)
 
     @discord.ui.button(label="Chiến Đấu", emoji="⚔️", style=discord.ButtonStyle.success, row=1)

@@ -1,10 +1,66 @@
 from __future__ import annotations
 
+import datetime
 import time
 from dataclasses import dataclass
 from typing import Any
 
 import aiosqlite
+
+VN_TZ = datetime.timezone(datetime.timedelta(hours=7))
+
+MONTHLY_DONATE_REWARDS: tuple[dict[str, Any], ...] = (
+    {
+        "rank": 1,
+        "medal": "👑",
+        "title_vi": "Long Đế Tháng",
+        "summary_vi": "1 Rồng Heroic ✨ Shiny tự chọn (Khóa Trade) + 40 🃏 Joker H + 2 🔥 Ngọc Phượng Hoàng + Thẻ Tháng 30d + 1 🎆 Pháo Hoa cả server",
+    },
+    {
+        "rank": 2,
+        "medal": "🥈",
+        "title_vi": "Đại Hộ Pháp",
+        "summary_vi": "1 Rồng Mythic ✨ Shiny tự chọn (Khóa Trade) + 25 🃏 Joker H + 30 🃏 Joker M + 1 🔥 Ngọc Phượng Hoàng + 3 🕸️ Lưới Vàng",
+    },
+    {
+        "rank": 3,
+        "medal": "🥉",
+        "title_vi": "Mạnh Thường Quân",
+        "summary_vi": "1 Rồng Legendary ✨ Shiny tự chọn (Khóa Trade) + 15 🃏 Joker H + 20 🃏 Joker M + 1 Rương Ngọc + 2 🕸️ Lưới Vàng",
+    },
+)
+
+
+def get_vn_month_key(ts: int | None = None) -> str:
+    now_ts = int(ts if ts is not None else time.time())
+    return datetime.datetime.fromtimestamp(now_ts, tz=VN_TZ).strftime("%Y-%m")
+
+
+def get_vn_month_bounds(month_key: str) -> tuple[int, int]:
+    """Return [start_ts, end_ts) Unix timestamps in VN UTC+7 for a YYYY-MM key."""
+    parts = str(month_key).strip().split("-")
+    year, month = int(parts[0]), int(parts[1])
+    start_dt = datetime.datetime(year, month, 1, 0, 0, 0, tzinfo=VN_TZ)
+    if month == 12:
+        next_dt = datetime.datetime(year + 1, 1, 1, 0, 0, 0, tzinfo=VN_TZ)
+    else:
+        next_dt = datetime.datetime(year, month + 1, 1, 0, 0, 0, tzinfo=VN_TZ)
+    return int(start_dt.timestamp()), int(next_dt.timestamp())
+
+
+def get_prev_vn_month_key(month_key: str) -> str:
+    parts = str(month_key).strip().split("-")
+    year, month = int(parts[0]), int(parts[1])
+    if month == 1:
+        return f"{year - 1:04d}-12"
+    return f"{year:04d}-{month - 1:02d}"
+
+
+def format_vn_month_label(month_key: str) -> str:
+    parts = str(month_key).strip().split("-")
+    if len(parts) == 2:
+        return f"{parts[1]}/{parts[0]}"
+    return str(month_key)
 
 
 @dataclass(frozen=True)
@@ -149,6 +205,18 @@ async def record_vip_donation_in_tx(
         """,
         (user_id, delta, ts),
     )
+    if delta > 0:
+        mkey = get_vn_month_key(ts)
+        await db.execute(
+            """
+            INSERT INTO monthly_vip_donations (month_key, user_id, donated_gems, updated_at)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(month_key, user_id) DO UPDATE SET
+                donated_gems = monthly_vip_donations.donated_gems + excluded.donated_gems,
+                updated_at = excluded.updated_at
+            """,
+            (mkey, user_id, delta, ts),
+        )
     v_cur = await db.execute("SELECT donated_gems FROM player_vip_stats WHERE user_id = ?", (user_id,))
     new_total = int((await v_cur.fetchone())["donated_gems"])
     new_lv = max(old_lv, calc_vip_level(new_total))
@@ -247,3 +315,111 @@ async def backfill_vip_from_ledger(
         if db.in_transaction:
             await db.execute("ROLLBACK")
         raise
+
+
+async def _query_month_donate_rows(
+    db: aiosqlite.Connection,
+    month_key: str,
+    limit: int = 15,
+) -> tuple[list[dict[str, Any]], int, int]:
+    """Read-only merge of monthly_vip_donations and historical donate rows in currency_ledger (MAX per user, zero double-count)."""
+    start_ts, end_ts = get_vn_month_bounds(month_key)
+    cur = await db.execute(
+        """
+        WITH ledger_m AS (
+            SELECT l.user_id,
+                   SUM(l.delta) AS ledger_gems,
+                   MAX(l.created_at) AS ledger_last_at
+            FROM currency_ledger l
+            WHERE l.currency = 'gems' AND l.delta > 0
+              AND l.created_at >= ? AND l.created_at < ?
+              AND (LOWER(l.reason) LIKE '%donate%' OR LOWER(l.reason) LIKE 'admin_%')
+              AND LOWER(l.reason) NOT LIKE '%promo%'
+              AND LOWER(l.reason) NOT LIKE '%bonus%'
+              AND LOWER(l.reason) NOT LIKE '%clawback%'
+            GROUP BY l.user_id
+        ),
+        table_m AS (
+            SELECT user_id, donated_gems AS table_gems, updated_at AS table_last_at
+            FROM monthly_vip_donations
+            WHERE month_key = ? AND donated_gems > 0
+        ),
+        combined_ids AS (
+            SELECT user_id FROM ledger_m
+            UNION
+            SELECT user_id FROM table_m
+        )
+        SELECT c.user_id,
+               p.username,
+               p.vip_level,
+               MAX(COALESCE(t.table_gems, 0), COALESCE(l.ledger_gems, 0)) AS donated_gems,
+               MAX(COALESCE(t.table_last_at, 0), COALESCE(l.ledger_last_at, 0)) AS last_donate_at
+        FROM combined_ids c
+        JOIN players p ON p.user_id = c.user_id
+        LEFT JOIN table_m t ON t.user_id = c.user_id
+        LEFT JOIN ledger_m l ON l.user_id = c.user_id
+        WHERE MAX(COALESCE(t.table_gems, 0), COALESCE(l.ledger_gems, 0)) > 0
+        ORDER BY donated_gems DESC, last_donate_at ASC, c.user_id ASC
+        """,
+        (start_ts, end_ts, month_key),
+    )
+    all_rows = await cur.fetchall()
+    total_gems = sum(int(r["donated_gems"]) for r in all_rows)
+    donor_count = len(all_rows)
+    out: list[dict[str, Any]] = []
+    for idx, r in enumerate(all_rows[: max(1, int(limit))], start=1):
+        uid = int(r["user_id"])
+        vlv = max(0, min(MAX_VIP_LEVEL, int(r["vip_level"] or 0)))
+        out.append(
+            {
+                "rank": idx,
+                "user_id": uid,
+                "user_id_str": str(uid),
+                "username": str(r["username"] or f"Player {uid}"),
+                "donated_gems": int(r["donated_gems"]),
+                "vip_level": vlv,
+                "vip_badge": vip_badge(vlv),
+                "last_donate_at": int(r["last_donate_at"] or 0),
+            }
+        )
+    return out, total_gems, donor_count
+
+
+async def get_monthly_donate_leaderboard(
+    db: aiosqlite.Connection,
+    month_key: str | None = None,
+    limit: int = 15,
+    now: int | None = None,
+    include_prev: bool = True,
+) -> dict[str, Any]:
+    """Return Monthly Donate Leaderboard for VN month YYYY-MM (auto-resets every 1st of month 00:00 UTC+7)."""
+    ts = int(now if now is not None else time.time())
+    mkey = str(month_key).strip() if month_key else get_vn_month_key(ts)
+    start_ts, end_ts = get_vn_month_bounds(mkey)
+    rows, total_gems, donor_count = await _query_month_donate_rows(db, mkey, limit=limit)
+
+    prev_data: dict[str, Any] | None = None
+    if include_prev:
+        prev_key = get_prev_vn_month_key(mkey)
+        prev_rows, prev_total, prev_count = await _query_month_donate_rows(db, prev_key, limit=3)
+        if prev_rows:
+            prev_data = {
+                "month_key": prev_key,
+                "month_label": format_vn_month_label(prev_key),
+                "total_gems": prev_total,
+                "donor_count": prev_count,
+                "top3": prev_rows,
+            }
+
+    return {
+        "month_key": mkey,
+        "month_label": format_vn_month_label(mkey),
+        "starts_at": start_ts,
+        "ends_at": end_ts,
+        "ends_in_sec": max(0, end_ts - ts),
+        "total_gems": total_gems,
+        "donor_count": donor_count,
+        "rewards_preview": [dict(x) for x in MONTHLY_DONATE_REWARDS],
+        "leaderboard": rows,
+        "prev_month": prev_data,
+    }

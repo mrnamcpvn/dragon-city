@@ -388,6 +388,16 @@ CREATE TABLE IF NOT EXISTS player_vip_stats (
     updated_at   INTEGER NOT NULL DEFAULT 0
 );
 
+CREATE TABLE IF NOT EXISTS monthly_vip_donations (
+    month_key    TEXT    NOT NULL,
+    user_id      INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
+    donated_gems INTEGER NOT NULL DEFAULT 0 CHECK (donated_gems >= 0),
+    updated_at   INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (month_key, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_monthly_vip_donations_rank
+    ON monthly_vip_donations(month_key, donated_gems DESC, updated_at ASC);
+
 CREATE TABLE IF NOT EXISTS dragon_ranks (
     dragon_uid    TEXT    PRIMARY KEY REFERENCES player_dragons(dragon_uid) ON DELETE CASCADE,
     kills         INTEGER NOT NULL DEFAULT 0 CHECK (kills >= 0),

@@ -649,6 +649,10 @@
   <section id="tab-live" class="panel">
     <div class="live-grid">
       <div class="live-card">
+        <h2>💎 BXH Donate Tháng (Top 1–2–3)</h2>
+        <div id="monthly-donate-box">Đang tải bảng xếp hạng donate tháng...</div>
+      </div>
+      <div class="live-card">
         <h2>🏆 Bảng Đua Heroic Race Live</h2>
         <div id="race-box">Đang tải dữ liệu đường đua...</div>
       </div>
@@ -1767,6 +1771,23 @@ async function loadLive() {
           </tr>
         `).join('')}
       </tbody></table>` : '<p style="color:#94a3b8;">Chưa có dữ liệu đội hình.</p>';
+  }
+
+  const donateBox = document.getElementById('monthly-donate-box');
+  const md = data.monthly_donate;
+  if (donateBox) {
+    const mdRows = (md && md.leaderboard) || [];
+    donateBox.innerHTML = mdRows.length ? `
+      <div style="font-size:12px;color:#fde047;margin-bottom:8px;">📅 Tháng <strong>${escP(md.month_label)}</strong> • Tổng: <strong>${Number(md.total_gems || 0).toLocaleString()} 💎</strong></div>
+      <table><thead><tr><th>#</th><th>Người Chơi</th><th>💎 Donate Tháng</th></tr></thead><tbody>
+        ${mdRows.slice(0, 13).map(r => `
+          <tr>
+            <td><strong>${rankMedal(r.rank)}</strong></td>
+            <td><strong>${escP(r.username)}</strong>${r.vip_badge ? ` <span style="font-size:11px;color:#fde047;">${escP(r.vip_badge)}</span>` : ''}</td>
+            <td style="color:#38bdf8;font-weight:900;">${Number(r.donated_gems || 0).toLocaleString()} 💎</td>
+          </tr>
+        `).join('')}
+      </tbody></table>` : `<p style="color:#94a3b8;">Chưa có lượt donate nào trong tháng ${escP((md && md.month_label) || '')}.</p>`;
   }
 
   const allBox = document.getElementById('alliance-live-box');

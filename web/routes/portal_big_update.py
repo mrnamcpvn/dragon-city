@@ -454,7 +454,7 @@ async def api_portal_boss_card_act(request: Request) -> JSONResponse:
                 breaks_triggered=int(ctx["breaks_triggered"]),
                 now=ts,
             )
-            await record_quest_action(db, uid, "boss_attack", 1, now=ts)
+            await record_quest_action(db, uid, "attack_boss", 1, now=ts)
             await record_race_action(db, uid, "boss_attack", 1, now=ts)
             res_clean = {k: v for k, v in res.items() if k != "battle_state"}
             settlement = res_clean

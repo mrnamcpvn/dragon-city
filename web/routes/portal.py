@@ -51,7 +51,7 @@ from bot.engine.race_engine import (
 from bot.engine.shop_engine import buy_gem_shop_item
 from bot.engine.team_engine import clear_team_slot, get_player_team, set_team_slot
 from bot.engine.trade_hub_engine import get_unified_trades_snapshot
-from bot.engine.vip_engine import get_player_vip_level, vip_badge
+from bot.engine.vip_engine import get_monthly_donate_leaderboard, get_player_vip_level, vip_badge
 from bot.engine.web_companion_engine import compute_smart_breeding_plan, consume_web_login_code
 from bot.engine.world_boss_engine import _vn_day_key
 from web.counter_guide import build_counter_guide_context
@@ -291,6 +291,7 @@ async def api_live_state(request: Request) -> dict[str, Any]:
                 "leaderboard": lb,
             }
         dragon_bxh = await get_dragon_leaderboards(db, catalog, limit=15)
+        monthly_donate = await get_monthly_donate_leaderboard(db, limit=15)
         alliance_snap = await get_alliance_hub_snapshot(db, 0)
         acyc = alliance_snap["cycle"]
         atheme = acyc["theme"]
@@ -334,6 +335,7 @@ async def api_live_state(request: Request) -> dict[str, Any]:
         "top_dragons": dragon_bxh["top_dragons"],
         "top_teams": dragon_bxh["top_teams"],
         "top_collectors": dragon_bxh["top_collectors"],
+        "monthly_donate": monthly_donate,
         "alliance": alliance_out,
     }
 

@@ -762,3 +762,37 @@ async def test_heroic_race_auto_enrolls_players_and_formats_notes(tmp_path: Path
         assert alpha["skip_gems"] == 4
     finally:
         await db.close()
+
+
+@pytest.mark.asyncio
+async def test_update_active_race_prize_to_077_quang_minh(tmp_path: Path):
+    """Admin can switch an ACTIVE Heroic Race prize (e.g., #056 -> #077 Quang Minh Thần Long) cleanly before settlement."""
+    from bot.engine.race_engine import get_active_race, update_active_race_prize
+
+    catalog = load_catalog(ROOT / "data", active_phase=2)
+    db = await open_db(tmp_path / "race_prize_edit.db")
+    t0 = 1_700_100_000
+    try:
+        await ensure_player(db, 9201, "RacerOne", now=t0)
+        race = await start_heroic_race(db, season_no=1, heroic_species_id="056", duration_days=7, now=t0)
+        rid = int(race["race_id"])
+
+        # Non-Heroic species rejected
+        with pytest.raises(ValueError, match="Heroic"):
+            await update_active_race_prize(db, catalog, rid, "001")
+
+        # Update to #077 Quang Minh Thần Long succeeds
+        upd = await update_active_race_prize(db, catalog, rid, "077")
+        assert upd["old_species_id"] == "056"
+        assert upd["new_species_id"] == "077"
+        assert "Quang Minh" in upd["new_name_vi"]
+
+        active = await get_active_race(db)
+        assert active is not None and active["heroic_species_id"] == "077"
+
+        # Settled race cannot be modified
+        await settle_heroic_race(db, catalog, rid, now=t0 + 1000)
+        with pytest.raises(ValueError, match="ACTIVE"):
+            await update_active_race_prize(db, catalog, rid, "056")
+    finally:
+        await db.close()

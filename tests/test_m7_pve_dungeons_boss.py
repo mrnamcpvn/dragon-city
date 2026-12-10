@@ -356,3 +356,150 @@ async def test_world_boss_dynamic_auto_scaling_prevents_solo(tmp_path: Path):
         await db.close()
 
 
+@pytest.mark.asyncio
+async def test_world_boss_multibar_discord_claim_button_and_embed_sync(tmp_path: Path):
+    """Regression: breaking Bar #1 keeps status ACTIVE (Multi-Bar), so Discord btn_claim MUST unlock and embed MUST explain Thanh #2."""
+    from bot.views.pve_views import WorldBossView
+    from bot.engine.hub_engine import get_player_hub_snapshot
+    from bot.views.hub_quest_views import build_hub_embed
+
+    catalog = load_catalog(DATA_DIR, active_phase=1)
+    db = await open_db(tmp_path / "boss_discord_ui.db")
+    t0 = 1_796_030_000
+    try:
+        await ensure_player(db, 8801, "RaidLeader", now=t0)
+        boss = await ensure_daily_world_boss(db, catalog, now=t0)
+        boss_id = int(boss["boss_id"])
+
+        # Before Bar #1 is broken: attack enabled, claim disabled
+        snap_before = await get_world_boss_snapshot(db, catalog, 8801, now=t0)
+        view_before = WorldBossView(bot=None, snap=snap_before)  # type: ignore[arg-type]
+        assert view_before.btn_attack.disabled is False
+        assert view_before.btn_claim.disabled is True
+
+        # Reduce Bar #1 HP to 100 and break it -> rolls over to Bar #2 while status stays ACTIVE
+        await db.execute("UPDATE world_bosses SET current_hp = 100 WHERE boss_id = ?", (boss_id,))
+        await db.commit()
+        team = [
+            {"species_id": "049", "level": 35, "stars": 2},
+            {"species_id": "052", "level": 35, "stars": 2},
+        ]
+        res = await attack_world_boss(db, catalog, 8801, "RaidLeader", team, now=t0 + 5, rng=random.Random(99))
+        assert res["bars_broken_this_hit"] >= 1
+        assert res["current_bar"] >= 2
+
+        # After Bar #1 is broken: status is still ACTIVE, yet btn_claim MUST be enabled & embed MUST show Thanh #2!
+        snap_after = await get_world_boss_snapshot(db, catalog, 8801, now=t0 + 10)
+        assert snap_after["boss"]["status"] == "ACTIVE"
+        assert snap_after["bars_broken"] >= 1
+        assert snap_after["can_claim_clear"] is True
+
+        view_after = WorldBossView(bot=None, snap=snap_after)  # type: ignore[arg-type]
+        assert view_after.btn_attack.disabled is False
+        assert view_after.btn_claim.disabled is False, "btn_claim remained disabled after Bar #1 was broken!"
+
+        emb_after = build_world_boss_embed(catalog, "RaidLeader", snap_after, has_thumbnail=False)
+        assert f"Thanh #{snap_after['current_bar']}" in emb_after.description
+        assert "Nhận Quà Hạ Boss" in emb_after.description
+
+        # Hub snapshot & embed also reflect Multi-Bar state accurately
+        hub_snap = await get_player_hub_snapshot(db, catalog, 8801, now=t0 + 10)
+        assert hub_snap["boss_bars_broken"] >= 1
+        assert hub_snap["boss_current_bar"] >= 2
+        assert hub_snap["boss_can_claim"] is True
+        hub_emb = build_hub_embed(hub_snap)
+        assert any("Nhận Quà" in f.value for f in hub_emb.fields)
+    finally:
+        await db.close()
+
+
+@pytest.mark.asyncio
+async def test_web_boss_attack_multibar_replay_and_tcg_quest_credit(tmp_path: Path):
+    """Regression: Web quick-attack sets winner_side=1 & explains Bar rollover; Web TCG Boss credits attack_boss quest."""
+    from fastapi.testclient import TestClient
+    from bot.engine.quest_engine import get_quest_hub_state
+    from web.app import app
+    from web.security import PLAYER_COOKIE, PLAYER_CSRF_COOKIE, dumps_player_session
+
+    db_path = tmp_path / "web_boss_fix.db"
+    db = await open_db(db_path)
+    uid = 88901
+    try:
+        await ensure_player(db, uid, "WebBossTester")
+        await db.execute(
+            "UPDATE player_dragons SET species_id = '049', level = 35, stars = 2 WHERE user_id = ?",
+            (uid,),
+        )
+        await db.commit()
+    finally:
+        await db.close()
+
+    old_db = getattr(app.state, "db_path", None)
+    app.state.db_path = db_path
+    try:
+        client = TestClient(app)
+        sess_val, csrf_val, _ = dumps_player_session(uid)
+        client.cookies.set(PLAYER_COOKIE, sess_val)
+        client.cookies.set(PLAYER_CSRF_COOKIE, csrf_val)
+        hdrs = {"X-CSRF-Token": csrf_val, "Origin": "http://testserver"}
+
+        # Ensure boss exists and set Bar #1 HP low so quick attack breaks Bar #1
+        c0 = client.get("/api/portal/me/combat").json()
+        assert c0["ok"] is True
+        db2 = await open_db(db_path)
+        try:
+            await db2.execute("UPDATE world_bosses SET current_hp = 100")
+            await db2.commit()
+        finally:
+            await db2.close()
+
+        # 1. Quick attack breaks Bar #1 -> replay winner_side == 1, message mentions Thanh #2, claim_clear unlocked!
+        atk = client.post("/api/portal/me/boss/attack", headers=hdrs).json()
+        assert atk["ok"] is True
+        assert atk["bars_broken_this_hit"] >= 1
+        assert atk["current_bar"] >= 2
+        assert atk["replay"]["winner_side"] == 1
+        assert "Thanh #2" in atk["message"] or "THANH MÁU" in atk["message"].upper()
+
+        c1 = client.get("/api/portal/me/combat").json()
+        assert c1["world_boss"]["bars_broken"] >= 1
+        assert c1["world_boss"]["can_claim_clear"] is True
+
+        cl = client.post("/api/portal/me/boss/claim_clear", headers=hdrs).json()
+        assert cl["ok"] is True and cl["orbs_reward"] > 0
+
+        # 2. TCG Boss battle credits daily quest d_boss ('attack_boss')!
+        db3 = await open_db(db_path)
+        try:
+            # Reset cooldown and daily quest progress to test TCG quest credit in isolation
+            await db3.execute("UPDATE world_boss_attacks SET last_hit_at = 0 WHERE user_id = ?", (uid,))
+            await db3.execute("DELETE FROM player_quest_progress WHERE user_id = ?", (uid,))
+            await db3.commit()
+        finally:
+            await db3.close()
+
+        st_res = client.post("/api/portal/me/boss/card_battle/start", headers=hdrs).json()
+        assert st_res["ok"] is True
+        act_res = client.post(
+            "/api/portal/me/boss/card_battle/act",
+            json={"session_id": st_res["board"]["session_id"], "type": "auto_finish"},
+            headers=hdrs,
+        ).json()
+        assert act_res["ok"] is True and act_res["board"]["finished"] is True
+
+        db4 = await open_db(db_path)
+        try:
+            qstate = await get_quest_hub_state(db4, uid)
+            d_boss = next(q for q in qstate["daily"] if q["quest_id"] == "d_boss")
+            assert d_boss["progress"] >= 1, "Web TCG World Boss battle failed to credit daily attack_boss quest!"
+        finally:
+            await db4.close()
+    finally:
+        if old_db is None:
+            if hasattr(app.state, "db_path"):
+                delattr(app.state, "db_path")
+        else:
+            app.state.db_path = old_db
+
+
+

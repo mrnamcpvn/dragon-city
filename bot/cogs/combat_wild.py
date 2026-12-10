@@ -27,7 +27,7 @@ from bot.engine.battle_engine import (
     settle_arena_match,
 )
 from bot.engine.campaign_engine import get_campaign_overview
-from bot.engine.catalog import RARITY_META
+from bot.engine.catalog import RARITY_META, GameCatalog, load_catalog
 from bot.engine.dragon_engine import list_player_dragons, resolve_player_dragon
 from bot.engine.dungeon_engine import WING_ORDER, get_dungeon_overview
 from bot.engine.duel_engine import create_live_duel, get_duel_bet_summary
@@ -105,11 +105,22 @@ class CombatWildCog(commands.Cog):
                 break
         return choices
 
+    def _pve_catalog(self) -> GameCatalog:
+        cat = getattr(self.bot, "pve_catalog", None)
+        if cat is None:
+            cat = load_catalog(settings.data_dir, active_phase=4)
+            try:
+                self.bot.pve_catalog = cat
+            except Exception:
+                pass
+        return cat
+
     def _generate_bot_opponent(self, avg_level: int, rule, count: int = 3) -> list[dict]:
         k = max(1, min(3, int(count)))
+        pve_cat = self._pve_catalog()
         pool = [
             sp
-            for sp in self.bot.catalog.dragons.values()
+            for sp in pve_cat.dragons.values()
             if sp.rarity not in rule.banned_rarities
             and not any(el in rule.banned_elements for el in sp.elements)
             and sp.rarity in ("C", "R", "VR", "E")
@@ -444,7 +455,7 @@ class CombatWildCog(commands.Cog):
             p2_name = "Đội Hộ Vệ Arena"
 
         bo3 = run_bo3_arena_battle(
-            self.bot.catalog, rule, interaction.user.display_name, p1_squads, p2_name, p2_squads
+            self._pve_catalog(), rule, interaction.user.display_name, p1_squads, p2_name, p2_squads
         )
         sweep_win = bool(bo3["winner_side"] == 1 and bo3["is_sweep"])
         settled = await settle_arena_match(
@@ -606,7 +617,7 @@ class CombatWildCog(commands.Cog):
         await interaction.response.defer()
         await ensure_player(self.bot.db, interaction.user.id, interaction.user.display_name)
         try:
-            ov = await get_campaign_overview(self.bot.db, self.bot.catalog, interaction.user.id, map_id=chuong)
+            ov = await get_campaign_overview(self.bot.db, self._pve_catalog(), interaction.user.id, map_id=chuong)
         except ValueError as exc:
             await interaction.followup.send(f"⚠️ {exc}", ephemeral=True)
             return

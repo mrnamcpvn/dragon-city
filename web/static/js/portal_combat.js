@@ -557,6 +557,11 @@
                   <b style="color:#fef08a;">${wb.hp_pct}%</b>
                 </div>
                 <div class="boss-hp-shell"><div class="boss-hp-bar" style="width:${wb.hp_pct}%"></div></div>
+                ${(wb.bars_broken || 0) >= 1
+                  ? `<div style="font-size:12px;color:#6ee7b7;background:rgba(16,185,129,0.12);border:1px solid rgba(52,211,153,0.35);border-radius:10px;padding:7px 10px;margin:8px 0 10px;">
+                       🏆 <b>Server đã phá ${wb.bars_broken} thanh máu!</b> Chế độ Đa Thanh Máu tự mở <b>Thanh #${wb.current_bar || 2}</b> (+15% HP) để đồng đội chưa đánh vẫn tham chiến được — hãy bấm <b>🎁 Nhận Quà Hạ Thanh #1</b> &amp; mở <b>🌐 Rương Server</b> bên dưới!
+                     </div>`
+                  : ''}
                 <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
                   <span class="hub-chip">ST của bạn: <b>${fmtNum(wb.my_damage)}</b></span>
                   <span class="hub-chip">Tổng ST Server: <b>${fmtNum(wb.total_damage_dealt || 0)}</b></span>
@@ -567,6 +572,7 @@
                   ${wb.status === 'ACTIVE' ? `<button class="btn-tcg-duel" ${wb.attacks_left <= 0 ? 'disabled' : ''} onclick="startBossCardBattlePortal()">🃏 Đấu Thẻ Bài Boss (Phá Giáp x2.2)</button>` : ''}
                   ${wb.status === 'ACTIVE' ? `<button class="wg-cta-collect" ${wb.attacks_left <= 0 ? 'disabled' : ''} onclick="attackBossPortal(this)">⚡ Đánh Nhanh!</button>` : ''}
                   ${wb.can_claim_clear ? `<button class="btn-rpg feed" onclick="claimBossClearPortal(this)">🎁 Nhận Quà Hạ Thanh #1</button>` : ''}
+                  ${!wb.can_claim_clear && !wb.already_claimed && (wb.bars_broken || 0) >= 1 && (wb.my_damage || 0) <= 0 ? `<span class="hub-chip" style="color:#fde047;">⚔️ Đánh 1 lượt để mở khóa Quà Hạ Thanh #1</span>` : ''}
                   ${wb.already_claimed ? `<span class="hub-chip" style="color:#34d399;">✅ Đã nhận quà hạ Boss hôm nay</span>` : ''}
                 </div>
               </div>

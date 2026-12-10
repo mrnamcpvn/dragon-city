@@ -80,13 +80,16 @@ def build_hub_embed(snap: dict[str, Any]) -> discord.Embed:
     emb.add_field(name="🥚 Lai Tạo & Rèn Luyện", value="\n".join(bh_lines), inline=True)
 
     # Field 3: Chiến Đấu & PvE
+    boss_bar = int(snap.get("boss_current_bar", 1))
+    boss_broken = int(snap.get("boss_bars_broken", 0))
+    boss_broken_tag = f" (đã phá {boss_broken})" if boss_broken > 0 else ""
     boss_line = (
-        "🎁 **Boss đã hạ — Nhận Quà (`/boss`)!**"
+        f"🎁 **Boss đã hạ Thanh #1{boss_broken_tag} — Nhận Quà (`/boss`)!**"
         if snap["boss_can_claim"]
         else (
             "🏆 Boss hôm nay đã bị hạ"
             if snap["boss_defeated"]
-            else f"👹 Boss: **{snap['boss_hp_pct']}% HP** • còn `{snap['boss_attacks_left']}/{snap['boss_attacks_max']}` lượt"
+            else f"👹 Boss Thanh #{boss_bar}{boss_broken_tag}: **{snap['boss_hp_pct']}% HP** • còn `{snap['boss_attacks_left']}/{snap['boss_attacks_max']}` lượt"
         )
     )
     exp_line = (
