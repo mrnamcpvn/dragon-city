@@ -73,8 +73,8 @@ CHEST_THEMES: tuple[ChestTheme, ...] = (
         theme_id="arena_win",
         name_vi="Chinh Chiến Đấu Trường",
         emoji="⚔️",
-        rule_vi="Thắng `/dau`: +12đ (đánh Bot/Tự do), **+18đ** (đánh thắng **Bang đối thủ**). *Đánh cùng Bang chỉ tính ELO, không cộng điểm Bang!*",
-        points_per_action=12,
+        rule_vi="Chỉ tính PvP đánh thắng thành viên **Bang đối thủ** trong `/dau` (Web & Discord): **+18đ**/trận. *Đánh Bot Arena, người Tự do hoặc cùng Bang không cộng điểm Bang!*",
+        points_per_action=18,
     ),
     ChestTheme(
         theme_id="harvest_food",
@@ -352,8 +352,9 @@ async def record_alliance_action(
 ) -> dict[str, Any]:
     """
     Credit points to the player's Alliance if `action_type` matches the active 3-day Chest theme.
-    - Same-alliance PvP (`arena_win` vs teammate): returns credited=False (`same_alliance_spar=True`) so teammates cannot farm points off each other!
-    - Rival-alliance PvP (`arena_win` vs rival faction): grants +50% bonus points (+18đ instead of +12đ)!
+    - For `arena_win`: ONLY real PvP victories against a member of the rival Alliance grant points (+18đ).
+      Bot Arena (`opponent_user_id is None`), freelance players without an alliance, and same-alliance teammates
+      all grant 0 Alliance points!
     """
     if amount <= 0:
         return {"credited": False, "points_added": 0}
@@ -370,14 +371,17 @@ async def record_alliance_action(
     alliance_id = str(mrow["alliance_id"])
 
     rival_bonus = False
-    if action_type == "arena_win" and opponent_user_id is not None:
+    if action_type == "arena_win":
+        if opponent_user_id is None:
+            return {"credited": False, "points_added": 0, "non_rival_arena": True}
         ocur = await db.execute("SELECT alliance_id FROM alliance_members WHERE user_id = ?", (opponent_user_id,))
         orow = await ocur.fetchone()
-        if orow is not None:
-            opp_aid = str(orow["alliance_id"])
-            if opp_aid == alliance_id:
-                return {"credited": False, "points_added": 0, "same_alliance_spar": True}
-            rival_bonus = True
+        if orow is None:
+            return {"credited": False, "points_added": 0, "non_rival_arena": True}
+        opp_aid = str(orow["alliance_id"])
+        if opp_aid == alliance_id:
+            return {"credited": False, "points_added": 0, "same_alliance_spar": True}
+        rival_bonus = True
 
     if action_type == "hatch":
         if rarity in ("L", "M", "H"):
@@ -387,8 +391,6 @@ async def record_alliance_action(
         else:
             per_pts = 15
         pts = per_pts * int(amount)
-    elif action_type == "arena_win" and rival_bonus:
-        pts = int(round(theme.points_per_action * 1.5)) * int(amount)
     else:
         pts = theme.points_per_action * int(amount)
 
@@ -447,6 +449,8 @@ def format_alliance_credit_note(res: dict[str, Any]) -> str:
         return ""
     if res.get("same_alliance_spar"):
         return " • 🤝 *(Giao hữu cùng Bang — không cộng điểm Bang)*"
+    if res.get("non_rival_arena"):
+        return " • ⚔️ *(Chỉ thắng **Bang đối thủ** mới cộng điểm Bang)*"
     if not res.get("credited") or int(res.get("points_added", 0)) <= 0:
         return ""
     r_tag = " *(Thắng Bang Đối Thủ!)*" if res.get("rival_bonus") else ""

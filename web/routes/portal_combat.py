@@ -794,10 +794,11 @@ async def _settle_bo3_match_rewards(
         now=now,
         sweep_bonus=sweep_win,
     )
+    a_res: dict[str, Any] = {}
     if winner_side == 1 and not settled.get("already_settled"):
         if p2_id is not None:
             await record_race_action(db, uid, "win_arena", amount=1, now=now)
-        await record_alliance_action(db, uid, "arena_win", amount=1, opponent_user_id=p2_id, now=now)
+        a_res = await record_alliance_action(db, uid, "arena_win", amount=1, opponent_user_id=p2_id, now=now)
         if played_uids:
             await record_dragon_kills(db, list(dict.fromkeys(played_uids)), kills_delta=1, now=now)
         await record_quest_action(db, uid, "win_arena", amount=1, now=now)
@@ -805,11 +806,18 @@ async def _settle_bo3_match_rewards(
     won = winner_side == 1
     elo_delta = int(settled.get("p1_elo_after", 1000)) - int(settled.get("p1_elo_before", 1000))
     sign = "+" if elo_delta >= 0 else ""
-    elo_tag = f"({sign}{elo_delta} ELO)" if settled.get("is_pvp") else "(Bot Arena: không tính ELO/Đua Rồng)"
+    elo_tag = f"({sign}{elo_delta} ELO)" if settled.get("is_pvp") else "(Bot Arena: không tính ELO/Đua Rồng/Đua Bang)"
     sweep_tag = " • 🔥 +20% Vàng Quét Sạch 2-0!" if sweep_win else ""
+    ally_tag = ""
+    if a_res.get("credited") and int(a_res.get("points_added", 0)) > 0:
+        ally_tag = f" • {a_res['alliance_emoji']} +{a_res['points_added']}đ {a_res['alliance_name']} (Thắng Bang Đối Thủ!)"
+    elif a_res.get("same_alliance_spar"):
+        ally_tag = " • 🤝 Giao hữu cùng Bang (không cộng điểm Bang)"
+    elif a_res.get("non_rival_arena"):
+        ally_tag = " • ⚔️ Chỉ thắng Bang đối thủ mới cộng điểm Bang"
     msg = (
         f"{'🏆 CHIẾN THẮNG' if won else '💀 THẤT BẠI'} Bo3 ({p1_wins}-{p2_wins}) • "
-        f"{elo_tag} • +{settled.get('gold_reward', 0):,} 🪙 • +{settled.get('food_reward', 0):,} 🍖{sweep_tag}"
+        f"{elo_tag} • +{settled.get('gold_reward', 0):,} 🪙 • +{settled.get('food_reward', 0):,} 🍖{sweep_tag}{ally_tag}"
     )
     return settled, msg
 

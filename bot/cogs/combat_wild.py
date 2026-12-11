@@ -494,7 +494,7 @@ class CombatWildCog(commands.Cog):
         elo_line = (
             f"🎖️ ELO: **{settled['p1_elo_before']} → {settled['p1_elo_after']}**"
             if settled.get("is_pvp")
-            else f"🤖 **Bot Arena:** ELO giữ nguyên (**{settled['p1_elo_before']}**) *(chỉ PvP mới tính ELO & Đua Rồng)*"
+            else f"🤖 **Bot Arena:** ELO giữ nguyên (**{settled['p1_elo_before']}**) *(chỉ PvP mới tính ELO, Đua Rồng & Đua Bang)*"
         )
         emb = discord.Embed(
             title=f"⚔️ Kết Quả Đấu Trường Bo3: {interaction.user.display_name} ({bo3['p1_wins']} - {bo3['p2_wins']}) {p2_name}",

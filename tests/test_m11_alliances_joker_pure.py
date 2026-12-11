@@ -65,11 +65,13 @@ async def test_two_alliance_rivalry_balance_settlement_and_chest_zero_gems(tmp_p
         # Score points in the current 3-day cycle (using enough actions to clear 300-pt anti-leech gate on any theme!)
         per_action = cyc["theme"].points_per_action
         amt_for_300 = (300 + per_action - 1) // per_action
-        r_a = await record_alliance_action(db, 1, theme_id, amount=amt_for_300 + 20, now=t0 + 100)  # MVP Top 1 in Solar
+        solar_opp = 3 if theme_id == "arena_win" else None
+        frost_opp = 1 if theme_id == "arena_win" else None
+        r_a = await record_alliance_action(db, 1, theme_id, amount=amt_for_300 + 20, opponent_user_id=solar_opp, now=t0 + 100)  # MVP Top 1 in Solar
         assert r_a["credited"] is True and r_a["points_added"] >= 300
-        await record_alliance_action(db, 5, theme_id, amount=amt_for_300, now=t0 + 150)            # Qualifying non-MVP in Solar
-        await record_alliance_action(db, 2, theme_id, amount=max(1, amt_for_300 // 3), now=t0 + 180)  # < 300 pts (leech!)
-        await record_alliance_action(db, 3, theme_id, amount=amt_for_300, now=t0 + 300)            # Qualifying Frost member (loses)
+        await record_alliance_action(db, 5, theme_id, amount=amt_for_300, opponent_user_id=solar_opp, now=t0 + 150)            # Qualifying non-MVP in Solar
+        await record_alliance_action(db, 2, theme_id, amount=max(1, amt_for_300 // 3), opponent_user_id=solar_opp, now=t0 + 180)  # < 300 pts (leech!)
+        await record_alliance_action(db, 3, theme_id, amount=amt_for_300, opponent_user_id=frost_opp, now=t0 + 300)            # Qualifying Frost member (loses)
 
         # Advance past 3-day cycle end -> auto-settles!
         t_next = cyc["ends_at"] + 60
@@ -368,12 +370,12 @@ async def test_same_alliance_arena_spar_gives_zero_alliance_points_and_rival_giv
         assert r_same["points_added"] == 0
         assert r_same.get("same_alliance_spar") is True
 
-        # 2. Bot Arena win -> +12 pts
+        # 2. Bot Arena win -> ZERO alliance points! (Only rival-guild PvP counts!)
         r_bot = await record_alliance_action(db, 10, "arena_win", amount=1, opponent_user_id=None, now=arena_ts + 20)
-        assert r_bot["credited"] is True and r_bot["points_added"] == 12
-        assert r_bot.get("rival_bonus") is False
+        assert r_bot["credited"] is False and r_bot["points_added"] == 0
+        assert r_bot.get("non_rival_arena") is True
 
-        # 3. Rival-alliance PvP win -> +18 pts (+50% rivalry bonus!)
+        # 3. Rival-alliance PvP win -> +18 pts!
         r_rival = await record_alliance_action(db, 10, "arena_win", amount=1, opponent_user_id=12, now=arena_ts + 30)
         assert r_rival["credited"] is True and r_rival["points_added"] == 18
         assert r_rival.get("rival_bonus") is True
@@ -427,5 +429,62 @@ async def test_player_inventory_snapshot_and_four_tabs(tmp_path: Path):
                 assert len(summ) >= 1
                 emb2, safe_p2, _, _ = build_inventory_embed(snap, tab="orbs", orbs_page=2)
                 assert safe_p2 == 2 and emb2.description
+    finally:
+        await db.close()
+
+
+@pytest.mark.asyncio
+async def test_alliance_arena_win_only_credits_rival_guild_pvp(tmp_path: Path):
+    """During the `arena_win` Alliance cycle, ONLY real PvP wins vs a rival-guild member award +18đ (Bot, freelance, same-guild = 0đ)."""
+    from bot.engine.alliance_engine import format_alliance_credit_note
+
+    db = await open_db(tmp_path / "m11_arena_rival_only.db")
+    try:
+        # Find a deterministic timestamp whose active 3-day cycle theme is `arena_win`
+        base_ts = int(datetime.datetime(2026, 12, 11, 12, 0, 0, tzinfo=VN_TZ).timestamp())
+        t_arena = base_ts
+        for step in range(4):
+            cand = base_ts + step * CYCLE_SECONDS
+            cyc = await ensure_alliances_and_cycle(db, now=cand)
+            if cyc["theme"].theme_id == "arena_win":
+                t_arena = cand
+                break
+        assert (await ensure_alliances_and_cycle(db, now=t_arena))["theme"].theme_id == "arena_win"
+
+        for uid, name in ((101, "SolarA"), (102, "FrostB"), (103, "SolarMate"), (104, "Freelancer")):
+            await ensure_player(db, uid, name, now=t_arena)
+        await join_or_switch_alliance(db, 101, "solar_vanguard", now=t_arena)
+        await join_or_switch_alliance(db, 102, "frost_legion", now=t_arena)
+        await join_or_switch_alliance(db, 103, "solar_vanguard", now=t_arena)
+        # User 104 stays freelance (no alliance)
+
+        # 1. Bot Arena (opponent_user_id=None) -> 0 pts
+        r_bot = await record_alliance_action(db, 101, "arena_win", amount=1, opponent_user_id=None, now=t_arena + 10)
+        assert r_bot["credited"] is False and r_bot["points_added"] == 0 and r_bot.get("non_rival_arena") is True
+        assert "Bang đối thủ" in format_alliance_credit_note(r_bot)
+
+        # 2. Freelance / no-alliance real player -> 0 pts
+        r_free = await record_alliance_action(db, 101, "arena_win", amount=1, opponent_user_id=104, now=t_arena + 20)
+        assert r_free["credited"] is False and r_free["points_added"] == 0 and r_free.get("non_rival_arena") is True
+
+        # 3. Same-alliance teammate -> 0 pts (same_alliance_spar)
+        r_mate = await record_alliance_action(db, 101, "arena_win", amount=1, opponent_user_id=103, now=t_arena + 30)
+        assert r_mate["credited"] is False and r_mate["points_added"] == 0 and r_mate.get("same_alliance_spar") is True
+        assert "cùng Bang" in format_alliance_credit_note(r_mate)
+
+        # 4. Rival-alliance real player -> +18đ!
+        r_rival = await record_alliance_action(db, 101, "arena_win", amount=1, opponent_user_id=102, now=t_arena + 40)
+        assert r_rival["credited"] is True
+        assert r_rival["points_added"] == 18
+        assert r_rival["rival_bonus"] is True
+        note_rival = format_alliance_credit_note(r_rival)
+        assert "+18đ" in note_rival and "Thắng Bang Đối Thủ" in note_rival
+
+        # Confirm DB total for user 101 in this cycle is strictly 18 (not 18+12+12!)
+        snap = await get_alliance_hub_snapshot(db, 101, now=t_arena + 50)
+        solar = snap["factions"]["solar_vanguard"]
+        assert solar["total_points"] == 18
+        p101 = next(m for m in solar["members"] if int(m["user_id"]) == 101)
+        assert int(p101["pts"]) == 18
     finally:
         await db.close()
