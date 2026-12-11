@@ -799,14 +799,14 @@ async def _settle_bo3_match_rewards(
         if p2_id is not None:
             await record_race_action(db, uid, "win_arena", amount=1, now=now)
         a_res = await record_alliance_action(db, uid, "arena_win", amount=1, opponent_user_id=p2_id, now=now)
-        if played_uids:
+        if settled.get("is_pvp") and played_uids:
             await record_dragon_kills(db, list(dict.fromkeys(played_uids)), kills_delta=1, now=now)
         await record_quest_action(db, uid, "win_arena", amount=1, now=now)
 
     won = winner_side == 1
     elo_delta = int(settled.get("p1_elo_after", 1000)) - int(settled.get("p1_elo_before", 1000))
     sign = "+" if elo_delta >= 0 else ""
-    elo_tag = f"({sign}{elo_delta} ELO)" if settled.get("is_pvp") else "(Bot Arena: không tính ELO/Đua Rồng/Đua Bang)"
+    elo_tag = f"({sign}{elo_delta} ELO)" if settled.get("is_pvp") else "(Bot Arena: không tính ELO/Đua Rồng/Đua Bang/Rank Rồng)"
     sweep_tag = " • 🔥 +20% Vàng Quét Sạch 2-0!" if sweep_win else ""
     ally_tag = ""
     if a_res.get("credited") and int(a_res.get("points_added", 0)) > 0:

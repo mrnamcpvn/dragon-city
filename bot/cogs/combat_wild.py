@@ -478,7 +478,11 @@ class CombatWildCog(commands.Cog):
                 self.bot.db, interaction.user.id, "arena_win", amount=1, opponent_user_id=p2_id
             )
             played_uids = list(dict.fromkeys(u.uid for rnd in bo3["rounds"] if rnd.get("state") for u in rnd["state"].p1_team))
-            rk_ups = await record_dragon_kills(self.bot.db, played_uids, kills_delta=1) if played_uids else []
+            rk_ups = (
+                await record_dragon_kills(self.bot.db, played_uids, kills_delta=1)
+                if (settled.get("is_pvp") and played_uids)
+                else []
+            )
             rk_note = " • 🏅 **Thăng Hạng Chiến Đấu!**" if rk_ups else ""
             q_res = await record_quest_action(self.bot.db, interaction.user.id, "win_arena", amount=1)
             race_note = (
@@ -494,7 +498,7 @@ class CombatWildCog(commands.Cog):
         elo_line = (
             f"🎖️ ELO: **{settled['p1_elo_before']} → {settled['p1_elo_after']}**"
             if settled.get("is_pvp")
-            else f"🤖 **Bot Arena:** ELO giữ nguyên (**{settled['p1_elo_before']}**) *(chỉ PvP mới tính ELO, Đua Rồng & Đua Bang)*"
+            else f"🤖 **Bot Arena:** ELO giữ nguyên (**{settled['p1_elo_before']}**) *(chỉ PvP mới tính ELO, Rank Rồng, Đua Rồng & Đua Bang)*"
         )
         emb = discord.Embed(
             title=f"⚔️ Kết Quả Đấu Trường Bo3: {interaction.user.display_name} ({bo3['p1_wins']} - {bo3['p2_wins']}) {p2_name}",

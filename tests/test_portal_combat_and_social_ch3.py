@@ -184,8 +184,8 @@ async def test_portal_arena_bot_no_elo_or_race_but_pvp_counts(tmp_path: Path):
     try:
         await ensure_player(db, p1, "HeroP1", now=ts)
         await ensure_player(db, p2, "RivalP2", now=ts)
-        # Boost P1 dragons to Lv.40 (5 stars) so P1 beats both Bot Arena and RivalP2 cleanly
-        await db.execute("UPDATE player_dragons SET level = 40, stars = 5 WHERE user_id = ?", (p1,))
+        # Boost P1 dragons to Heroic Lv.40 (5 stars) so P1 beats both Bot Arena and RivalP2 deterministically
+        await db.execute("UPDATE player_dragons SET species_id = '056', level = 40, stars = 5 WHERE user_id = ?", (p1,))
         race = await start_heroic_race(db, season_no=1, heroic_species_id="056", duration_days=7, now=ts)
         # Advance P1 to Lap 1 Node 4 (win_arena task)
         await db.execute(
@@ -217,13 +217,21 @@ async def test_portal_arena_bot_no_elo_or_race_but_pvp_counts(tmp_path: Path):
             lb1 = await get_race_leaderboard(db_chk1, race["race_id"])
             me1 = next(r for r in lb1 if r["user_id"] == p1)
             assert me1["lap"] == 1 and me1["node"] == 4 and me1["progress_count"] == 0
+            # Bot Arena must NOT credit Dragon Combat Rank kills!
+            rk1 = await (
+                await db_chk1.execute(
+                    "SELECT COALESCE(SUM(r.kills), 0) FROM dragon_ranks r JOIN player_dragons d ON d.dragon_uid = r.dragon_uid WHERE d.user_id = ?",
+                    (p1,),
+                )
+            ).fetchone()
+            assert int(rk1[0]) == 0
             # Reset inter-match cooldown before running the PvP match
             await db_chk1.execute("UPDATE arena_energy SET last_battle_at = 0 WHERE user_id = ?", (p1,))
             await db_chk1.commit()
         finally:
             await db_chk1.close()
 
-        # 2) Fight real PvP RivalP2 -> win -> ELO gains AND Heroic Race credits +1 win_arena!
+        # 2) Fight real PvP RivalP2 -> win -> ELO gains, Dragon Rank kills credit, AND Heroic Race credits +1 win_arena!
         pvp_res = client.post("/api/portal/me/arena/fight", json={"target_user_id": str(p2)}).json()
         assert pvp_res["ok"] is True and pvp_res["won"] is True
         assert pvp_res["settled"]["is_pvp"] is True
@@ -234,6 +242,13 @@ async def test_portal_arena_bot_no_elo_or_race_but_pvp_counts(tmp_path: Path):
             lb2 = await get_race_leaderboard(db_chk2, race["race_id"])
             me2 = next(r for r in lb2 if r["user_id"] == p1)
             assert me2["progress_count"] == 1
+            rk2 = await (
+                await db_chk2.execute(
+                    "SELECT COALESCE(SUM(r.kills), 0) FROM dragon_ranks r JOIN player_dragons d ON d.dragon_uid = r.dragon_uid WHERE d.user_id = ?",
+                    (p1,),
+                )
+            ).fetchone()
+            assert int(rk2[0]) >= 1
         finally:
             await db_chk2.close()
     finally:

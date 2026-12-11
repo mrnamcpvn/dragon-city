@@ -503,7 +503,11 @@ class Battle3v3View(discord.ui.View):
                         a_res = await record_alliance_action(
                             self.bot.db, self.owner_id, "arena_win", amount=1, opponent_user_id=self.p2_id
                         )
-                        rk_ups = await record_dragon_kills(self.bot.db, [u.uid for u in self.state.p1_team], kills_delta=1)
+                        rk_ups = (
+                            await record_dragon_kills(self.bot.db, [u.uid for u in self.state.p1_team], kills_delta=1)
+                            if settled.get("is_pvp")
+                            else []
+                        )
                         rk_note = " • 🏅 **Thăng Hạng Chiến Đấu!**" if rk_ups else ""
                         q_res = await record_quest_action(self.bot.db, self.owner_id, "win_arena", amount=1)
                         race_note = (
