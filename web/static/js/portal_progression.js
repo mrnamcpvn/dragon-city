@@ -61,6 +61,7 @@
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
             <span style="font-family:var(--font-display);font-size:21px;font-weight:700;color:#fef0c7;">#${esc(d.species_id)} ${esc(d.name_vi)}</span>
             <span class="rar-pill" style="background:${esc(d.rarity_color)};font-size:11px;">${esc(d.rarity)} • Lv.${d.level}/${d.level_cap || 40} • ${d.stars}★</span>
+            ${d.is_resonant ? `<span class="hub-chip" style="padding:2px 8px;font-size:11px;border-color:rgba(56,189,248,0.6);color:#38bdf8;font-weight:800;">✨ Cộng Hưởng (gốc Lv.${d.own_level})</span>` : ''}
           </div>
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px;">
             ${rankBadgeHtml}

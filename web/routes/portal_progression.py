@@ -57,6 +57,7 @@ from bot.engine.perk_rank_engine import (
     perk_value,
     unequip_dragon_perk,
 )
+from bot.engine.resonance_engine import get_player_resonance_map
 from bot.engine.shop_engine import SHOP_ITEMS, buy_gem_shop_item
 from bot.engine.skill_engine import (
     SKILL_SWAP_COST_GOLD,
@@ -112,7 +113,11 @@ async def api_portal_dragon_inspect(request: Request, dragon_uid: str) -> JSONRe
             return JSONResponse({"ok": False, "error": "Không tìm thấy con rồng này!"}, status_code=404)
 
         sp = catalog.dragons[str(drow["species_id"])]
-        lv = int(drow["level"])
+        own_lv = int(drow["level"])
+        res_map = await get_player_resonance_map(db, uid, catalog=catalog)
+        eff_lv = max(own_lv, int(res_map.get("boosted_uids", {}).get(dragon_uid, own_lv)))
+        is_resonant = eff_lv > own_lv
+        lv = eff_lv
         lcap = get_effective_level_cap(sp.rarity, drow["level_cap"])
         st = int(drow["stars"])
         rmeta = RARITY_META[sp.rarity]
@@ -212,7 +217,7 @@ async def api_portal_dragon_inspect(request: Request, dragon_uid: str) -> JSONRe
             }
             for m in RANK_MAJOR_TIERS
         ]
-        level_break = get_level_break_status(lv, lcap, st, rarity=sp.rarity)
+        level_break = get_level_break_status(own_lv, lcap, st, rarity=sp.rarity)
 
         perk_bag = await get_player_perks(db, uid)
         equipped_by_type = {str(pk["perk_type"]): dict(pk) for pk in rp["perks"]}
@@ -300,6 +305,9 @@ async def api_portal_dragon_inspect(request: Request, dragon_uid: str) -> JSONRe
                     for el in sp.elements
                 ],
                 "level": lv,
+                "own_level": own_lv,
+                "effective_level": eff_lv,
+                "is_resonant": is_resonant,
                 "level_cap": lcap,
                 "stars": st,
                 "is_shiny": bool(drow["is_shiny"]),

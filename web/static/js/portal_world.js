@@ -1482,7 +1482,9 @@
               <button class="dc-util-btn" onclick="openDragonArmoryModal('${esc(d.dragon_uid)}', 'tempering')">🔥<span>Huyết Mạch</span></button>
               <button class="dc-util-btn" onclick="openDragonArmoryModal('${esc(d.dragon_uid)}', 'overview')">${SVG.spark}<span>Bậc &amp; Ngọc</span></button>
               <button class="dc-util-btn" onclick="openDragonHabitatModal('${esc(d.dragon_uid)}')">${SVG.home}<span>Chuồng</span></button>
-              <button class="dc-util-btn danger" title="Phân rã nhận +${d.recall_orbs} Mảnh (Phí ${fmtNum(d.recall_cost_gold || 5000)} Vàng)" onclick="recallPortalDragon('${esc(d.dragon_uid)}', this)">${SVG.recall}<span>Phân Rã</span></button>
+              ${d.trade_locked
+                ? `<button class="dc-util-btn" disabled style="opacity:0.45;cursor:not-allowed;" title="🔒 Rồng bị Khóa Giao Dịch (Trade-Locked) không thể Phân Rã thành Mảnh"><span>🔒 Khóa Trade</span></button>`
+                : `<button class="dc-util-btn danger" title="Phân rã nhận +${d.recall_orbs} Mảnh (Phí ${fmtNum(d.recall_cost_gold || 5000)} Vàng)" onclick="recallPortalDragon('${esc(d.dragon_uid)}', this)">${SVG.recall}<span>Phân Rã</span></button>`}
             </div>
           </div>
         </div>`;
@@ -1531,6 +1533,10 @@
 
   window.recallPortalDragon = async function (dragonUid, btn) {
     const dObj = DRAGONS_FULL?.dragons?.find(x => x.dragon_uid === dragonUid);
+    if (dObj && dObj.trade_locked) {
+      toast('🔒 Rồng bị Khóa Giao Dịch (Trade-Locked) không thể Phân Rã thành Mảnh!', false);
+      return;
+    }
     const dName = dObj ? dObj.name_display : 'con rồng này';
     const orbs = dObj ? dObj.recall_orbs : 40;
     const goldCost = dObj ? (dObj.recall_cost_gold || 5000) : 5000;

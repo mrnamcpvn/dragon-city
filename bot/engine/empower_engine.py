@@ -177,6 +177,11 @@ async def recall_dragon(
             raise ValueError("Không tìm thấy con rồng này.")
         if row["status"] != "IDLE":
             raise ValueError(f"Rồng đang bận ({row['status']}), không thể phân rã.")
+        if int(row["trade_count"] or 0) >= 1:
+            raise ValueError(
+                "🔒 Rồng này đã bị **Khóa Giao Dịch (Trade-Locked)** nên không thể Phân Mảnh/Phân Rã "
+                "(chống lách luật chuyển đổi sang Mảnh để giao dịch)!"
+            )
         if await is_dragon_training(db, dragon_uid):
             raise ValueError("Rồng đang rèn luyện kỹ năng trong Trung Tâm Rèn Luyện, không thể phân rã.")
         if await is_dragon_listed(db, dragon_uid):
@@ -211,6 +216,10 @@ async def recall_dragon(
         await db.execute(
             "DELETE FROM breeding_slots WHERE claimed = 1 AND (parent1_uid = ? OR parent2_uid = ?)",
             (dragon_uid, dragon_uid),
+        )
+        await db.execute(
+            "UPDATE resonance_crystal_slots SET dragon_uid = NULL WHERE dragon_uid = ?",
+            (dragon_uid,),
         )
         await db.execute("DELETE FROM player_dragons WHERE dragon_uid = ?", (dragon_uid,))
         total_orbs = await grant_orbs_in_tx(db, user_id, sp.id, orbs)

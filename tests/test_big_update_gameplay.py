@@ -566,3 +566,126 @@ async def test_rarity_level_caps_and_limit_break_l_plus_only(tmp_path: Path):
             assert f2["new_level"] == cap2
     finally:
         await db.close()
+
+
+@pytest.mark.asyncio
+async def test_resonance_dragon_unlocks_skills_and_trade_locked_recall_blocked(tmp_path: Path):
+    """
+    Regression tests for two production fixes:
+    1) Dragons placed in Resonance Crystal unlock Lv.10 & Lv.25 skills according to their resonated level
+       across Web inspect modal, skill swap, skill training, and combat.
+    2) Trade-locked dragons (trade_count >= 1) CANNOT be recalled/dismantled into tradable Orbs even at Lv.10+
+       via either Discord (`recall_dragon`) or Web (`/api/portal/me/dragons/{uid}/recall`).
+    """
+    from fastapi.testclient import TestClient
+
+    from bot.engine.arena_rules import RULES_BY_ID
+    from bot.engine.battle_engine import build_combat_unit
+    from bot.engine.dragon_engine import list_player_dragons
+    from bot.engine.empower_engine import get_player_orbs
+    from bot.engine.skill_engine import list_available_swap_skills, start_skill_training, swap_dragon_skill
+    from web.app import app
+    from web.security import PLAYER_COOKIE, PLAYER_CSRF_COOKIE, dumps_player_session
+
+    catalog = load_catalog(DATA_DIR, active_phase=4)
+    db_path = tmp_path / "res_skill_and_lock_recall.db"
+    db = await open_db(db_path)
+    uid = 7001
+    t0 = 1_797_070_000
+    try:
+        await ensure_player(db, uid, "ResonanceTester", now=t0)
+        await db.execute("UPDATE players SET gold = 5000000, food = 5000000 WHERE user_id = ?", (uid,))
+        await db.execute("DELETE FROM player_dragons WHERE user_id = ?", (uid,))
+
+        # 9 Lv.30 anchors -> crystal_level = 30
+        for i in range(9):
+            await db.execute(
+                "INSERT INTO player_dragons (dragon_uid, user_id, species_id, level, stars, status, trade_count, created_at) VALUES (?, ?, '001', 30, 0, 'IDLE', 0, ?)",
+                (f"anc_{i}", uid, t0 + i),
+            )
+        # Resonated Lv.1 dragon (#056)
+        await db.execute(
+            "INSERT INTO player_dragons (dragon_uid, user_id, species_id, level, stars, status, trade_count, created_at) VALUES ('res_baby', ?, '056', 1, 0, 'IDLE', 0, ?)",
+            (uid, t0 + 20),
+        )
+        # Trade-locked Lv.10 dragon (campaign / donate / market-bought)
+        await db.execute(
+            "INSERT INTO player_dragons (dragon_uid, user_id, species_id, level, stars, status, trade_count, created_at) VALUES ('locked_lv10', ?, '049', 10, 0, 'IDLE', 1, ?)",
+            (uid, t0 + 21),
+        )
+        # Normal unlocked Lv.10 dragon
+        await db.execute(
+            "INSERT INTO player_dragons (dragon_uid, user_id, species_id, level, stars, status, trade_count, created_at) VALUES ('open_lv10', ?, '049', 10, 0, 'IDLE', 0, ?)",
+            (uid, t0 + 22),
+        )
+        await db.commit()
+
+        # Assign Lv.1 dragon to Resonance Slot #1 -> effective Lv.30
+        asg = await assign_resonance_slot(db, catalog, uid, 1, "res_baby", now=t0 + 30)
+        assert asg["crystal_level"] == 30
+
+        # 1A. Combat unit unlocks all 4 skills at resonated Lv.30
+        dragons = await list_player_dragons(db, catalog, uid)
+        rb = next(d for d in dragons if d["dragon_uid"] == "res_baby")
+        assert rb["own_level"] == 1 and rb["level"] == 30 and rb["is_resonant"] is True
+        unit = build_combat_unit(catalog, RULES_BY_ID["open_masters"], rb)
+        assert len(unit.unlocked_skills()) == 4
+
+        # 1B. Skill Swap on Slot #2 (req Lv.10) succeeds on resonated Lv.1 dragon!
+        sw_opts = list_available_swap_skills(catalog, "056", rb["skills"], 2)
+        assert sw_opts, "Expected swap options for slot #2"
+        sw_res = await swap_dragon_skill(db, catalog, uid, "res_baby", 2, sw_opts[0]["skill_id"], now=t0 + 40)
+        assert sw_res["new_skill_id"] == sw_opts[0]["skill_id"]
+
+        # 1C. Skill Training on Slot #3 (req Lv.25) succeeds on resonated Lv.1 dragon!
+        tr_res = await start_skill_training(db, catalog, uid, "res_baby", 3, now=t0 + 50)
+        assert tr_res["slot_index"] == 3 and tr_res["target_level"] == 2
+
+        # 2A. Recall blocked on trade-locked Lv.10 dragon (anti-exploit!)
+        with pytest.raises(ValueError, match="Khóa Giao Dịch"):
+            await recall_dragon(db, catalog, uid, "locked_lv10", now=t0 + 60)
+        assert (await get_player_orbs(db, uid)).get("049", 0) == 0
+    finally:
+        await db.close()
+
+    # End-to-end Web Portal verification
+    old_db = getattr(app.state, "db_path", None)
+    app.state.db_path = db_path
+    try:
+        client = TestClient(app)
+        sess_val, csrf_val, _ = dumps_player_session(uid)
+        client.cookies.set(PLAYER_COOKIE, sess_val)
+        client.cookies.set(PLAYER_CSRF_COOKIE, csrf_val)
+        hdrs = {"Origin": "http://testserver", "X-CSRF-Token": csrf_val}
+
+        # 1D. Web Dragon Armory inspect shows resonated Lv.30 and ALL 4 skills unlocked!
+        insp = client.get("/api/portal/me/dragons/res_baby/inspect").json()
+        assert insp["ok"] is True
+        assert insp["dragon"]["level"] == 30
+        assert insp["dragon"]["own_level"] == 1
+        assert insp["dragon"]["is_resonant"] is True
+        assert all(s["unlocked"] is True for s in insp["skills"])
+
+        # 1E. Web dragons_full shows recall_orbs based on own_level (40 for Lv.1, NOT 100 for Lv.30) and trade_locked flag
+        full = client.get("/api/portal/me/dragons_full").json()
+        assert full["ok"] is True
+        by_uid = {d["dragon_uid"]: d for d in full["dragons"]}
+        assert by_uid["res_baby"]["recall_orbs"] == 40
+        assert by_uid["locked_lv10"]["trade_locked"] is True
+
+        # 2C. Web POST recall on trade-locked Lv.10 dragon returns 400 error
+        r_lock = client.post("/api/portal/me/dragons/locked_lv10/recall", headers=hdrs)
+        assert r_lock.status_code == 400
+        assert r_lock.json()["ok"] is False and "Khóa Giao Dịch" in r_lock.json()["error"]
+
+        # 2D. Web POST recall on normal unlocked Lv.10 dragon succeeds (+60 orbs)
+        r_ok = client.post("/api/portal/me/dragons/open_lv10/recall", headers=hdrs)
+        assert r_ok.status_code == 200
+        assert r_ok.json()["ok"] is True and r_ok.json()["orbs_gained"] == 60
+    finally:
+        if old_db is None:
+            if hasattr(app.state, "db_path"):
+                delattr(app.state, "db_path")
+        else:
+            app.state.db_path = old_db
+

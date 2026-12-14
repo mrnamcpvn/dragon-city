@@ -659,6 +659,7 @@ async def api_portal_dragons_full(request: Request) -> JSONResponse:
             sp = catalog.dragons[d["species_id"]]
             rmeta = RARITY_META[sp.rarity]
             lv = int(d["level"])
+            own_lv = int(d.get("own_level", lv))
             lcap = int(d.get("level_cap", 40))
             stars = int(d["stars"])
             stage = d["stage"]
@@ -700,7 +701,7 @@ async def api_portal_dragons_full(request: Request) -> JSONResponse:
                 "next_rank_name": rp_prog_raw["next_rank"].name_vi if rp_prog_raw["next_rank"] else None,
                 "is_max_rank": rp_prog_raw["is_max_rank"],
             }
-            lb_info = get_level_break_status(lv, lcap, stars)
+            lb_info = get_level_break_status(own_lv, lcap, stars)
             perks_out = [
                 asdict(pk) if is_dataclass(pk) else pk
                 for pk in (d.get("perks") or [])
@@ -734,7 +735,7 @@ async def api_portal_dragons_full(request: Request) -> JSONResponse:
                         for e in sp.elements
                     ],
                     "habitat_info": hab_map.get(int(d["habitat_id"])) if d["habitat_id"] else None,
-                    "recall_orbs": calc_recall_orbs(lv),
+                    "recall_orbs": calc_recall_orbs(own_lv),
                     "recall_cost_gold": calc_recall_gold_cost(sp.rarity),
                     "feed_costs": {
                         "plus_1": total_food_cost(lv, 1, level_cap=lcap),

@@ -8,6 +8,7 @@ import aiosqlite
 
 from bot.engine.catalog import GameCatalog
 from bot.engine.economy import mutate_currency_in_tx
+from bot.engine.resonance_engine import get_player_resonance_map
 from bot.engine.vip_engine import apply_vip_time, get_player_vip_level
 
 SKILL_UNLOCK_LEVELS: tuple[int, int, int, int] = (1, 1, 10, 25)
@@ -238,9 +239,11 @@ async def swap_dragon_skill(
         if await is_dragon_training(db, dragon_uid):
             raise ValueError("Rồng này đang rèn luyện kỹ năng trong Trung Tâm Rèn Luyện!")
 
-        lv = int(row["level"])
+        own_lv = int(row["level"])
+        res_map = await get_player_resonance_map(db, user_id, catalog=catalog)
+        eff_lv = max(own_lv, int(res_map.get("boosted_uids", {}).get(dragon_uid, own_lv)))
         req_lv = SKILL_UNLOCK_LEVELS[slot_index]
-        if lv < req_lv:
+        if eff_lv < req_lv:
             raise ValueError(f"Ô kỹ năng #{slot_index + 1} cần rồng đạt **Lv.{req_lv}** mới mở khóa!")
 
         sp = catalog.dragons[str(row["species_id"])]
@@ -382,9 +385,11 @@ async def start_skill_training(
         if row["status"] != "IDLE":
             raise ValueError(f"Rồng đang bận ({row['status']}), không thể vào Trung Tâm Rèn Luyện.")
 
-        lv = int(row["level"])
+        own_lv = int(row["level"])
+        res_map = await get_player_resonance_map(db, user_id, catalog=catalog)
+        eff_lv = max(own_lv, int(res_map.get("boosted_uids", {}).get(dragon_uid, own_lv)))
         req_lv = SKILL_UNLOCK_LEVELS[slot_index]
-        if lv < req_lv:
+        if eff_lv < req_lv:
             raise ValueError(f"Ô kỹ năng #{slot_index + 1} cần rồng đạt **Lv.{req_lv}** mới mở khóa để rèn luyện!")
 
         sp = catalog.dragons[str(row["species_id"])]
