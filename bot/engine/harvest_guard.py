@@ -6,7 +6,13 @@ from typing import Any
 
 import aiosqlite
 
-from bot.engine.wild_spawn import generate_wild_challenge
+from bot.engine.wild_spawn import (
+    CAPTCHA_ALPHABET,
+    CAPTCHA_LENGTH,
+    KINETIC_CHALLENGE_MODES,
+    KINETIC_CHALLENGE_WEIGHTS,
+)
+from bot.renderer.kinetic_captcha import get_kinetic_mode_prompt_vi
 
 # Anti-bot thresholds for gold/food harvesting & crop planting
 MIN_VIEW_CLICK_MS = 500        # Clicking harvest/plant < 500ms after view render = Electron/DOM script
@@ -15,7 +21,7 @@ CHALLENGE_TTL_SEC = 180        # 3 minutes to solve pending challenge
 MAX_FAILED_STREAK = 3          # 3 failed/too-fast CAPTCHAs -> temporary lockout
 LOCKOUT_DURATION_SEC = 1800    # 30 minutes lockout
 SUSPICION_CAPTCHA_THRESHOLD = 40
-PERIODIC_CAPTCHA_ACTIONS = 15  # Soft periodic verification after N harvests/plants
+PERIODIC_CAPTCHA_ACTIONS = 20  # Soft periodic verification after N harvests/plants
 ROBOTIC_MIN_INTERVAL_SEC = 60  # Inspect intervals >= 1m for timer-loop regularity
 ROBOTIC_INTERVAL_SPREAD_SEC = 12
 NO_SLEEP_DISTINCT_HOURS_24H = 18
@@ -251,8 +257,17 @@ async def check_and_record_harvest_action(
         if need_captcha:
             if not reasons and st["pending_action"]:
                 reasons.append("PENDING_CAPTCHA")
-            challenge = generate_wild_challenge(rng=rng)
-            code = str(challenge["answer"])
+            rand = rng or random.SystemRandom()
+            mode = rand.choices(KINETIC_CHALLENGE_MODES, weights=KINETIC_CHALLENGE_WEIGHTS, k=1)[0]
+            code = "".join(rand.choice(CAPTCHA_ALPHABET) for _ in range(CAPTCHA_LENGTH))
+            prompt_vi = get_kinetic_mode_prompt_vi(mode)
+            challenge = {
+                "kind": "KINETIC_GIF",
+                "mode": mode,
+                "answer": code,
+                "prompt": prompt_vi,
+                "prompt_vi": prompt_vi,
+            }
             await db.execute(
                 """
                 UPDATE harvest_guard_state

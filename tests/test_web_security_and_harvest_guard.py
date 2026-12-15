@@ -200,7 +200,7 @@ async def test_web_portal_harvest_guard_captcha_and_electron_audit(tmp_path: Pat
         assert r_gate.status_code == 403
         body = r_gate.json()
         assert body["code"] == "NEED_CAPTCHA"
-        assert body["captcha"]["image_uri"].startswith("data:image/png;base64,")
+        assert body["captcha"]["image_uri"].startswith("data:image/gif;base64,")
         assert "answer" not in body["captcha"]
 
         # Read pending answer from DB & backdate pending_sent_ms by 2s to simulate human typing speed

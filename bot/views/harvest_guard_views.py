@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import io
 import time
 from typing import TYPE_CHECKING, Awaitable, Callable
@@ -10,6 +11,7 @@ from bot.engine.harvest_guard import (
     check_and_record_harvest_action,
     verify_harvest_captcha,
 )
+from bot.renderer.kinetic_captcha import generate_kinetic_captcha_gif
 
 if TYPE_CHECKING:
     from bot.main import DragonRealmBot
@@ -123,15 +125,24 @@ async def guard_harvest_interaction(
         await interaction.response.send_message(res["message"], ephemeral=True)
         return False
 
-    png_bytes = bot.renderer.render_antibot_challenge_png(res["challenge"])
+    ch = res["challenge"]
+    if ch.get("kind") == "KINETIC_GIF":
+        gif_bytes = await asyncio.to_thread(generate_kinetic_captcha_gif, str(ch["answer"]), str(ch["mode"]))
+        captcha_file = discord.File(io.BytesIO(gif_bytes), filename="harvest_captcha.gif")
+        prompt_text = str(ch.get("prompt") or "Xem ảnh GIF động bên dưới và nhập 4 ký tự xác minh:")
+    else:
+        png_bytes = bot.renderer.render_antibot_challenge_png(ch)
+        captcha_file = discord.File(io.BytesIO(png_bytes), filename="harvest_captcha.png")
+        prompt_text = "Hãy xem ảnh thử thách bên dưới và bấm **🔐 Nhập Mã Xác Minh** để tiếp tục:"
+
     prompt_view = HarvestCaptchaPromptView(bot, owner_id, on_verified=on_verified)
     await interaction.response.send_message(
         content=(
             "🛡️ **Xác Minh Chống Auto Thu Hoạch**\n"
             "Hệ thống phát hiện thao tác thu hoạch bất thường hoặc đến kỳ kiểm tra định kỳ.\n"
-            "Hãy xem ảnh thử thách bên dưới và bấm **🔐 Nhập Mã Xác Minh** để tiếp tục:"
+            f"{prompt_text}"
         ),
-        file=discord.File(io.BytesIO(png_bytes), filename="harvest_captcha.png"),
+        file=captcha_file,
         view=prompt_view,
         ephemeral=True,
     )

@@ -85,6 +85,7 @@ from bot.engine.skill_engine import (
     get_training_slot_capacity,
 )
 from bot.renderer.card_renderer import _make_wild_captcha_data_uri
+from bot.renderer.kinetic_captcha import generate_kinetic_captcha_gif
 from web.routes.portal import _db_path, _get_player_user_id
 from web.security import detect_web_source
 
@@ -125,7 +126,12 @@ async def _run_web_harvest_guard(db: Any, request: Request, uid: int, action: st
             status_code=429,
         )
     ch = res.get("challenge") or {}
-    img_uri = _make_wild_captcha_data_uri(str(ch.get("answer", "")), challenge=ch)
+    if ch.get("kind") == "KINETIC_GIF":
+        import base64
+        gif_bytes = generate_kinetic_captcha_gif(str(ch.get("answer", "")), mode=str(ch.get("mode", "KINETIC_NOISE")))
+        img_uri = "data:image/gif;base64," + base64.b64encode(gif_bytes).decode("ascii")
+    else:
+        img_uri = _make_wild_captcha_data_uri(str(ch.get("answer", "")), challenge=ch)
     return JSONResponse(
         {
             "ok": False,

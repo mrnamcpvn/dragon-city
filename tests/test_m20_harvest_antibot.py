@@ -351,7 +351,7 @@ async def test_discord_guard_view_prompt_and_modal_executes_callback(tmp_path: P
         assert blocked is False
         assert len(sent_msgs) == 1
         assert sent_msgs[0]["ephemeral"] is True
-        assert sent_msgs[0]["file"].filename == "harvest_captcha.png"
+        assert sent_msgs[0]["file"].filename == "harvest_captcha.gif"
         assert executed == []
     finally:
         await db.close()
