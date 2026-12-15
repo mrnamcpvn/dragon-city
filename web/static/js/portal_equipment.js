@@ -75,7 +75,7 @@
   }
 
   window.renderEquipmentWorkshop = function renderEquipmentWorkshop(hostEl) {
-    const host = hostEl || document.getElementById('equip-workshop-root');
+    const host = (typeof hostEl === 'string' ? document.getElementById(hostEl) : hostEl) || document.getElementById('equip-workshop-root');
     if (!host) return;
     if (!EQUIP_DATA) {
       host.innerHTML = `<div class="live-card">⏳ Đang tải Kho Trang Bị &amp; Lò Đúc...</div>`;
