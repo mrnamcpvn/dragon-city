@@ -151,8 +151,8 @@
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             ${fg.free_available ? `<button type="button" class="btn-rpg feed" onclick="forgePortalEquipment(1, true, this)">🎁 Đúc Miễn Phí (1/ngày)</button>` : ''}
-            <button type="button" class="btn-rpg empower" onclick="forgePortalEquipment(1, false, this)">⚒️ Đúc 1 Lượt (${fg.cost_1_gems || 50} 💎)</button>
-            <button type="button" class="btn-hub-master" onclick="forgePortalEquipment(10, false, this)">🌟 Đúc 10 Lượt (${fg.cost_10_gems || 450} 💎)</button>
+            <button type="button" class="btn-rpg empower" onclick="forgePortalEquipment(1, false, this)">⚒️ Đúc 1 Lượt (${fg.cost_1_gems || 10} 💎)</button>
+            <button type="button" class="btn-hub-master" onclick="forgePortalEquipment(10, false, this)">🌟 Đúc 10 Lượt (${fg.cost_10_gems || 95} 💎)</button>
           </div>
         </div>
         <div class="hub-stats-row" style="margin-top:10px;">

@@ -253,7 +253,7 @@ async def test_reroll_substats_and_forge_pity(tmp_path: Path):
         assert len(f_free["items"]) == 1
 
         f10 = await forge_equipment(db, 2004, count=10, now=t0)
-        assert f10["gems_spent"] == 450
+        assert f10["gems_spent"] == 95
         assert len(f10["items"]) == 10
         assert any(x["rarity"] in ("PURPLE", "ORANGE", "GOLD") for x in f10["items"])
 

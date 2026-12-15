@@ -16,8 +16,8 @@ VN_TZ = datetime.timezone(datetime.timedelta(hours=7))
 MAX_EQUIP_ENHANCE = 15
 MAX_EQUIP_TRADES = 1  # Cho phép giao dịch qua Chợ 1 lần; sau đó khóa vĩnh viễn (Soulbound)
 
-FORGE_GEM_COST_1 = 50
-FORGE_GEM_COST_10 = 450
+FORGE_GEM_COST_1 = 10
+FORGE_GEM_COST_10 = 95
 
 EQUIP_SLOTS: dict[str, dict[str, Any]] = {
     "CLAW": {
@@ -905,7 +905,7 @@ async def forge_equipment(
     rng: random.Random | None = None,
     now: int | None = None,
 ) -> dict[str, Any]:
-    """Roll 1x (50 Gems or 1 free/day) or 10x (450 Gems) in the Equipment Forge."""
+    """Roll 1x (10 Gems or 1 free/day) or 10x (95 Gems) in the Equipment Forge."""
     if use_free:
         count = 1
     if count not in (1, 10):

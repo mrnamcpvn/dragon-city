@@ -143,14 +143,14 @@ class EquipmentHubView(discord.ui.View):
 
         forge = self.inv.get("forge") or {}
         b1 = discord.ui.Button(
-            label="🎁 Đúc 1x (Free)" if forge.get("free_available") else "🔨 Đúc 1x (50💎)",
+            label="🎁 Đúc 1x (Free)" if forge.get("free_available") else "🔨 Đúc 1x (10💎)",
             style=discord.ButtonStyle.success if forge.get("free_available") else discord.ButtonStyle.primary,
             row=1,
         )
         b1.callback = self._on_forge_1
         self.add_item(b1)
 
-        b10 = discord.ui.Button(label="⚡ Đúc 10x (450💎)", style=discord.ButtonStyle.primary, row=1)
+        b10 = discord.ui.Button(label="⚡ Đúc 10x (95💎)", style=discord.ButtonStyle.primary, row=1)
         b10.callback = self._on_forge_10
         self.add_item(b10)
 
