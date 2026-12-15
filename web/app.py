@@ -29,6 +29,14 @@ from bot.engine.economy import (
     mutate_currency_in_tx,
 )
 from bot.engine.empower_engine import deduct_orbs_in_tx, grant_orbs_in_tx
+from bot.engine.equipment_engine import (
+    EQUIP_RARITIES,
+    EQUIP_SLOT_ORDER,
+    EQUIP_SLOTS,
+    MAX_EQUIP_ENHANCE,
+    grant_equipment_in_tx,
+    grant_equipment_materials_in_tx,
+)
 from bot.engine.race_engine import (
     enroll_all_players_in_race,
     get_active_race,
@@ -669,6 +677,116 @@ async def admin_clawback_resources(
         await db.close()
 
 
+@app.post("/admin/grant_equipment")
+async def admin_grant_equipment(
+    request: Request,
+    user_id: str = Form(""),
+    custom_user_id: str = Form(""),
+    slot_type: str = Form("RANDOM"),
+    rarity: str = Form("ORANGE"),
+    enhance_level: int = Form(0),
+    quantity: int = Form(1),
+    trade_locked: int = Form(0),
+    enhance_stones: int = Form(0),
+    protect_stones: int = Form(0),
+    lock_stones: int = Form(0),
+    prismatic_cores: int = Form(0),
+):
+    if not _is_authed(request):
+        return JSONResponse({"ok": False, "error": "Unauthorized"}, status_code=401)
+    try:
+        target_uid = _resolve_target_user_id(user_id, custom_user_id)
+    except ValueError as exc:
+        return RedirectResponse(url=f"/admin?tab=players&err={quote_plus(str(exc))}", status_code=303)
+
+    import random
+    enh = max(0, min(MAX_EQUIP_ENHANCE, int(enhance_level or 0)))
+    qty = max(0, min(20, int(quantity or 0)))
+    tc = 1 if int(trade_locked or 0) >= 1 else 0
+    e_stones = max(0, min(100_000, int(enhance_stones or 0)))
+    p_stones = max(0, min(10_000, int(protect_stones or 0)))
+    l_stones = max(0, min(10_000, int(lock_stones or 0)))
+    p_cores = max(0, min(1_000, int(prismatic_cores or 0)))
+
+    rar = rarity.strip().upper()
+    if rar not in EQUIP_RARITIES:
+        return RedirectResponse(
+            url=f"/admin?tab=players&selected_uid={target_uid}&err={quote_plus('Phẩm chất trang bị không hợp lệ!')}",
+            status_code=303,
+        )
+    sl_in = slot_type.strip().upper()
+    if sl_in != "RANDOM" and sl_in not in EQUIP_SLOTS:
+        return RedirectResponse(
+            url=f"/admin?tab=players&selected_uid={target_uid}&err={quote_plus('Loại slot trang bị không hợp lệ!')}",
+            status_code=303,
+        )
+    if qty == 0 and (e_stones + p_stones + l_stones + p_cores) == 0:
+        return RedirectResponse(
+            url=f"/admin?tab=players&selected_uid={target_uid}&err={quote_plus('Cần chọn ít nhất 1 trang bị hoặc 1 nguyên liệu để tặng!')}",
+            status_code=303,
+        )
+
+    db = await open_db(_get_db_path(request))
+    try:
+        await ensure_player(db, target_uid)
+        ts = int(time.time())
+        granted_titles: list[str] = []
+        await db.execute("BEGIN IMMEDIATE")
+        try:
+            for _ in range(qty):
+                picked_slot = random.choice(EQUIP_SLOT_ORDER) if sl_in == "RANDOM" else sl_in
+                it = await grant_equipment_in_tx(
+                    db,
+                    target_uid,
+                    picked_slot,
+                    rar,
+                    enhance_level=enh,
+                    trade_count=tc,
+                    now=ts,
+                )
+                granted_titles.append(it["title_vi"])
+            if (e_stones + p_stones + l_stones + p_cores) > 0:
+                await grant_equipment_materials_in_tx(
+                    db,
+                    target_uid,
+                    enhance_stones=e_stones,
+                    protect_stones=p_stones,
+                    lock_stones=l_stones,
+                    prismatic_cores=p_cores,
+                    now=ts,
+                )
+            await db.execute("COMMIT")
+        except Exception:
+            if db.in_transaction:
+                await db.execute("ROLLBACK")
+            raise
+
+        parts: list[str] = []
+        if granted_titles:
+            preview = ", ".join(granted_titles[:3]) + (f" (+{len(granted_titles)-3})" if len(granted_titles) > 3 else "")
+            parts.append(f"{len(granted_titles)}x Trang bị ({preview})")
+        if e_stones:
+            parts.append(f"+{e_stones:,} Đá Cường Hóa")
+        if p_stones:
+            parts.append(f"+{p_stones:,} Đá Bảo Hộ")
+        if l_stones:
+            parts.append(f"+{l_stones:,} Đá Khóa Dòng")
+        if p_cores:
+            parts.append(f"+{p_cores:,} Hồn Thạch 7 Màu")
+        msg_txt = f"Đã tặng cho ID {target_uid}: " + " • ".join(parts)
+        return RedirectResponse(
+            url=f"/admin?tab=players&selected_uid={target_uid}&msg={quote_plus(msg_txt)}",
+            status_code=303,
+        )
+    except ValueError as exc:
+        return RedirectResponse(
+            url=f"/admin?tab=players&selected_uid={target_uid}&err={quote_plus(str(exc))}",
+            status_code=303,
+        )
+    finally:
+        await db.close()
+
+
 @app.post("/admin/sync_vip")
 async def admin_sync_vip(request: Request):
     if not _is_authed(request):
@@ -755,6 +873,116 @@ async def admin_grant_item(
         await ensure_player(db, target_uid)
         res = await admin_grant_item_package(db, target_uid, item_type, amount)
         msg_txt = f"Đã cấp quà cho {res['username']} ({target_uid}): {res['summary_vi']}"
+        return RedirectResponse(
+            url=f"/admin?tab=players&selected_uid={target_uid}&msg={quote_plus(msg_txt)}",
+            status_code=303,
+        )
+    except ValueError as exc:
+        return RedirectResponse(
+            url=f"/admin?tab=players&selected_uid={target_uid}&err={quote_plus(str(exc))}",
+            status_code=303,
+        )
+    finally:
+        await db.close()
+
+
+@app.post("/admin/grant_equipment")
+async def admin_grant_equipment(
+    request: Request,
+    user_id: str = Form(""),
+    custom_user_id: str = Form(""),
+    slot_type: str = Form("RANDOM"),
+    rarity: str = Form("ORANGE"),
+    enhance_level: int = Form(0),
+    quantity: int = Form(1),
+    trade_locked: int = Form(0),
+    enhance_stones: int = Form(0),
+    protect_stones: int = Form(0),
+    lock_stones: int = Form(0),
+    prismatic_cores: int = Form(0),
+):
+    if not _is_authed(request):
+        return JSONResponse({"ok": False, "error": "Unauthorized"}, status_code=401)
+    try:
+        target_uid = _resolve_target_user_id(user_id, custom_user_id)
+    except ValueError as exc:
+        return RedirectResponse(url=f"/admin?tab=players&err={quote_plus(str(exc))}", status_code=303)
+
+    import random
+    enh = max(0, min(MAX_EQUIP_ENHANCE, int(enhance_level or 0)))
+    qty = max(0, min(20, int(quantity or 0)))
+    tc = 1 if int(trade_locked or 0) >= 1 else 0
+    e_stones = max(0, min(100_000, int(enhance_stones or 0)))
+    p_stones = max(0, min(10_000, int(protect_stones or 0)))
+    l_stones = max(0, min(10_000, int(lock_stones or 0)))
+    p_cores = max(0, min(1_000, int(prismatic_cores or 0)))
+
+    rar = rarity.strip().upper()
+    if rar not in EQUIP_RARITIES:
+        return RedirectResponse(
+            url=f"/admin?tab=players&selected_uid={target_uid}&err={quote_plus('Phẩm chất trang bị không hợp lệ!')}",
+            status_code=303,
+        )
+    sl_in = slot_type.strip().upper()
+    if sl_in != "RANDOM" and sl_in not in EQUIP_SLOTS:
+        return RedirectResponse(
+            url=f"/admin?tab=players&selected_uid={target_uid}&err={quote_plus('Loại slot trang bị không hợp lệ!')}",
+            status_code=303,
+        )
+    if qty == 0 and (e_stones + p_stones + l_stones + p_cores) == 0:
+        return RedirectResponse(
+            url=f"/admin?tab=players&selected_uid={target_uid}&err={quote_plus('Cần chọn ít nhất 1 trang bị hoặc 1 nguyên liệu để tặng!')}",
+            status_code=303,
+        )
+
+    db = await open_db(_get_db_path(request))
+    try:
+        await ensure_player(db, target_uid)
+        ts = int(time.time())
+        granted_titles: list[str] = []
+        await db.execute("BEGIN IMMEDIATE")
+        try:
+            for _ in range(qty):
+                picked_slot = random.choice(EQUIP_SLOT_ORDER) if sl_in == "RANDOM" else sl_in
+                it = await grant_equipment_in_tx(
+                    db,
+                    target_uid,
+                    picked_slot,
+                    rar,
+                    enhance_level=enh,
+                    trade_count=tc,
+                    now=ts,
+                )
+                granted_titles.append(it["title_vi"])
+            if (e_stones + p_stones + l_stones + p_cores) > 0:
+                await grant_equipment_materials_in_tx(
+                    db,
+                    target_uid,
+                    enhance_stones=e_stones,
+                    protect_stones=p_stones,
+                    lock_stones=l_stones,
+                    prismatic_cores=p_cores,
+                    now=ts,
+                )
+            await db.execute("COMMIT")
+        except Exception:
+            if db.in_transaction:
+                await db.execute("ROLLBACK")
+            raise
+
+        parts: list[str] = []
+        if granted_titles:
+            preview = ", ".join(granted_titles[:3]) + (f" (+{len(granted_titles)-3})" if len(granted_titles) > 3 else "")
+            parts.append(f"{len(granted_titles)}x Trang bị ({preview})")
+        if e_stones:
+            parts.append(f"+{e_stones:,} Đá Cường Hóa")
+        if p_stones:
+            parts.append(f"+{p_stones:,} Đá Bảo Hộ")
+        if l_stones:
+            parts.append(f"+{l_stones:,} Đá Khóa Dòng")
+        if p_cores:
+            parts.append(f"+{p_cores:,} Hồn Thạch 7 Màu")
+        msg_txt = f"Đã tặng cho ID {target_uid}: " + " • ".join(parts)
         return RedirectResponse(
             url=f"/admin?tab=players&selected_uid={target_uid}&msg={quote_plus(msg_txt)}",
             status_code=303,
