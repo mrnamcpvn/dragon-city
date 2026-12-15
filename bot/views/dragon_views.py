@@ -8,10 +8,10 @@ from typing import TYPE_CHECKING, Any
 import discord
 
 from bot.engine.catalog import GameCatalog, MAX_LEVEL, RARITY_META
-from bot.engine.dragon_engine import calc_dragon_power, feed_dragon, list_player_dragons
+from bot.engine.dragon_engine import awaken_dragon_shiny, calc_dragon_power, feed_dragon, list_player_dragons
 from bot.engine.economy import InsufficientFundsError
 from bot.engine.island_engine import list_compatible_habitats_for_dragon
-from bot.engine.perk_rank_engine import format_perk_short, get_rank_spec
+from bot.engine.perk_rank_engine import SHINY_AWAKEN_GEM_COST, format_perk_short, get_rank_spec
 from bot.engine.quest_engine import format_quest_credit_note, record_quest_action
 from bot.engine.race_engine import format_race_credit_note, record_race_action
 
@@ -474,6 +474,17 @@ class DragonDetailView(discord.ui.View):
         # Row 3: Element Filter Dropdown
         self.add_item(_ElementFilterSelect(self.bot.catalog, all_dragons, current_element=self.element_filter, row=3))
 
+        # Row 4: Shiny Awakening (+5% HP & ATK, 150 Gems)
+        is_awakened = bool(cur_dragon and cur_dragon.get("shiny_awakened"))
+        b_shiny = discord.ui.Button(
+            label="✨ Đã Thức Tỉnh Shiny (+5%)" if is_awakened else f"✨ Thức Tỉnh Shiny ({SHINY_AWAKEN_GEM_COST}💎)",
+            style=discord.ButtonStyle.success if is_awakened else discord.ButtonStyle.secondary,
+            disabled=is_awakened,
+            row=4,
+        )
+        b_shiny.callback = self._on_awaken_shiny
+        self.add_item(b_shiny)
+
     def _build_list_components(self, all_dragons: list[dict[str, Any]], team_slots: dict[str, int]) -> None:
         filtered = sort_and_filter_dragons(
             all_dragons,
@@ -783,7 +794,11 @@ class DragonDetailView(discord.ui.View):
         )
 
     async def _on_open_training(self, interaction: discord.Interaction) -> None:
-        from bot.engine.skill_engine import get_active_training, get_dragon_effective_skills
+        from bot.engine.skill_engine import (
+            get_active_trainings,
+            get_dragon_effective_skills,
+            get_training_slot_capacity,
+        )
         from bot.views.team_training_views import SkillTrainingView, build_training_embed
 
         await interaction.response.defer(ephemeral=True)
@@ -795,11 +810,20 @@ class DragonDetailView(discord.ui.View):
         skills_detail = await get_dragon_effective_skills(
             self.bot.db, self.bot.catalog, d["dragon_uid"], d["species_id"], d["level"]
         )
-        active = await get_active_training(self.bot.db, self.bot.catalog, self.owner_id)
+        active_list = await get_active_trainings(self.bot.db, self.bot.catalog, self.owner_id)
+        max_slots = await get_training_slot_capacity(self.bot.db, self.owner_id)
         pcur = await self.bot.db.execute("SELECT gold, gems FROM players WHERE user_id = ?", (self.owner_id,))
         prow = await pcur.fetchone()
         emb = build_training_embed(
-            self.bot.catalog, self.username, d, skills_detail, active, int(prow["gold"]), int(prow["gems"])
+            self.bot.catalog,
+            self.username,
+            d,
+            skills_detail,
+            active_list[0] if active_list else None,
+            int(prow["gold"]),
+            int(prow["gems"]),
+            active_trainings=active_list,
+            max_slots=max_slots,
         )
         card = await self.bot.renderer.render_dragon_card(
             d["species_id"],
@@ -818,3 +842,17 @@ class DragonDetailView(discord.ui.View):
             view=view,
             ephemeral=True,
         )
+
+    async def _on_awaken_shiny(self, interaction: discord.Interaction) -> None:
+        await interaction.response.defer()
+        try:
+            res = await awaken_dragon_shiny(self.bot.db, self.bot.catalog, self.owner_id, self.dragon_uid)
+            await self.render_current(
+                interaction,
+                note=(
+                    f"✨ **Thức Tỉnh Shiny thành công cho {res['name_vi']}!** "
+                    f"(+{res['bonus_pct']}% HP & ATK vĩnh viễn • `-{res['gems_spent']} 💎` | Còn `{res['new_gems_balance']:,} 💎`)"
+                ),
+            )
+        except (ValueError, InsufficientFundsError) as exc:
+            await interaction.followup.send(f"⚠️ {exc}", ephemeral=True)

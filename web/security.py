@@ -175,9 +175,27 @@ async def portal_security_middleware(request: Request, call_next: Any) -> Any:
     path = request.url.path
     method = request.method.upper()
 
+    is_portal_page = path == "/portal"
     is_portal_api = path.startswith("/api/portal/")
     is_admin_api = path.startswith("/admin/api/")
     is_admin_post = path.startswith("/admin/") and method in MUTATING_METHODS
+
+    if is_portal_page and method == "GET":
+        resp = await call_next(request)
+        resp.headers.setdefault(
+            "Content-Security-Policy",
+            "default-src 'self' data: blob:; "
+            "script-src 'self' 'unsafe-inline' https://ajax.googleapis.com; "
+            "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+            "font-src 'self' https://fonts.gstatic.com data:; "
+            "img-src 'self' data: blob: https://cdn.discordapp.com https://media.discordapp.net; "
+            "connect-src 'self'; "
+            "frame-ancestors 'self';",
+        )
+        resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+        resp.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+        resp.headers.setdefault("Referrer-Policy", "same-origin")
+        return resp
 
     if not (is_portal_api or is_admin_api or is_admin_post):
         return await call_next(request)

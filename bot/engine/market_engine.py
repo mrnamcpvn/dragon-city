@@ -8,6 +8,7 @@ import aiosqlite
 
 from bot.engine.catalog import GameCatalog
 from bot.engine.economy import mutate_currency_in_tx
+from bot.engine.equipment_engine import MAX_EQUIP_TRADES, serialize_equipment_row
 from bot.engine.skill_engine import is_dragon_training
 from bot.engine.vip_engine import get_player_vip_level, get_vip_spec
 
@@ -70,6 +71,83 @@ async def is_dragon_on_tavern_bounty(db: aiosqlite.Connection, dragon_uid: str) 
         (f'%"{dragon_uid}"%',),
     )
     return (await cur.fetchone()) is not None
+
+
+async def is_equipment_listed(db: aiosqlite.Connection, equip_uid: str) -> bool:
+    cur = await db.execute(
+        "SELECT 1 FROM market_listings WHERE equipment_uid = ? AND status = 'OPEN' LIMIT 1",
+        (equip_uid,),
+    )
+    return (await cur.fetchone()) is not None
+
+
+async def list_equipment_for_sale(
+    db: aiosqlite.Connection,
+    seller_id: int,
+    equip_uid: str,
+    price_currency: str,
+    price_amount: int,
+    now: int | None = None,
+) -> dict[str, Any]:
+    """List an unequipped, tradeable (trade_count < 1) equipment piece on the Market for Gold or Gems."""
+    curr = normalize_currency(price_currency)
+    _validate_price(curr, int(price_amount))
+    ts = int(now if now is not None else time.time())
+
+    await db.execute("BEGIN IMMEDIATE")
+    try:
+        seller_vip = await get_player_vip_level(db, seller_id)
+        max_open = MARKET_MAX_OPEN_PER_PLAYER + get_vip_spec(seller_vip).extra_market_slots
+        open_cur = await db.execute(
+            "SELECT COUNT(*) FROM market_listings WHERE seller_id = ? AND status = 'OPEN'",
+            (seller_id,),
+        )
+        if int((await open_cur.fetchone())[0]) >= max_open:
+            raise ValueError(f"Bạn chỉ được treo tối đa **{max_open} tin bán** cùng lúc trên Chợ!")
+
+        ecur = await db.execute(
+            "SELECT * FROM player_equipment WHERE equip_uid = ? AND user_id = ?",
+            (equip_uid, seller_id),
+        )
+        erow = await ecur.fetchone()
+        if erow is None:
+            raise ValueError("Không tìm thấy món trang bị này trong tài khoản của bạn.")
+        if erow["equipped_dragon_uid"]:
+            raise ValueError("Hãy tháo trang bị khỏi rồng trước khi đăng bán trên Chợ!")
+        if int(erow["trade_count"] or 0) >= MAX_EQUIP_TRADES:
+            raise ValueError(
+                "🔒 Trang bị này đã bị **Khóa Giao Dịch vĩnh viễn (Soulbound)**, không thể đăng bán!"
+            )
+        if await is_equipment_listed(db, equip_uid):
+            raise ValueError("Trang bị này hiện đã được đăng bán trên Chợ rồi!")
+
+        await mutate_currency_in_tx(
+            db, seller_id, "gold", -MARKET_LISTING_FEE_GOLD, reason="Phí đăng tin Trade trang bị", ts=ts
+        )
+        ins = await db.execute(
+            """
+            INSERT INTO market_listings
+              (seller_id, item_type, dragon_uid, equipment_uid, food_amount, price_currency, price_amount, status, version, created_at)
+            VALUES (?, 'EQUIPMENT', NULL, ?, 0, ?, ?, 'OPEN', 1, ?)
+            """,
+            (seller_id, equip_uid, curr, int(price_amount), ts),
+        )
+        listing_id = ins.lastrowid
+        eq_out = serialize_equipment_row(erow, is_listed=True)
+        await db.execute("COMMIT")
+        return {
+            "listing_id": listing_id,
+            "item_type": "EQUIPMENT",
+            "equipment_uid": equip_uid,
+            "equipment": eq_out,
+            "price_currency": curr,
+            "price_amount": int(price_amount),
+            "listing_fee_gold": MARKET_LISTING_FEE_GOLD,
+        }
+    except Exception:
+        if db.in_transaction:
+            await db.execute("ROLLBACK")
+        raise
 
 
 async def list_dragon_for_sale(
@@ -279,12 +357,33 @@ async def buy_market_listing(
                 "stars": int(drow["stars"]),
                 "is_shiny": bool(drow["is_shiny"]),
             }
+        elif item_type == "EQUIPMENT":
+            eq_uid = str(row["equipment_uid"])
+            ecur = await db.execute(
+                "SELECT * FROM player_equipment WHERE equip_uid = ? AND user_id = ?",
+                (eq_uid, seller_id),
+            )
+            erow = await ecur.fetchone()
+            if erow is None:
+                raise ValueError("Trang bị này không còn thuộc sở hữu của người bán.")
+            if erow["equipped_dragon_uid"]:
+                raise ValueError("Trang bị đang được gắn trên rồng, tạm chưa thể giao dịch.")
+            if int(erow["trade_count"] or 0) >= MAX_EQUIP_TRADES:
+                raise ValueError("🔒 Trang bị này đã bị **Khóa Giao Dịch (Soulbound)**, không thể giao dịch thêm!")
+            result_extra = {
+                "equipment_uid": eq_uid,
+                "equipment": serialize_equipment_row(erow),
+            }
         else:
             result_extra = {"food_amount": int(row["food_amount"])}
 
         # Deduct buyer payment & credit seller gross + separate floor tax row in ledger
         ref_base = f"market_buy:{listing_id}"
-        item_label = "Trade rồng" if item_type == "DRAGON" else "Trade trái cây"
+        item_label = (
+            "Trade rồng"
+            if item_type == "DRAGON"
+            else ("Trade trang bị" if item_type == "EQUIPMENT" else "Trade trái cây")
+        )
         await mutate_currency_in_tx(
             db, buyer_id, curr, -price, reason=f"Mua {item_label} #{listing_id}", ref_id=f"{ref_base}:pay", ts=ts, track_gem_spend=False
         )
@@ -326,6 +425,17 @@ async def buy_market_listing(
             await db.execute(
                 "UPDATE player_dragons SET user_id = ?, habitat_id = NULL, trade_count = trade_count + 1 WHERE dragon_uid = ?",
                 (buyer_id, duid),
+            )
+            await db.execute(
+                "UPDATE player_equipment SET equipped_dragon_uid = NULL WHERE equipped_dragon_uid = ?",
+                (duid,),
+            )
+            result_extra["trade_locked"] = True
+        elif item_type == "EQUIPMENT":
+            eq_uid = str(row["equipment_uid"])
+            await db.execute(
+                "UPDATE player_equipment SET user_id = ?, equipped_dragon_uid = NULL, trade_count = trade_count + 1 WHERE equip_uid = ?",
+                (buyer_id, eq_uid),
             )
             result_extra["trade_locked"] = True
         else:
@@ -419,19 +529,22 @@ async def list_open_market_listings(
 ) -> list[dict[str, Any]]:
     where = "m.status = 'OPEN'"
     params: list[Any] = []
-    if item_type in ("DRAGON", "FOOD"):
+    if item_type in ("DRAGON", "FOOD", "EQUIPMENT"):
         where += " AND m.item_type = ?"
         params.append(item_type)
     cur = await db.execute(
         f"""
         SELECT m.*, p.username AS seller_name,
-               d.species_id, d.level, d.stars, d.is_shiny, d.nickname
+               d.species_id, d.level, d.stars, d.is_shiny, d.nickname,
+               e.slot_type AS eq_slot_type, e.rarity AS eq_rarity, e.enhance_level AS eq_enhance_level,
+               e.substats_json AS eq_substats_json, e.trade_count AS eq_trade_count, e.created_at AS eq_created_at
         FROM market_listings m
         JOIN players p ON p.user_id = m.seller_id
         LEFT JOIN player_dragons d ON d.dragon_uid = m.dragon_uid
+        LEFT JOIN player_equipment e ON e.equip_uid = m.equipment_uid
         WHERE {where}
         ORDER BY m.created_at DESC
-        LIMIT 25
+        LIMIT 30
         """,
         tuple(params),
     )
@@ -442,5 +555,21 @@ async def list_open_market_listings(
             sp = catalog.dragons.get(str(d["species_id"]))
             d["name_vi"] = sp.name_vi if sp else f"#{d['species_id']}"
             d["rarity"] = sp.rarity if sp else "?"
+        elif d["item_type"] == "EQUIPMENT" and d.get("eq_slot_type"):
+            eq_row = {
+                "equip_uid": d["equipment_uid"],
+                "user_id": d["seller_id"],
+                "slot_type": d["eq_slot_type"],
+                "rarity": d["eq_rarity"],
+                "enhance_level": d["eq_enhance_level"],
+                "substats_json": d["eq_substats_json"],
+                "equipped_dragon_uid": None,
+                "trade_count": d["eq_trade_count"],
+                "created_at": d["eq_created_at"],
+            }
+            eq_ser = serialize_equipment_row(eq_row, is_listed=True)
+            d["equipment"] = eq_ser
+            d["name_vi"] = eq_ser["title_vi"]
+            d["rarity"] = eq_ser["rarity"]
         out.append(d)
     return out

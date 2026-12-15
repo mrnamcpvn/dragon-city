@@ -15,9 +15,9 @@ CHALLENGE_TTL_SEC = 180        # 3 minutes to solve pending challenge
 MAX_FAILED_STREAK = 3          # 3 failed/too-fast CAPTCHAs -> temporary lockout
 LOCKOUT_DURATION_SEC = 1800    # 30 minutes lockout
 SUSPICION_CAPTCHA_THRESHOLD = 40
-PERIODIC_CAPTCHA_ACTIONS = 25  # Soft periodic verification after N harvests/plants
-ROBOTIC_MIN_INTERVAL_SEC = 120 # Only inspect intervals >= 2m for timer-loop regularity
-ROBOTIC_INTERVAL_SPREAD_SEC = 15
+PERIODIC_CAPTCHA_ACTIONS = 15  # Soft periodic verification after N harvests/plants
+ROBOTIC_MIN_INTERVAL_SEC = 60  # Inspect intervals >= 1m for timer-loop regularity
+ROBOTIC_INTERVAL_SPREAD_SEC = 12
 NO_SLEEP_DISTINCT_HOURS_24H = 18
 HIGH_FREQ_24H_ACTIONS = 48
 HUMAN_BREAK_DECAY_SEC = 6 * 3600
@@ -134,6 +134,27 @@ async def _detect_behavioral_signals(
             delta_score += 40
             reasons.append("ROBOTIC_INTERVAL")
             flagged = 1
+
+    # Rapid sub-second cross-action sequence (e.g., harvest_food -> plant_crop -> collect_gold in <=1s)
+    r_cur = await db.execute(
+        """
+        SELECT action, created_at FROM harvest_audit
+        WHERE user_id = ? AND outcome = 'OK' AND created_at >= ?
+        ORDER BY audit_id DESC
+        LIMIT 8
+        """,
+        (user_id, max(ts - 600, last_verified_at + 1)),
+    )
+    seq_rows = [(action, ts)] + [(str(r["action"]), int(r["created_at"])) for r in await r_cur.fetchall()]
+    rapid_transitions = sum(
+        1
+        for i in range(len(seq_rows) - 1)
+        if seq_rows[i][0] != seq_rows[i + 1][0] and (seq_rows[i][1] - seq_rows[i + 1][1]) <= 1
+    )
+    if rapid_transitions >= 2:
+        delta_score += 25
+        reasons.append("BOT_RAPID_SEQUENCE")
+        flagged = 1
 
     return delta_score, reasons, flagged
 

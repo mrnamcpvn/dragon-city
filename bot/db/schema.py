@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS players (
     max_breed_slots    INTEGER NOT NULL DEFAULT 1,
     max_hatch_slots    INTEGER NOT NULL DEFAULT 2,
     max_storage_slots  INTEGER NOT NULL DEFAULT 50,
+    extra_training_slots INTEGER NOT NULL DEFAULT 0,
     pity_breed         INTEGER NOT NULL DEFAULT 0,
     pity_gacha         INTEGER NOT NULL DEFAULT 0,
     golden_nets        INTEGER NOT NULL DEFAULT 0 CHECK (golden_nets >= 0),
@@ -75,8 +76,9 @@ CREATE TABLE IF NOT EXISTS player_dragons (
     level       INTEGER NOT NULL DEFAULT 1 CHECK (level BETWEEN 1 AND 60),
     level_cap   INTEGER NOT NULL DEFAULT 40 CHECK (level_cap BETWEEN 20 AND 60),
     stars       INTEGER NOT NULL DEFAULT 0 CHECK (stars BETWEEN 0 AND 5),
-    is_shiny    INTEGER NOT NULL DEFAULT 0,
-    habitat_id  INTEGER REFERENCES habitats(habitat_id) ON DELETE SET NULL,
+    is_shiny      INTEGER NOT NULL DEFAULT 0,
+    shiny_awakened INTEGER NOT NULL DEFAULT 0,
+    habitat_id    INTEGER REFERENCES habitats(habitat_id) ON DELETE SET NULL,
     status      TEXT    NOT NULL DEFAULT 'IDLE' CHECK (status IN ('IDLE', 'BREEDING', 'EMPOWERING', 'ARENA')),
     trade_count INTEGER NOT NULL DEFAULT 0,
     created_at  INTEGER NOT NULL
@@ -343,9 +345,10 @@ CREATE TABLE IF NOT EXISTS world_bosses (
 CREATE TABLE IF NOT EXISTS world_boss_attacks (
     boss_id       INTEGER NOT NULL REFERENCES world_bosses(boss_id) ON DELETE CASCADE,
     user_id       INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
-    total_damage  INTEGER NOT NULL DEFAULT 0,
-    attacks_used  INTEGER NOT NULL DEFAULT 0,
-    last_hit_at   INTEGER NOT NULL DEFAULT 0,
+    total_damage          INTEGER NOT NULL DEFAULT 0,
+    attacks_used          INTEGER NOT NULL DEFAULT 0,
+    extra_attempts_bought INTEGER NOT NULL DEFAULT 0,
+    last_hit_at           INTEGER NOT NULL DEFAULT 0,
     claimed_clear INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (boss_id, user_id)
 );
@@ -354,8 +357,9 @@ CREATE TABLE IF NOT EXISTS market_listings (
     listing_id     INTEGER PRIMARY KEY AUTOINCREMENT,
     seller_id      INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
     buyer_id       INTEGER REFERENCES players(user_id) ON DELETE SET NULL,
-    item_type      TEXT    NOT NULL CHECK (item_type IN ('DRAGON', 'FOOD')),
+    item_type      TEXT    NOT NULL CHECK (item_type IN ('DRAGON', 'FOOD', 'EQUIPMENT')),
     dragon_uid     TEXT    REFERENCES player_dragons(dragon_uid) ON DELETE CASCADE,
+    equipment_uid  TEXT    REFERENCES player_equipment(equip_uid) ON DELETE CASCADE,
     food_amount    INTEGER NOT NULL DEFAULT 0 CHECK (food_amount >= 0),
     price_currency TEXT    NOT NULL CHECK (price_currency IN ('gold', 'gems')),
     price_amount   INTEGER NOT NULL CHECK (price_amount > 0),
@@ -916,6 +920,34 @@ CREATE TABLE IF NOT EXISTS guild_logs (
     created_at  INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_guild_logs_aid_time ON guild_logs(alliance_id, created_at DESC);
+
+-- ==================== WAVE 2: DRAGON EQUIPMENT SYSTEM ====================
+
+CREATE TABLE IF NOT EXISTS player_equipment (
+    equip_uid           TEXT    PRIMARY KEY,
+    user_id             INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
+    slot_type           TEXT    NOT NULL CHECK (slot_type IN ('CLAW', 'ARMOR', 'WING', 'SEAL')),
+    rarity              TEXT    NOT NULL CHECK (rarity IN ('GREEN', 'BLUE', 'PURPLE', 'ORANGE', 'GOLD', 'PRISMATIC')),
+    enhance_level       INTEGER NOT NULL DEFAULT 0 CHECK (enhance_level BETWEEN 0 AND 15),
+    substats_json       TEXT    NOT NULL DEFAULT '[]',
+    equipped_dragon_uid TEXT    REFERENCES player_dragons(dragon_uid) ON DELETE SET NULL,
+    trade_count         INTEGER NOT NULL DEFAULT 0,
+    created_at          INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_player_equipment_user ON player_equipment(user_id);
+CREATE INDEX IF NOT EXISTS idx_player_equipment_dragon ON player_equipment(equipped_dragon_uid);
+
+CREATE TABLE IF NOT EXISTS player_equipment_materials (
+    user_id         INTEGER PRIMARY KEY REFERENCES players(user_id) ON DELETE CASCADE,
+    enhance_stones  INTEGER NOT NULL DEFAULT 0 CHECK (enhance_stones >= 0),
+    protect_stones  INTEGER NOT NULL DEFAULT 0 CHECK (protect_stones >= 0),
+    lock_stones     INTEGER NOT NULL DEFAULT 0 CHECK (lock_stones >= 0),
+    prismatic_cores INTEGER NOT NULL DEFAULT 0 CHECK (prismatic_cores >= 0),
+    pity_10         INTEGER NOT NULL DEFAULT 0,
+    pity_40         INTEGER NOT NULL DEFAULT 0,
+    free_forge_day  TEXT    NOT NULL DEFAULT '',
+    updated_at      INTEGER NOT NULL DEFAULT 0
+);
 """
 
 
@@ -1239,15 +1271,29 @@ async def open_db(db_path: Path | str) -> SerializedTxConnection:
     if "completed_at" not in to_cols:
         await conn.execute("ALTER TABLE trade_offers ADD COLUMN completed_at INTEGER")
 
-    # Additive migration for players.max_storage_slots, arena_coins & guild_coins
+    # Additive migration for players.max_storage_slots, extra_training_slots, arena_coins & guild_coins
     pl_cur = await conn.execute("PRAGMA table_info(players)")
     pl_cols = {str(r["name"]) for r in await pl_cur.fetchall()}
     if "max_storage_slots" not in pl_cols:
         await conn.execute("ALTER TABLE players ADD COLUMN max_storage_slots INTEGER NOT NULL DEFAULT 50")
+    if "extra_training_slots" not in pl_cols:
+        await conn.execute("ALTER TABLE players ADD COLUMN extra_training_slots INTEGER NOT NULL DEFAULT 0")
     if "arena_coins" not in pl_cols:
         await conn.execute("ALTER TABLE players ADD COLUMN arena_coins INTEGER NOT NULL DEFAULT 0")
     if "guild_coins" not in pl_cols:
         await conn.execute("ALTER TABLE players ADD COLUMN guild_coins INTEGER NOT NULL DEFAULT 0")
+
+    # Additive migration for player_dragons.shiny_awakened
+    pd_cur2 = await conn.execute("PRAGMA table_info(player_dragons)")
+    pd_cols2 = {str(r["name"]) for r in await pd_cur2.fetchall()}
+    if "shiny_awakened" not in pd_cols2:
+        await conn.execute("ALTER TABLE player_dragons ADD COLUMN shiny_awakened INTEGER NOT NULL DEFAULT 0")
+
+    # Additive migration for world_boss_attacks.extra_attempts_bought
+    wba_cur = await conn.execute("PRAGMA table_info(world_boss_attacks)")
+    wba_cols = {str(r["name"]) for r in await wba_cur.fetchall()}
+    if "extra_attempts_bought" not in wba_cols:
+        await conn.execute("ALTER TABLE world_boss_attacks ADD COLUMN extra_attempts_bought INTEGER NOT NULL DEFAULT 0")
 
     # Additive migration for alliance_meta (Guild Expansion + one-time reset of legacy Lv.10 XP to Lv.1)
     am_cur = await conn.execute("PRAGMA table_info(alliance_meta)")
@@ -1276,5 +1322,52 @@ async def open_db(db_path: Path | str) -> SerializedTxConnection:
         await conn.execute("ALTER TABLE world_bosses ADD COLUMN bar_max_hp INTEGER NOT NULL DEFAULT 0")
     if "total_damage_dealt" not in wb_cols:
         await conn.execute("ALTER TABLE world_bosses ADD COLUMN total_damage_dealt INTEGER NOT NULL DEFAULT 0")
+
+    # Migrate legacy market_listings CHECK ('DRAGON', 'FOOD') -> ('DRAGON', 'FOOD', 'EQUIPMENT') + equipment_uid
+    ml_sql_cur = await conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='market_listings'")
+    ml_sql_row = await ml_sql_cur.fetchone()
+    if ml_sql_row is not None and "'EQUIPMENT'" not in str(ml_sql_row["sql"]):
+        await conn.execute("PRAGMA foreign_keys = OFF")
+        try:
+            await conn.execute("BEGIN IMMEDIATE")
+            await conn.execute(
+                """
+                CREATE TABLE market_listings_v2 (
+                    listing_id     INTEGER PRIMARY KEY AUTOINCREMENT,
+                    seller_id      INTEGER NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
+                    buyer_id       INTEGER REFERENCES players(user_id) ON DELETE SET NULL,
+                    item_type      TEXT    NOT NULL CHECK (item_type IN ('DRAGON', 'FOOD', 'EQUIPMENT')),
+                    dragon_uid     TEXT    REFERENCES player_dragons(dragon_uid) ON DELETE CASCADE,
+                    equipment_uid  TEXT    REFERENCES player_equipment(equip_uid) ON DELETE CASCADE,
+                    food_amount    INTEGER NOT NULL DEFAULT 0 CHECK (food_amount >= 0),
+                    price_currency TEXT    NOT NULL CHECK (price_currency IN ('gold', 'gems')),
+                    price_amount   INTEGER NOT NULL CHECK (price_amount > 0),
+                    status         TEXT    NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN', 'COMPLETED', 'CANCELLED')),
+                    version        INTEGER NOT NULL DEFAULT 1,
+                    created_at     INTEGER NOT NULL,
+                    sold_at        INTEGER
+                )
+                """
+            )
+            await conn.execute(
+                """
+                INSERT INTO market_listings_v2
+                    (listing_id, seller_id, buyer_id, item_type, dragon_uid, equipment_uid, food_amount, price_currency, price_amount, status, version, created_at, sold_at)
+                SELECT listing_id, seller_id, buyer_id, item_type, dragon_uid, NULL, food_amount, price_currency, price_amount, status, version, created_at, sold_at
+                FROM market_listings
+                """
+            )
+            await conn.execute("DROP TABLE market_listings")
+            await conn.execute("ALTER TABLE market_listings_v2 RENAME TO market_listings")
+            await conn.execute("CREATE INDEX IF NOT EXISTS idx_market_listings_open ON market_listings(status, item_type, created_at)")
+            await conn.execute("CREATE INDEX IF NOT EXISTS idx_market_listings_dragon ON market_listings(dragon_uid, status)")
+            await conn.execute("COMMIT")
+        except Exception:
+            if conn.in_transaction:
+                await conn.execute("ROLLBACK")
+            raise
+        finally:
+            await conn.execute("PRAGMA foreign_keys = ON")
+    await conn.execute("CREATE INDEX IF NOT EXISTS idx_market_listings_equip ON market_listings(equipment_uid, status)")
 
     return SerializedTxConnection(conn)

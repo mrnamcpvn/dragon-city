@@ -90,8 +90,11 @@
             <div class="tug-frost" style="width:${100 - firePct}%;font-size:11px;">${100 - firePct}%</div>
           </div>
           <div style="font-size:11.5px;color:#cbd5e1;margin-top:7px;">
-            🎯 Hạ thành viên <b>Bang đối thủ</b> cao ELO hơn: <b style="color:#fde047;">+40% ELO &amp; +25 🏅 Xu Vinh Quang</b> • Trả thù trong 24h: <b style="color:#6ee7b7;">+10 🏅 Xu</b>
+            🎯 Hạ thành viên <b>Bang đối thủ</b> hơn ≥150 ELO: <b style="color:#fde047;">+15 🏅 Xu Vinh Quang</b> • Thủ thắng PvP: <b style="color:#6ee7b7;">+12 ELO &amp; +10 🏅 Xu (5 lần/ngày)</b> • Trả thù 24h: <b style="color:#6ee7b7;">+10 🏅 Xu</b>
           </div>
+          ${ew.production_mod && ew.production_mod.pct_int !== 0
+            ? `<div style="margin-top:6px;"><span class="hub-chip" style="font-size:11px;border-color:${ew.production_mod.pct_int > 0 ? '#34d399' : '#f87171'};color:${ew.production_mod.pct_int > 0 ? '#6ee7b7' : '#fca5a5'};">${esc(ew.production_mod.label_vi)}</span></div>`
+            : `<div style="font-size:11px;color:#94a3b8;margin-top:5px;">📈 Mốc sản lượng: ELO ≥2000 (+5% 🪙🍖) • ≥3000 (+10% 🪙🍖) • &lt;500 (-5%) • &lt;300 (-10%)</div>`}
         </div>
 
         <div class="elo-war-card tribute">
@@ -446,12 +449,14 @@
           </div>`;
       }
       if (sl.cooldown_left_sec > 0) {
+        const clearCost = rc.clear_cd_gem_cost || 20;
         return `
           <div class="res-slot-card cooldown">
             <div class="hub-chip" style="font-size:10.5px;padding:1px 7px;">Ô #${sl.slot_index}</div>
-            <div style="font-size:28px;margin:14px 0 6px;">⏳</div>
+            <div style="font-size:28px;margin:10px 0 4px;">⏳</div>
             <div style="font-size:12px;color:#fbbf24;font-weight:800;" data-world-cd="${sl.cooldown_left_sec}">${fmtCountdown(sl.cooldown_left_sec)}</div>
             <div style="font-size:11px;color:#94a3b8;margin-top:2px;">Đang hồi năng lượng</div>
+            <button type="button" class="btn-sm" style="margin-top:8px;width:100%;font-size:11px;" onclick="clearResonanceCooldownPortal(${sl.slot_index}, ${clearCost}, this)">⚡ Xóa Hồi (${clearCost} 💎)</button>
           </div>`;
       }
       return `
@@ -558,6 +563,19 @@
     const res = await apiJson('/api/portal/me/resonance/unlock', { method: 'POST' });
     if (!res.ok) { toast(res.error || 'Chưa đủ Gems!', false); return; }
     burst(btn, '🔮', 18);
+    toast(res.message, true);
+    await Promise.all([loadResonanceCrystalSubtab(), typeof loadMe === 'function' ? loadMe() : Promise.resolve()]);
+  };
+
+  window.clearResonanceCooldownPortal = async function (slotIndex, gemCost, btn) {
+    if (!confirm(`Dùng ${gemCost} 💎 để xóa ngay hồi chiêu 6 giờ của Ô Cộng Hưởng #${slotIndex}?`)) return;
+    const res = await apiJson('/api/portal/me/resonance/clear_cooldown', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ slot_index: slotIndex }),
+    });
+    if (!res.ok) { toast(res.error || 'Không thể xóa hồi chiêu!', false); return; }
+    burst(btn, '⚡', 14);
     toast(res.message, true);
     await Promise.all([loadResonanceCrystalSubtab(), typeof loadMe === 'function' ? loadMe() : Promise.resolve()]);
   };

@@ -41,8 +41,9 @@ from bot.engine.empower_engine import (
     recall_dragon,
     summon_dragon_from_orbs,
 )
+from bot.engine.elo_war_engine import get_elo_production_modifier
 from bot.engine.endgame_engine import get_level_break_status
-from bot.engine.perk_rank_engine import get_rank_progress
+from bot.engine.perk_rank_engine import SHINY_AWAKEN_GEM_COST, get_rank_progress
 from bot.engine.hub_engine import collect_all_hub_resources
 from bot.engine.island_engine import (
     FARM_CROPS,
@@ -76,7 +77,13 @@ from bot.engine.harvest_guard import check_and_record_harvest_action, verify_har
 from bot.engine.joker_engine import calc_max_joker_usable, get_player_joker_orbs, is_happy_hour
 from bot.engine.quest_engine import record_quest_action
 from bot.engine.race_engine import record_race_action
-from bot.engine.skill_engine import get_active_training
+from bot.engine.skill_engine import (
+    SKILL_TRAINING_MAX_SLOTS,
+    SKILL_TRAINING_SECOND_SLOT_GEMS,
+    get_active_training,
+    get_active_trainings,
+    get_training_slot_capacity,
+)
 from bot.renderer.card_renderer import _make_wild_captcha_data_uri
 from web.routes.portal import _db_path, _get_player_user_id
 from web.security import detect_web_source
@@ -276,6 +283,8 @@ async def api_portal_world(request: Request) -> JSONResponse:
                 "gems": int(p["gems"]),
                 "max_islands": max_islands,
                 "vip_level": int(p.get("vip_level", 0)),
+                "arena_elo": int(p.get("arena_elo", 1000)),
+                "elo_prod": get_elo_production_modifier(int(p.get("arena_elo", 1000))),
             },
             "islands": islands_out,
             "next_island": next_island,
@@ -783,7 +792,9 @@ async def api_portal_dragons_full(request: Request) -> JSONResponse:
                 }
             )
 
-        active_training = await get_active_training(db, catalog, uid, now=ts)
+        active_trainings = await get_active_trainings(db, catalog, uid, now=ts)
+        active_training = active_trainings[0] if active_trainings else None
+        training_slots_max = await get_training_slot_capacity(db, uid)
     finally:
         await db.close()
 
@@ -796,6 +807,11 @@ async def api_portal_dragons_full(request: Request) -> JSONResponse:
             "max_stars": MAX_STARS,
             "happy_hour": happy,
             "active_training": active_training,
+            "active_trainings": active_trainings,
+            "training_slots_max": training_slots_max,
+            "training_slots_limit": SKILL_TRAINING_MAX_SLOTS,
+            "training_second_slot_cost_gems": SKILL_TRAINING_SECOND_SLOT_GEMS,
+            "shiny_awaken_cost_gems": SHINY_AWAKEN_GEM_COST,
             "player": {
                 "gold": int(p["gold"]),
                 "food": int(p["food"]),

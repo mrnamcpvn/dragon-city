@@ -18,6 +18,7 @@ from bot.engine.catalog import (
     get_rarity_max_level_cap,
 )
 from bot.engine.economy import mutate_currency_in_tx
+from bot.engine.equipment_engine import get_dragons_equipment_map
 from bot.engine.endgame_engine import (
     calc_dragon_shrine_bonus,
     get_active_gold_buffs,
@@ -26,6 +27,8 @@ from bot.engine.endgame_engine import (
 )
 from bot.engine.guild_tech_engine import get_player_guild_bonuses, get_players_guild_bonuses_map
 from bot.engine.perk_rank_engine import (
+    SHINY_AWAKEN_GEM_COST,
+    SHINY_AWAKEN_STAT_BONUS,
     apply_rank_and_perk_stats,
     extract_crit_chance_pct,
     get_dragons_rank_perk_map,
@@ -68,13 +71,15 @@ async def get_dragon_leaderboards(
     cur = await db.execute(
         """
         SELECT d.dragon_uid, d.user_id, p.username, d.species_id, d.nickname,
-               d.level, d.stars, d.is_shiny, d.created_at
+               d.level, d.stars, d.is_shiny, d.shiny_awakened, d.created_at
         FROM player_dragons d
         JOIN players p ON p.user_id = d.user_id
         """
     )
     rows = await cur.fetchall()
-    rp_map = await get_dragons_rank_perk_map(db, [str(r["dragon_uid"]) for r in rows])
+    duids_all = [str(r["dragon_uid"]) for r in rows]
+    rp_map = await get_dragons_rank_perk_map(db, duids_all)
+    equip_map = await get_dragons_equipment_map(db, duids_all)
     shrines_by_user = await get_players_shrines_map(db, [int(r["user_id"]) for r in rows])
     guild_by_user = await get_players_guild_bonuses_map(db, [int(r["user_id"]) for r in rows])
 
@@ -89,11 +94,13 @@ async def get_dragon_leaderboards(
         lv = int(r["level"])
         st = int(r["stars"])
         shiny = bool(r["is_shiny"])
+        shiny_aw = bool(r["shiny_awakened"] or 0)
         duid = str(r["dragon_uid"])
         uid = int(r["user_id"])
         rp = rp_map.get(duid, {"kills": 0, "unlocked_tier": 1, "perks": [], "tempering": {}})
         shrine_bonus = calc_dragon_shrine_bonus(sp.elements, shrines_by_user.get(uid))
         gbon = guild_by_user.get(uid, {})
+        eq_bon = equip_map.get(duid, {}).get("bonuses", {})
         stats = apply_rank_and_perk_stats(
             calc_stats(sp, lv, st),
             kills=rp["kills"],
@@ -104,8 +111,10 @@ async def get_dragon_leaderboards(
             guild_atk_pct=float(gbon.get("atk_pct", 0.0) or 0.0),
             guild_hp_pct=float(gbon.get("hp_pct", 0.0) or 0.0),
             guild_spd_flat=int(gbon.get("spd_flat", 0) or 0),
+            shiny_awakened=shiny_aw,
+            equip_bonuses=eq_bon,
         )
-        crit_pct = extract_crit_chance_pct(rp.get("tempering")) + float(gbon.get("crit_add", 0.0) or 0.0)
+        crit_pct = extract_crit_chance_pct(rp.get("tempering")) + float(gbon.get("crit_add", 0.0) or 0.0) + float(eq_bon.get("crit_pct", 0.0) or 0.0)
         power = calc_dragon_power(stats, crit_pct=crit_pct)
         stage = get_evolution_stage(lv)
         uname = r["username"] or f"Player {uid}"
@@ -234,6 +243,7 @@ async def list_player_dragons(
         [{"dragon_uid": r["dragon_uid"], "species_id": r["species_id"]} for r in rows],
     )
     rp_map = await get_dragons_rank_perk_map(db, [str(r["dragon_uid"]) for r in rows])
+    equip_map = await get_dragons_equipment_map(db, [str(r["dragon_uid"]) for r in rows])
     shrines = await get_player_shrines(db, user_id)
     guild_bon = await get_player_guild_bonuses(db, user_id)
     g_atk_pct = float(guild_bon.get("atk_pct", 0.0) or 0.0)
@@ -269,6 +279,9 @@ async def list_player_dragons(
             },
         )
         shrine_bonus = calc_dragon_shrine_bonus(sp.elements, shrines)
+        shiny_aw = bool(r["shiny_awakened"] or 0)
+        eq_bundle = equip_map.get(duid, {"items": [], "bonuses": {}})
+        eq_bon = eq_bundle["bonuses"]
         eff_stats = apply_rank_and_perk_stats(
             calc_stats(sp, eff_lv, st),
             kills=rp["kills"],
@@ -279,8 +292,10 @@ async def list_player_dragons(
             guild_atk_pct=g_atk_pct,
             guild_hp_pct=g_hp_pct,
             guild_spd_flat=g_spd_flat,
+            shiny_awakened=shiny_aw,
+            equip_bonuses=eq_bon,
         )
-        crit_pct = extract_crit_chance_pct(rp.get("tempering")) + g_crit_add
+        crit_pct = extract_crit_chance_pct(rp.get("tempering")) + g_crit_add + float(eq_bon.get("crit_pct", 0.0) or 0.0)
         out.append(
             {
                 "stable_id": int(r["stable_id"]),
@@ -298,6 +313,7 @@ async def list_player_dragons(
                 "stars": st,
                 "stage": get_evolution_stage(eff_lv),
                 "is_shiny": bool(r["is_shiny"]),
+                "shiny_awakened": shiny_aw,
                 "trade_count": int(r["trade_count"] or 0),
                 "trade_locked": int(r["trade_count"] or 0) >= 1,
                 "habitat_id": r["habitat_id"],
@@ -316,6 +332,8 @@ async def list_player_dragons(
                 "guild_crit_add": g_crit_add,
                 "crit_pct": crit_pct,
                 "war_blessing_mult": war_mult,
+                "equipment": list(eq_bundle["items"]),
+                "equipment_bonuses": dict(eq_bon),
                 "skills": eff_skills,
                 "skill_levels": eff_levels,
                 "next_level_food": food_cost_for_next_level(own_lv) if own_lv < lcap else 0,
@@ -439,6 +457,63 @@ async def feed_dragon(
             "new_stage": new_stage,
             "evolved": new_stage != old_stage,
             "new_stats": calc_stats(sp, new_lv, int(row["stars"])),
+        }
+    except Exception:
+        if db.in_transaction:
+            await db.execute("ROLLBACK")
+        raise
+
+
+async def awaken_dragon_shiny(
+    db: aiosqlite.Connection,
+    catalog: GameCatalog,
+    user_id: int,
+    dragon_uid: str,
+    now: int | None = None,
+) -> dict[str, Any]:
+    """
+    Spend 150 Gems to perform Shiny Awakening on a dragon:
+    - Upgrades normal dragon -> ✨ Shiny (also counts toward Shiny collections)
+    - Activates permanent +5% HP & ATK buff (`shiny_awakened = 1`) for both normal & existing natural Shiny dragons.
+    """
+    ts = int(now if now is not None else time.time())
+    await db.execute("BEGIN IMMEDIATE")
+    try:
+        cur = await db.execute(
+            "SELECT * FROM player_dragons WHERE dragon_uid = ? AND user_id = ?",
+            (dragon_uid, user_id),
+        )
+        row = await cur.fetchone()
+        if row is None:
+            raise ValueError("Không tìm thấy con rồng này trong tài khoản của bạn.")
+        if int(row["shiny_awakened"] or 0) >= 1:
+            raise ValueError("✨ Rồng này đã **Thức Tỉnh Shiny** rồi (+5% HP & ATK vĩnh viễn)!")
+
+        was_shiny = bool(row["is_shiny"])
+        new_gems = await mutate_currency_in_tx(
+            db,
+            user_id,
+            "gems",
+            -SHINY_AWAKEN_GEM_COST,
+            reason=f"awaken_shiny:{dragon_uid}",
+            ref_id=f"shiny_awaken:{dragon_uid}",
+            ts=ts,
+        )
+        await db.execute(
+            "UPDATE player_dragons SET is_shiny = 1, shiny_awakened = 1 WHERE dragon_uid = ?",
+            (dragon_uid,),
+        )
+        await db.execute("COMMIT")
+
+        sp = catalog.dragons[str(row["species_id"])]
+        return {
+            "dragon_uid": dragon_uid,
+            "species_id": sp.id,
+            "name_vi": row["nickname"] or sp.name_vi,
+            "was_already_shiny": was_shiny,
+            "bonus_pct": int(round(SHINY_AWAKEN_STAT_BONUS * 100)),
+            "gems_spent": SHINY_AWAKEN_GEM_COST,
+            "new_gems_balance": new_gems,
         }
     except Exception:
         if db.in_transaction:

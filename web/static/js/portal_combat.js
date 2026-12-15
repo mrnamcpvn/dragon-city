@@ -571,6 +571,7 @@
                 <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px;">
                   ${wb.status === 'ACTIVE' ? `<button class="btn-tcg-duel" ${wb.attacks_left <= 0 ? 'disabled' : ''} onclick="startBossCardBattlePortal()">🃏 Đấu Thẻ Bài Boss (Phá Giáp x2.2)</button>` : ''}
                   ${wb.status === 'ACTIVE' ? `<button class="wg-cta-collect" ${wb.attacks_left <= 0 ? 'disabled' : ''} onclick="attackBossPortal(this)">⚡ Đánh Nhanh!</button>` : ''}
+                  ${wb.status === 'ACTIVE' && wb.can_buy_attempt ? `<button class="btn-rpg empower" onclick="buyBossAttemptPortal(${wb.extra_attempt_gems || 40}, this)">➕ Mua Lượt (${wb.extra_attempt_gems || 40} 💎 • ${wb.extra_attempts_bought || 0}/${wb.extra_attempts_max || 2})</button>` : ''}
                   ${wb.can_claim_clear ? `<button class="btn-rpg feed" onclick="claimBossClearPortal(this)">🎁 Nhận Quà Hạ Thanh #1</button>` : ''}
                   ${!wb.can_claim_clear && !wb.already_claimed && (wb.bars_broken || 0) >= 1 && (wb.my_damage || 0) <= 0 ? `<span class="hub-chip" style="color:#fde047;">⚔️ Đánh 1 lượt để mở khóa Quà Hạ Thanh #1</span>` : ''}
                   ${wb.already_claimed ? `<span class="hub-chip" style="color:#34d399;">✅ Đã nhận quà hạ Boss hôm nay</span>` : ''}
@@ -841,6 +842,15 @@
     burst(btn, '🔥', 12);
     toast(res.message, true);
     openBattleReplayModal(res.replay, 'Boss Thế Giới Co-op', res.message);
+    await Promise.all([loadPortalCombat(), typeof loadMe === 'function' ? loadMe() : Promise.resolve()]);
+  };
+
+  window.buyBossAttemptPortal = async function (gemCost, btn) {
+    if (!confirm(`Mua thêm +1 lượt đánh Boss Thế Giới hôm nay với ${gemCost} 💎 Gems?`)) return;
+    const res = await apiJson('/api/portal/me/boss/buy_attempt', { method: 'POST' });
+    if (!res.ok) { toast(res.error || 'Không thể mua thêm lượt!', false); return; }
+    burst(btn, '⚔️', 12);
+    toast(res.message, true);
     await Promise.all([loadPortalCombat(), typeof loadMe === 'function' ? loadMe() : Promise.resolve()]);
   };
 

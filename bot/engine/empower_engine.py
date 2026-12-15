@@ -221,6 +221,10 @@ async def recall_dragon(
             "UPDATE resonance_crystal_slots SET dragon_uid = NULL WHERE dragon_uid = ?",
             (dragon_uid,),
         )
+        await db.execute(
+            "UPDATE player_equipment SET equipped_dragon_uid = NULL WHERE equipped_dragon_uid = ?",
+            (dragon_uid,),
+        )
         await db.execute("DELETE FROM player_dragons WHERE dragon_uid = ?", (dragon_uid,))
         total_orbs = await grant_orbs_in_tx(db, user_id, sp.id, orbs)
         await db.execute("COMMIT")

@@ -37,6 +37,7 @@ from bot.engine.market_engine import (
     buy_market_listing,
     cancel_market_listing,
     list_dragon_for_sale,
+    list_equipment_for_sale,
     list_food_for_sale,
 )
 from bot.engine.quest_engine import get_quest_hub_state, record_quest_action
@@ -1055,6 +1056,41 @@ async def api_portal_sell_dragon(request: Request) -> JSONResponse:
         {
             "ok": True,
             "message": f"Đã treo bán Rồng #{res['species_id']} {res['name_vi']} Lv.{res['level']} giá {res['price_amount']:,} {icon} (phí đăng {res['listing_fee_gold']:,} 🪙 • Mã #{res['listing_id']})!",
+            "result": res,
+            "snapshot": snap,
+        }
+    )
+
+
+@router.post("/api/portal/trades/market/sell_equipment")
+async def api_portal_sell_equipment(request: Request) -> JSONResponse:
+    uid = _get_player_user_id(request)
+    if uid is None:
+        return JSONResponse({"ok": False, "error": "Hãy đăng nhập bằng mã `/web` để đăng bán trang bị!"}, status_code=401)
+    body = await request.json()
+    eq_uid = str(body.get("equip_uid") or "").strip()
+    curr = str(body.get("currency") or "gold").strip()
+    try:
+        price = int(body.get("price") or 0)
+    except (ValueError, TypeError):
+        return JSONResponse({"ok": False, "error": "Giá bán không hợp lệ!"}, status_code=400)
+    if not eq_uid:
+        return JSONResponse({"ok": False, "error": "Vui lòng chọn trang bị cần đăng bán!"}, status_code=400)
+
+    catalog = load_catalog(settings.data_dir, active_phase=4)
+    db = await open_db(_db_path(request))
+    try:
+        res = await list_equipment_for_sale(db, uid, eq_uid, curr, price)
+        snap = await get_unified_trades_snapshot(db, catalog, include_history=False, limit=50)
+    except (ValueError, InsufficientFundsError) as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+    finally:
+        await db.close()
+    icon = "💎" if res["price_currency"] == "gems" else "🪙"
+    return JSONResponse(
+        {
+            "ok": True,
+            "message": f"Đã treo bán {res['equipment']['title_vi']} giá {res['price_amount']:,} {icon} (phí đăng {res['listing_fee_gold']:,} 🪙 • Mã #{res['listing_id']})!",
             "result": res,
             "snapshot": snap,
         }

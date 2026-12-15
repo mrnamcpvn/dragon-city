@@ -8,7 +8,7 @@ import aiosqlite
 
 from bot.engine.catalog import ElementCode, GameCatalog, calc_gold_per_min
 from bot.engine.economy import mutate_currency_in_tx
-from bot.engine.elo_war_engine import get_guild_elo_dominance_bonus
+from bot.engine.elo_war_engine import get_elo_production_modifier, get_guild_elo_dominance_bonus
 from bot.engine.guild_tech_engine import get_player_guild_bonuses
 from bot.engine.endgame_engine import calc_shrine_gold_bonus_pct, get_active_gold_buffs, get_player_shrines
 from bot.engine.vip_engine import apply_vip_time, get_player_vip_level, get_vip_spec
@@ -204,6 +204,7 @@ async def get_island_snapshot(
             }
         )
 
+    elo_prod = get_elo_production_modifier(int(player["arena_elo"]))
     return {
         "user_id": user_id,
         "username": player["username"] or f"Player {user_id}",
@@ -213,6 +214,8 @@ async def get_island_snapshot(
         "food": int(player["food"]),
         "gems": int(player["gems"]),
         "arena_elo": int(player["arena_elo"]),
+        "elo_prod_pct": int(elo_prod["pct_int"]),
+        "elo_prod_label": str(elo_prod["label_vi"]),
         "habitats": habitats_out,
         "total_collectable": total_collectable,
     }
@@ -228,7 +231,7 @@ async def collect_all_gold(
     ts = int(now if now is not None else time.time())
     await db.execute("BEGIN IMMEDIATE")
     try:
-        p_cur = await db.execute("SELECT monthly_pass_until, vip_level FROM players WHERE user_id = ?", (user_id,))
+        p_cur = await db.execute("SELECT monthly_pass_until, vip_level, arena_elo FROM players WHERE user_id = ?", (user_id,))
         prow = await p_cur.fetchone()
         if prow is None:
             raise ValueError(f"Player {user_id} not found")
@@ -240,7 +243,9 @@ async def collect_all_gold(
         guild_dom = await get_guild_elo_dominance_bonus(db, user_id)
         guild_bon = await get_player_guild_bonuses(db, user_id)
         guild_gold_bonus = float(guild_dom.get("gold_bonus", 0.0) or 0.0) + float(guild_bon.get("harvest_bonus_pct", 0.0) or 0.0)
-        vip_mult = 1.0 + pass_bonus + vip_spec.resource_bonus + prosperity_bonus + guild_gold_bonus
+        elo_prod = get_elo_production_modifier(int(prow["arena_elo"] or 1000))
+        elo_bonus = float(elo_prod["bonus_pct"])
+        vip_mult = max(0.50, 1.0 + pass_bonus + vip_spec.resource_bonus + prosperity_bonus + guild_gold_bonus + elo_bonus)
 
         h_cur = await db.execute("SELECT * FROM habitats WHERE user_id = ?", (user_id,))
         hab_rows = await h_cur.fetchall()
@@ -291,6 +296,7 @@ async def collect_all_gold(
             "vip_bonus": vip_mult > 1.0,
             "prosperity_bonus": prosperity_bonus > 0,
             "guild_dominance_bonus": guild_gold_bonus > 0,
+            "elo_prod_pct": int(elo_prod["pct_int"]),
             "new_gold_balance": new_balance,
         }
     except Exception:
@@ -993,7 +999,7 @@ async def harvest_ready_farms(
     ts = int(now if now is not None else time.time())
     await db.execute("BEGIN IMMEDIATE")
     try:
-        p_cur = await db.execute("SELECT monthly_pass_until, vip_level FROM players WHERE user_id = ?", (user_id,))
+        p_cur = await db.execute("SELECT monthly_pass_until, vip_level, arena_elo FROM players WHERE user_id = ?", (user_id,))
         prow = await p_cur.fetchone()
         if prow is None:
             raise ValueError(f"Player {user_id} not found")
@@ -1005,7 +1011,9 @@ async def harvest_ready_farms(
         guild_dom = await get_guild_elo_dominance_bonus(db, user_id)
         guild_bon = await get_player_guild_bonuses(db, user_id)
         guild_food_bonus = float(guild_dom.get("food_bonus", 0.0) or 0.0) + float(guild_bon.get("harvest_bonus_pct", 0.0) or 0.0)
-        vip_mult = 1.0 + pass_bonus + vip_spec.resource_bonus + prosperity_bonus + guild_food_bonus
+        elo_prod = get_elo_production_modifier(int(prow["arena_elo"] or 1000))
+        elo_bonus = float(elo_prod["bonus_pct"])
+        vip_mult = max(0.50, 1.0 + pass_bonus + vip_spec.resource_bonus + prosperity_bonus + guild_food_bonus + elo_bonus)
 
         cur = await db.execute(
             "SELECT * FROM farms WHERE user_id = ? AND claimed = 0 AND finish_at <= ?",
@@ -1045,6 +1053,7 @@ async def harvest_ready_farms(
             "vip_bonus": vip_mult > 1.0,
             "prosperity_bonus": prosperity_bonus > 0,
             "guild_dominance_bonus": guild_food_bonus > 0,
+            "elo_prod_pct": int(elo_prod["pct_int"]),
             "new_food_balance": new_food,
         }
     except Exception:

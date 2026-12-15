@@ -9,6 +9,7 @@ import aiosqlite
 from bot.engine.catalog import GameCatalog, RARITY_META
 from bot.engine.economy import mutate_currency_in_tx
 from bot.engine.empower_engine import grant_orbs_in_tx
+from bot.engine.equipment_engine import serialize_equipment_row
 
 VN_TZ = datetime.timezone(datetime.timedelta(hours=7))
 
@@ -65,11 +66,14 @@ async def get_unified_trades_snapshot(
         SELECT m.*,
                sp.username AS seller_name,
                bp.username AS buyer_name,
-               d.species_id, d.level, d.stars, d.is_shiny, d.nickname
+               d.species_id, d.level, d.stars, d.is_shiny, d.nickname,
+               e.slot_type AS eq_slot_type, e.rarity AS eq_rarity, e.enhance_level AS eq_enhance_level,
+               e.substats_json AS eq_substats_json, e.trade_count AS eq_trade_count, e.created_at AS eq_created_at
         FROM market_listings m
         LEFT JOIN players sp ON sp.user_id = m.seller_id
         LEFT JOIN players bp ON bp.user_id = m.buyer_id
         LEFT JOIN player_dragons d ON d.dragon_uid = m.dragon_uid
+        LEFT JOIN player_equipment e ON e.equip_uid = m.equipment_uid
         {m_where}
         ORDER BY CASE WHEN m.status = 'OPEN' THEN 0 ELSE 1 END ASC, m.listing_id DESC
         LIMIT ?
@@ -115,6 +119,53 @@ async def get_unified_trades_snapshot(
                 "level": lv,
                 "stars": stars,
                 "is_shiny": shiny,
+                "food_amount": 0,
+                "price_currency": curr,
+                "price_amount": price,
+                "price_label": price_label,
+                "title": title,
+                "notif_body": notif_body,
+                "created_at": int(row["created_at"]),
+                "created_at_str": _fmt_vn_time(row["created_at"]),
+                "sold_at_str": _fmt_vn_time(row.get("sold_at")),
+            }
+        elif item_type == "EQUIPMENT":
+            eq_row = {
+                "equip_uid": row.get("equipment_uid") or "",
+                "user_id": row["seller_id"],
+                "slot_type": row.get("eq_slot_type") or "CLAW",
+                "rarity": row.get("eq_rarity") or "GREEN",
+                "enhance_level": row.get("eq_enhance_level") or 0,
+                "substats_json": row.get("eq_substats_json") or "[]",
+                "equipped_dragon_uid": None,
+                "trade_count": row.get("eq_trade_count") or 0,
+                "created_at": row.get("eq_created_at") or row["created_at"],
+            }
+            eq_ser = serialize_equipment_row(eq_row, is_listed=(row["status"] == "OPEN"))
+            title = eq_ser["title_vi"]
+            notif_body = f"{seller_name} đăng bán {title} giá {price_label}"
+            entry = {
+                "listing_id": int(row["listing_id"]),
+                "item_type": "EQUIPMENT",
+                "status": str(row["status"]),
+                "version": int(row["version"]),
+                "seller_id": int(row["seller_id"]),
+                "seller_id_str": str(row["seller_id"]),
+                "seller_name": seller_name,
+                "buyer_id": int(row["buyer_id"]) if row.get("buyer_id") is not None else None,
+                "buyer_id_str": str(row["buyer_id"]) if row.get("buyer_id") is not None else "",
+                "buyer_name": buyer_name,
+                "dragon_uid": None,
+                "equipment_uid": row.get("equipment_uid"),
+                "equipment": eq_ser,
+                "species_id": "",
+                "name_vi": title,
+                "rarity": eq_ser["rarity"],
+                "rarity_color": eq_ser["rarity_color"],
+                "sprite": "",
+                "level": eq_ser["enhance_level"],
+                "stars": 0,
+                "is_shiny": False,
                 "food_amount": 0,
                 "price_currency": curr,
                 "price_amount": price,
@@ -246,6 +297,7 @@ async def get_unified_trades_snapshot(
         "open_market_count": len(open_market),
         "open_dragon_count": sum(1 for m in open_market if m["item_type"] == "DRAGON"),
         "open_food_count": sum(1 for m in open_market if m["item_type"] == "FOOD"),
+        "open_equipment_count": sum(1 for m in open_market if m["item_type"] == "EQUIPMENT"),
         "open_orb_count": len(open_orbs),
         "latest_open_market_id": latest_open_market_id,
         "latest_open_orb_id": latest_open_orb_id,

@@ -924,12 +924,16 @@
     const gardenToggleBtn = (vf.unlocked && nEmpty > 0 && vEmpty > 0)
       ? `<button type="button" class="btn-rpg" style="background:rgba(56,189,248,0.14);border-color:rgba(56,189,248,0.45);color:#bae6fd;" onclick="selectPortalFarmGarden('${useVip ? 'normal' : 'vip'}')">${useVip ? '🌾 Gieo Trại Thường' : '💎 Gieo Trại VIP'}</button>`
       : '';
+    const ep = WORLD_DATA.player?.elo_prod;
+    const epBadge = (ep && ep.pct_int !== 0)
+      ? ` • <span style="color:${ep.pct_int > 0 ? '#6ee7b7' : '#fca5a5'};font-weight:800;">${esc(ep.label_vi)}</span>`
+      : '';
     return `
       <div style="font-size:12px;color:#b6aec4;white-space:nowrap;">
         <strong style="color:#fef0c7;">Lãnh Địa:</strong>
         <b style="color:#f6d58e;">${fmtNum(WORLD_DATA.total_collectable_gold)} 🪙</b> •
         <b style="color:#6ee7b7;">${fs.ready} chín / ${fs.growing} mọc / ${fs.empty} trống</b> •
-        Kho: <b style="color:#7dd3fc;">${WORLD_DATA.storage_dragons}</b>
+        Kho: <b style="color:#7dd3fc;">${WORLD_DATA.storage_dragons}</b>${epBadge}
       </div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
         ${quickPlantBtns}
@@ -1445,7 +1449,7 @@
               <img src="${esc(d.sprite)}" alt="${esc(d.name_display)}" class="${d.is_shiny ? 'shiny-img' : ''}">
             </div>
             <div class="dc-stage-foot">
-              <span class="dc-id-pill">#${esc(d.species_id)}${d.is_shiny ? ' · SHINY' : ''}</span>
+              <span class="dc-id-pill">#${esc(d.species_id)}${d.shiny_awakened ? ' · ✨+5%' : (d.is_shiny ? ' · SHINY' : '')}</span>
               <span class="dc-power-pill">${SVG.sword} ${fmtNum(d.power)}</span>
             </div>
           </div>

@@ -11,6 +11,7 @@ from bot.engine.arena_rules import RULES_BY_ID, get_current_week_info
 from bot.engine.battle_engine import BattleState, create_battle, run_auto_battle
 from bot.engine.catalog import GameCatalog, RARITY_META, calc_stats
 from bot.engine.economy import mutate_currency_in_tx
+from bot.engine.equipment_engine import EQUIP_SLOT_ORDER, grant_equipment_in_tx, grant_equipment_materials_in_tx
 from bot.engine.joker_engine import grant_joker_orbs_in_tx
 
 VN_TZ = datetime.timezone(datetime.timedelta(hours=7))
@@ -339,6 +340,18 @@ async def settle_abyss_floor_victory(
             )
         if rw["joker_rarity"] and rw["joker_qty"] > 0:
             await grant_joker_orbs_in_tx(db, user_id, str(rw["joker_rarity"]), int(rw["joker_qty"]))
+
+        drop_stones = 2 + (3 if f % 5 == 0 else 0)
+        await grant_equipment_materials_in_tx(db, user_id, enhance_stones=drop_stones, now=ts)
+        dropped_equip = None
+        if f % 5 == 0 or random.random() < 0.40:
+            drop_rar = "PURPLE" if (f >= 15 and f % 10 == 0) else ("BLUE" if f % 5 == 0 else "GREEN")
+            dropped_equip = await grant_equipment_in_tx(
+                db, user_id, random.choice(EQUIP_SLOT_ORDER), drop_rar, now=ts
+            )
+        rw["enhance_stones"] = drop_stones
+        if dropped_equip:
+            rw["dropped_equip"] = dropped_equip
 
         await db.execute("COMMIT")
         return {"already_cleared": False, "floor_no": f, "highest_floor": f, "reward": rw}

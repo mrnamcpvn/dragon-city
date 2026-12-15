@@ -15,8 +15,9 @@ from bot.engine.collection_engine import (
     format_collection_rewards,
     get_player_collections_status,
 )
-from bot.engine.dragon_engine import calc_dragon_power
+from bot.engine.dragon_engine import awaken_dragon_shiny, calc_dragon_power
 from bot.engine.economy import InsufficientFundsError
+from bot.engine.equipment_engine import get_dragons_equipment_map
 from bot.engine.empower_engine import SUMMON_ORB_COSTS, calc_summon_gold_cost, get_player_orbs
 from bot.engine.endgame_engine import (
     MAX_SHRINE_LEVEL,
@@ -47,6 +48,8 @@ from bot.engine.perk_rank_engine import (
     PERK_UNEQUIP_GOLD_COST,
     PERK_UPGRADE_COST,
     RANK_MAJOR_TIERS,
+    SHINY_AWAKEN_GEM_COST,
+    SHINY_AWAKEN_STAT_BONUS,
     apply_rank_and_perk_stats,
     ascend_dragon_rank,
     equip_or_upgrade_perk,
@@ -61,13 +64,18 @@ from bot.engine.resonance_engine import get_player_resonance_map
 from bot.engine.shop_engine import SHOP_ITEMS, buy_gem_shop_item
 from bot.engine.skill_engine import (
     SKILL_SWAP_COST_GOLD,
+    SKILL_TRAINING_MAX_SLOTS,
+    SKILL_TRAINING_SECOND_SLOT_GEMS,
     claim_skill_training,
     get_active_training,
+    get_active_trainings,
     get_dragon_effective_skills,
+    get_training_slot_capacity,
     list_available_swap_skills,
     speedup_skill_training,
     start_skill_training,
     swap_dragon_skill,
+    unlock_second_training_slot,
 )
 from bot.engine.vip_engine import VIP_TIERS, get_player_vip_info
 from web.routes.portal import _db_path, _get_player_user_id
@@ -132,9 +140,13 @@ async def api_portal_dragon_inspect(request: Request, dragon_uid: str) -> JSONRe
         tempering = dict(rp.get("tempering") or {"hp_lv": 0, "atk_lv": 0, "spd_lv": 0, "crit_lv": 0})
         shrines = await get_player_shrines(db, uid)
         shrine_bonus = calc_dragon_shrine_bonus(sp.elements, shrines)
+        eq_map = await get_dragons_equipment_map(db, [dragon_uid])
+        eq_bundle = eq_map.get(dragon_uid, {"items": [], "bonuses": {}})
+        eq_bon = eq_bundle["bonuses"]
 
         rank_prog = get_rank_progress(kills, unlocked_tier=unlocked_tier)
         rank_spec = rank_prog["rank"]
+        shiny_aw = bool(drow["shiny_awakened"] or 0)
         base_stats = calc_stats(sp, lv, st)
         eff_stats = apply_rank_and_perk_stats(
             base_stats,
@@ -143,8 +155,10 @@ async def api_portal_dragon_inspect(request: Request, dragon_uid: str) -> JSONRe
             unlocked_tier=unlocked_tier,
             tempering=tempering,
             shrine_bonus_pct=shrine_bonus,
+            shiny_awakened=shiny_aw,
+            equip_bonuses=eq_bon,
         )
-        crit_pct = extract_crit_chance_pct(tempering)
+        crit_pct = extract_crit_chance_pct(tempering) + float(eq_bon.get("crit_pct", 0.0) or 0.0)
         eff_cp = calc_dragon_power(eff_stats, crit_pct=crit_pct)
         base_cp = calc_dragon_power(base_stats)
 
@@ -170,8 +184,10 @@ async def api_portal_dragon_inspect(request: Request, dragon_uid: str) -> JSONRe
                     unlocked_tier=unlocked_tier,
                     tempering=sim_temp,
                     shrine_bonus_pct=shrine_bonus,
+                    shiny_awakened=shiny_aw,
+                    equip_bonuses=eq_bon,
                 )
-                preview_crit_pct = extract_crit_chance_pct(sim_temp)
+                preview_crit_pct = extract_crit_chance_pct(sim_temp) + float(eq_bon.get("crit_pct", 0.0) or 0.0)
                 preview_cp = calc_dragon_power(preview_stats, crit_pct=preview_crit_pct)
 
             tempering_rows.append(
@@ -279,7 +295,9 @@ async def api_portal_dragon_inspect(request: Request, dragon_uid: str) -> JSONRe
             else:
                 sk_item["swap_options"] = []
 
-        active_training = await get_active_training(db, catalog, uid, now=ts)
+        active_trainings = await get_active_trainings(db, catalog, uid, now=ts)
+        active_training = active_trainings[0] if active_trainings else None
+        training_slots_max = await get_training_slot_capacity(db, uid)
         raw_p = catalog.passives.get(sp.passive_id) if sp.passive_id else None
         passive = raw_p.model_dump() if raw_p is not None and hasattr(raw_p, "model_dump") else (asdict(raw_p) if raw_p is not None else None)
     finally:
@@ -311,6 +329,9 @@ async def api_portal_dragon_inspect(request: Request, dragon_uid: str) -> JSONRe
                 "level_cap": lcap,
                 "stars": st,
                 "is_shiny": bool(drow["is_shiny"]),
+                "shiny_awakened": shiny_aw,
+                "shiny_awaken_cost_gems": SHINY_AWAKEN_GEM_COST,
+                "shiny_awaken_bonus_pct": int(round(SHINY_AWAKEN_STAT_BONUS * 100)),
                 "status": str(drow["status"]),
                 "kills": kills,
                 "unlocked_tier": unlocked_tier,
@@ -334,6 +355,8 @@ async def api_portal_dragon_inspect(request: Request, dragon_uid: str) -> JSONRe
                 "base_power": base_cp,
                 "sprite": _sprite_url(sp.id, sp.slug, "lord"),
                 "passive": passive,
+                "equipment": eq_bundle["items"],
+                "equipment_bonuses": eq_bon,
             },
             "rank_roadmap": rank_roadmap,
             "tempering": tempering_rows,
@@ -344,6 +367,32 @@ async def api_portal_dragon_inspect(request: Request, dragon_uid: str) -> JSONRe
             "skills": eff_skills,
             "skill_swap_cost_gold": SKILL_SWAP_COST_GOLD,
             "active_training": active_training,
+            "active_trainings": active_trainings,
+            "training_slots_max": training_slots_max,
+            "training_slots_limit": SKILL_TRAINING_MAX_SLOTS,
+            "training_second_slot_cost_gems": SKILL_TRAINING_SECOND_SLOT_GEMS,
+        }
+    )
+
+
+@router.post("/api/portal/me/dragons/{dragon_uid}/awaken_shiny")
+async def api_portal_awaken_shiny(request: Request, dragon_uid: str) -> JSONResponse:
+    uid = _get_player_user_id(request)
+    if uid is None:
+        return _unauth_json()
+    catalog = load_catalog(settings.data_dir, active_phase=4)
+    db = await open_db(_db_path(request))
+    try:
+        res = await awaken_dragon_shiny(db, catalog, uid, dragon_uid)
+    except (ValueError, InsufficientFundsError) as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+    finally:
+        await db.close()
+    return JSONResponse(
+        {
+            "ok": True,
+            **res,
+            "message": f"✨ Thức Tỉnh Shiny thành công cho {res['name_vi']} (+{res['bonus_pct']}% HP & ATK vĩnh viễn • -{res['gems_spent']} 💎)!",
         }
     )
 
@@ -642,14 +691,38 @@ async def api_portal_train_skill(request: Request, dragon_uid: str) -> JSONRespo
     )
 
 
-@router.post("/api/portal/me/training/speedup")
-async def api_portal_speedup_training(request: Request) -> JSONResponse:
+@router.post("/api/portal/me/training/unlock_slot")
+async def api_portal_unlock_training_slot(request: Request) -> JSONResponse:
     uid = _get_player_user_id(request)
     if uid is None:
         return _unauth_json()
     db = await open_db(_db_path(request))
     try:
-        res = await speedup_skill_training(db, uid)
+        res = await unlock_second_training_slot(db, uid)
+    except (ValueError, InsufficientFundsError) as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+    finally:
+        await db.close()
+    return JSONResponse(
+        {
+            "ok": True,
+            **res,
+            "message": f"🔓 Đã mở khóa Ô Rèn Luyện Kỹ Năng thứ 2 vĩnh viễn (-{res['gems_spent']} 💎)!",
+        }
+    )
+
+
+@router.post("/api/portal/me/training/speedup")
+async def api_portal_speedup_training(request: Request) -> JSONResponse:
+    uid = _get_player_user_id(request)
+    if uid is None:
+        return _unauth_json()
+    raw_body = await request.body()
+    body = await request.json() if raw_body else {}
+    training_id = int(body["training_id"]) if body.get("training_id") is not None else None
+    db = await open_db(_db_path(request))
+    try:
+        res = await speedup_skill_training(db, uid, training_id=training_id)
     except (ValueError, InsufficientFundsError) as exc:
         return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
     finally:
@@ -668,10 +741,13 @@ async def api_portal_claim_training(request: Request) -> JSONResponse:
     uid = _get_player_user_id(request)
     if uid is None:
         return _unauth_json()
+    raw_body = await request.body()
+    body = await request.json() if raw_body else {}
+    training_id = int(body["training_id"]) if body.get("training_id") is not None else None
     catalog = load_catalog(settings.data_dir, active_phase=4)
     db = await open_db(_db_path(request))
     try:
-        res = await claim_skill_training(db, catalog, uid)
+        res = await claim_skill_training(db, catalog, uid, training_id=training_id)
     except ValueError as exc:
         return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
     finally:

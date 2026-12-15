@@ -19,6 +19,7 @@ RESONANCE_FREE_SLOTS = 3            # 3 free slots by default
 RESONANCE_MAX_SLOTS = 12            # Max 12 slots total (3 free + 9 purchasable)
 RESONANCE_SLOT_GEM_COST = 50        # 50 Gems per extra slot
 RESONANCE_REMOVE_COOLDOWN_SEC = 6 * 3600  # 6-hour slot cooldown after removing a dragon (anti-swap exploit!)
+RESONANCE_CLEAR_COOLDOWN_GEMS = 20  # 20 Gems to immediately clear 6-hour slot cooldown
 
 
 async def get_player_resonance_map(
@@ -158,6 +159,7 @@ async def get_resonance_crystal_snapshot(
         "max_slots": RESONANCE_MAX_SLOTS,
         "can_unlock_more": unlocked_slots < RESONANCE_MAX_SLOTS,
         "next_slot_gem_cost": RESONANCE_SLOT_GEM_COST,
+        "clear_cd_gem_cost": RESONANCE_CLEAR_COOLDOWN_GEMS,
         "cooldown_hours": RESONANCE_REMOVE_COOLDOWN_SEC // 3600,
         "anchors": anchors_out,
         "slots": slots_out,
@@ -301,6 +303,53 @@ async def remove_resonance_slot(
         )
         await db.execute("COMMIT")
         return {"slot_index": sl_idx, "cooldown_until": cd_until, "cooldown_sec": RESONANCE_REMOVE_COOLDOWN_SEC}
+    except Exception:
+        if db.in_transaction:
+            await db.execute("ROLLBACK")
+        raise
+
+
+async def clear_resonance_slot_cooldown(
+    db: aiosqlite.Connection,
+    user_id: int,
+    slot_index: int,
+    now: int | None = None,
+) -> dict[str, Any]:
+    """Spend 20 Gems to immediately clear the 6-hour removal cooldown on an empty Resonance slot."""
+    ts = int(now if now is not None else time.time())
+    sl_idx = int(slot_index)
+    await db.execute("BEGIN IMMEDIATE")
+    try:
+        cur = await db.execute(
+            "SELECT dragon_uid, cooldown_until FROM resonance_crystal_slots WHERE user_id = ? AND slot_index = ?",
+            (user_id, sl_idx),
+        )
+        row = await cur.fetchone()
+        if row is None:
+            raise ValueError(f"Ô #{sl_idx} chưa có dữ liệu hồi chiêu.")
+        if row["dragon_uid"]:
+            raise ValueError(f"Ô #{sl_idx} đang có rồng cộng hưởng, không ở trạng thái hồi chiêu.")
+        if int(row["cooldown_until"] or 0) <= ts:
+            raise ValueError(f"Ô #{sl_idx} đã sẵn sàng gắn rồng mới, không cần xóa hồi chiêu!")
+
+        new_gems = await mutate_currency_in_tx(
+            db,
+            user_id,
+            "gems",
+            -RESONANCE_CLEAR_COOLDOWN_GEMS,
+            reason=f"resonance_clear_cd:s{sl_idx}",
+            ts=ts,
+        )
+        await db.execute(
+            "UPDATE resonance_crystal_slots SET cooldown_until = 0 WHERE user_id = ? AND slot_index = ?",
+            (user_id, sl_idx),
+        )
+        await db.execute("COMMIT")
+        return {
+            "slot_index": sl_idx,
+            "gems_spent": RESONANCE_CLEAR_COOLDOWN_GEMS,
+            "new_gems_balance": new_gems,
+        }
     except Exception:
         if db.in_transaction:
             await db.execute("ROLLBACK")

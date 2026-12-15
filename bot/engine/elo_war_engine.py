@@ -20,8 +20,15 @@ GUILD_DOMINANCE_FOOD_BONUS = 0.15
 GUILD_DOMINANCE_BOSS_DMG_BONUS = 0.10
 
 ENEMY_GUILD_WIN_COINS = 15
-BOUNTY_HIGH_ELO_WIN_COINS = 25   # Total +40 coins when slaying a higher-ELO enemy guild member!
-BOUNTY_ELO_SWING_MULT = 1.40     # +40% ELO gain & +40% ELO loss on enemy guild bounty!
+BOUNTY_ELO_DIFF = 150            # Phải chênh >= 150 ELO mới kích hoạt Bounty
+BOUNTY_HIGH_ELO_WIN_COINS = 15   # +15 Xu Vinh Quang khi hạ thành viên Bang đối thủ hơn >= 150 ELO (không nhân vào ELO)
+BOUNTY_ELO_SWING_MULT = 1.0      # Bỏ nhân x1.40 vào ELO
+DEFENSE_LOSS_RATIO = 0.60        # Người thủ thua chỉ mất 60% lượng ELO người công nhận
+DEFENSE_LOSS_MAX_ELO = 16        # Trần tối đa mất -16 ELO/trận khi phòng thủ thua
+ATTACK_LOSS_MIN_ELO = 14         # Chủ động đi công mà thua mất tối thiểu -14 ELO
+DEFENSE_WIN_MIN_ELO = 12         # Thủ thành công PvP nhận tối thiểu +12 ELO
+DEFENSE_WIN_COINS = 10           # +10 Xu Đấu Trường khi thủ thành công PvP
+DEFENSE_WIN_DAILY_COIN_CAP = 5   # Tối đa 5 lần nhận Xu thủ thành công mỗi ngày
 REVENGE_WIN_COINS = 20
 REVENGE_WINDOW_SEC = 86_400      # 24 hours
 
@@ -83,6 +90,56 @@ ARENA_SHOP_BY_ID: dict[str, ArenaShopItem] = {it.item_id: it for it in ARENA_SHO
 def vn_day_key(ts: int | None = None) -> str:
     dt = datetime.datetime.fromtimestamp(int(ts if ts is not None else time.time()), tz=VN_TZ)
     return dt.strftime("%Y-%m-%d")
+
+
+def vn_day_start_ts(ts: int | None = None) -> int:
+    dt = datetime.datetime.fromtimestamp(int(ts if ts is not None else time.time()), tz=VN_TZ)
+    start = dt.replace(hour=0, minute=0, second=0, microsecond=0)
+    return int(start.timestamp())
+
+
+def get_elo_production_modifier(elo: int) -> dict[str, Any]:
+    """Return Gold & Food production multiplier bonus/penalty based on Arena ELO milestones."""
+    e = int(elo)
+    if e >= 3000:
+        return {
+            "elo": e,
+            "bonus_pct": 0.10,
+            "pct_int": 10,
+            "tier": "glory_3000",
+            "label_vi": "🏆 Mốc ELO ≥3000: +10% Vàng & Trái Cây",
+        }
+    if e >= 2000:
+        return {
+            "elo": e,
+            "bonus_pct": 0.05,
+            "pct_int": 5,
+            "tier": "master_2000",
+            "label_vi": "⚔️ Mốc ELO ≥2000: +5% Vàng & Trái Cây",
+        }
+    if e < 300:
+        return {
+            "elo": e,
+            "bonus_pct": -0.10,
+            "pct_int": -10,
+            "tier": "penalty_300",
+            "label_vi": "🔻 ELO <300: Phạt -10% Vàng & Trái Cây",
+        }
+    if e < 500:
+        return {
+            "elo": e,
+            "bonus_pct": -0.05,
+            "pct_int": -5,
+            "tier": "penalty_500",
+            "label_vi": "⚠️ ELO <500: Phạt -5% Vàng & Trái Cây",
+        }
+    return {
+        "elo": e,
+        "bonus_pct": 0.0,
+        "pct_int": 0,
+        "tier": "neutral",
+        "label_vi": "",
+    }
 
 
 def tier_for_elo(elo: int) -> EloTierSpec:
@@ -231,7 +288,7 @@ async def get_elo_war_snapshot(
         for r in await e_cur.fetchall():
             uid = int(r["user_id"])
             elo_val = int(r["arena_elo"])
-            is_bounty = elo_val > my_elo
+            is_bounty = (elo_val - my_elo) >= BOUNTY_ELO_DIFF
             is_revenge = uid in revenge_ids
             bounty_targets.append(
                 {
@@ -266,12 +323,14 @@ async def get_elo_war_snapshot(
         for it in ARENA_SHOP_ITEMS
     ]
 
+    prod_mod = get_elo_production_modifier(my_elo)
     return {
         "day_key": day_key,
         "week_id": week_id,
         "arena_elo": my_elo,
         "arena_coins": my_coins,
         "elo_rank": my_rank,
+        "production_mod": prod_mod,
         "tier": {
             "tier_id": tier.tier_id,
             "name_vi": tier.name_vi,

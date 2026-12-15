@@ -633,6 +633,7 @@
           <button class="trade-pill active" data-pf="ALL" onclick="setPortalTradeFilter('ALL', this)">🔥 Tất Cả (<span id="pt-cnt-all">0</span>)</button>
           <button class="trade-pill" data-pf="DRAGON" onclick="setPortalTradeFilter('DRAGON', this)">🐉 Rồng (<span id="pt-cnt-dragon">0</span>)</button>
           <button class="trade-pill" data-pf="FOOD" onclick="setPortalTradeFilter('FOOD', this)">🍖 Trái Cây (<span id="pt-cnt-food">0</span>)</button>
+          <button class="trade-pill" data-pf="EQUIPMENT" onclick="setPortalTradeFilter('EQUIPMENT', this)">⚔️ Trang Bị (<span id="pt-cnt-equip">0</span>)</button>
           <button class="trade-pill" data-pf="ORB" onclick="setPortalTradeFilter('ORB', this)">🔮 Đổi Mảnh (<span id="pt-cnt-orb">0</span>)</button>
           <button id="pt-history-btn" class="trade-pill" onclick="togglePortalTradeHistory()">📜 Xem Lịch Sử</button>
           <button class="btn-sm sec" onclick="loadPortalTrades()">🔄 Làm Mới</button>
@@ -757,19 +758,20 @@
 <script src="/static/js/game_juice.js?v=5"></script>
 <script src="/static/js/portal_fx.js?v=10"></script>
 <script src="/static/js/portal_endgame.js?v=5"></script>
-<script src="/static/js/portal_big_update.js?v=6"></script>
-<script src="/static/js/portal_world.js?v=17"></script>
+<script src="/static/js/portal_big_update.js?v=7"></script>
+<script src="/static/js/portal_world.js?v=18"></script>
 <script src="/static/js/portal_auction.js?v=9"></script>
-<script src="/static/js/portal_progression.js?v=12"></script>
+<script src="/static/js/portal_equipment.js?v=1"></script>
+<script src="/static/js/portal_progression.js?v=14"></script>
 <script src="/static/js/card_battle_vfx.js?v=1"></script>
 <script src="/static/js/card_battle_ui.js?v=3"></script>
 <script src="/static/js/portal_deck_builder.js?v=2"></script>
 <script src="/static/js/portal_live_pro.js?v=1"></script>
-<script src="/static/js/portal_combat.js?v=20"></script>
+<script src="/static/js/portal_combat.js?v=21"></script>
 <script src="/static/js/portal_campaign.js?v=3"></script>
 <script src="/static/js/portal_social.js?v=11"></script>
 <script src="/static/js/portal_guild.js?v=3"></script>
-<script src="/static/js/portal_trade.js?v=9"></script>
+<script src="/static/js/portal_trade.js?v=10"></script>
 <script src="/static/js/portal_live_dragon.js?v=9"></script>
 <script>
 (function () {
@@ -796,6 +798,13 @@
     }
     return origFetch(input, opts);
   };
+  try {
+    Object.defineProperty(window, 'fetch', {
+      value: window.fetch,
+      writable: false,
+      configurable: false,
+    });
+  } catch (_) {}
 })();
 
 let ALL_DRAGONS = [];

@@ -184,8 +184,14 @@ async def test_portal_arena_bot_no_elo_or_race_but_pvp_counts(tmp_path: Path):
     try:
         await ensure_player(db, p1, "HeroP1", now=ts)
         await ensure_player(db, p2, "RivalP2", now=ts)
-        # Boost P1 dragons to Heroic Lv.40 (5 stars) so P1 beats both Bot Arena and RivalP2 deterministically
-        await db.execute("UPDATE player_dragons SET species_id = '056', level = 40, stars = 5 WHERE user_id = ?", (p1,))
+        # Boost P1 starter dragons ('001'/'004', legal in ALL weekly rules!) to Lv.40 5★ + Max Tempering (without seeding dragon_ranks!) so P1 beats both Bot Arena and RivalP2 deterministically
+        await db.execute("UPDATE player_dragons SET level = 40, stars = 5, shiny_awakened = 1 WHERE user_id = ?", (p1,))
+        p1_uids = [r["dragon_uid"] for r in await (await db.execute("SELECT dragon_uid FROM player_dragons WHERE user_id = ?", (p1,))).fetchall()]
+        for duid in p1_uids:
+            await db.execute(
+                "INSERT INTO dragon_tempering (dragon_uid, hp_lv, atk_lv, spd_lv, crit_lv, updated_at) VALUES (?, 20, 20, 20, 20, ?)",
+                (duid, ts),
+            )
         race = await start_heroic_race(db, season_no=1, heroic_species_id="056", duration_days=7, now=ts)
         # Advance P1 to Lap 1 Node 4 (win_arena task)
         await db.execute(

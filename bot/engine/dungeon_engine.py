@@ -10,6 +10,7 @@ from bot.engine.arena_rules import RULES_BY_ID, get_current_week_info
 from bot.engine.battle_engine import BattleState, create_battle
 from bot.engine.catalog import GameCatalog
 from bot.engine.economy import mutate_currency_in_tx
+from bot.engine.equipment_engine import EQUIP_SLOT_ORDER, grant_equipment_in_tx, grant_equipment_materials_in_tx
 from bot.engine.empower_engine import grant_orbs_in_tx
 from bot.engine.endgame_engine import get_prosperity_combat_gold_mult
 from bot.engine.vip_engine import apply_vip_reward, get_player_vip_level
@@ -220,6 +221,15 @@ async def claim_dungeon_stage_victory(
                 (stage.golden_nets_reward, ts, user_id),
             )
 
+        drop_stones = 2 + (2 if stage_no >= 5 else 0)
+        await grant_equipment_materials_in_tx(db, user_id, enhance_stones=drop_stones, now=ts)
+        dropped_equip = None
+        if stage_no >= 5 or random.random() < 0.35:
+            drop_rar = "BLUE" if stage_no >= 6 else "GREEN"
+            dropped_equip = await grant_equipment_in_tx(
+                db, user_id, random.choice(EQUIP_SLOT_ORDER), drop_rar, now=ts
+            )
+
         await db.execute("COMMIT")
         return {
             "already_cleared": False,
@@ -236,6 +246,8 @@ async def claim_dungeon_stage_victory(
             "orb_amount": stage.orb_amount,
             "breed_stones_reward": stage.breed_stones_reward,
             "golden_nets_reward": stage.golden_nets_reward,
+            "drop_enhance_stones": drop_stones,
+            "dropped_equip": dropped_equip,
             "wing_completed": stage_no >= len(wing.stages),
         }
     except Exception:

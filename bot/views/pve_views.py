@@ -18,7 +18,7 @@ from bot.engine.dungeon_engine import (
     claim_dungeon_stage_victory,
     get_dungeon_overview,
 )
-from bot.engine.economy import ensure_player
+from bot.engine.economy import InsufficientFundsError, ensure_player
 from bot.engine.perk_rank_engine import record_dragon_kills
 from bot.engine.quest_engine import format_quest_credit_note, record_quest_action
 from bot.engine.team_engine import get_player_team, resolve_battle_team
@@ -27,7 +27,9 @@ from bot.engine.world_boss_engine import (
     CLEAR_REWARD_GOLD,
     CLEAR_REWARD_ORBS,
     RANK_BONUSES,
+    WORLD_BOSS_EXTRA_ATTEMPT_GEMS,
     attack_world_boss,
+    buy_world_boss_attempt,
     claim_world_boss_clear_reward,
     claim_world_boss_milestone,
     get_world_boss_snapshot,
@@ -450,6 +452,8 @@ class WorldBossView(discord.ui.View):
         bar1_cleared = defeated or bars_broken >= 1
         self.btn_attack.disabled = defeated
         self.btn_claim.disabled = not bar1_cleared
+        if hasattr(self, "btn_buy_attempt"):
+            self.btn_buy_attempt.disabled = defeated
 
     async def _refresh_board(self, interaction: discord.Interaction, user_id: int, username: str) -> dict[str, Any]:
         snap = await get_world_boss_snapshot(self.bot.db, self.bot.catalog, user_id)
@@ -603,3 +607,26 @@ class WorldBossView(discord.ui.View):
         await interaction.response.defer()
         await ensure_player(self.bot.db, interaction.user.id, interaction.user.display_name)
         await self._refresh_board(interaction, interaction.user.id, interaction.user.display_name)
+
+    @discord.ui.button(
+        label=f"Mua Lượt ({WORLD_BOSS_EXTRA_ATTEMPT_GEMS}💎)",
+        emoji="➕",
+        style=discord.ButtonStyle.primary,
+        row=1,
+    )
+    async def btn_buy_attempt(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        await interaction.response.defer(ephemeral=True)
+        uid = interaction.user.id
+        uname = interaction.user.display_name
+        await ensure_player(self.bot.db, uid, uname)
+        try:
+            res = await buy_world_boss_attempt(self.bot.db, self.bot.catalog, uid)
+        except (ValueError, InsufficientFundsError) as exc:
+            await interaction.followup.send(f"⚠️ {exc}", ephemeral=True)
+            return
+        await self._refresh_board(interaction, uid, uname)
+        await interaction.followup.send(
+            f"⚔️ Đã mua thêm **+1 lượt đánh Boss Thế Giới** (`-{res['gems_spent']} 💎` | Còn `{res['new_gems_balance']:,} 💎`)!\n"
+            f"• Lượt đánh hôm nay: **{res['attacks_left']}/{res['attacks_max']}** (đã mua {res['extra_bought']}/{res['extra_max']} lượt thêm).",
+            ephemeral=True,
+        )

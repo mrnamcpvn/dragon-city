@@ -20,6 +20,7 @@ from bot.engine.catalog import RARITY_META
 from bot.engine.collection_engine import get_player_collections_status
 from bot.engine.dragon_engine import list_player_dragons, resolve_player_dragon
 from bot.engine.economy import ensure_player, player_exists
+from bot.engine.equipment_engine import get_equipment_inventory
 from bot.engine.hub_engine import get_player_hub_snapshot
 from bot.engine.inventory_engine import get_player_inventory_snapshot
 from bot.engine.perk_rank_engine import get_player_perks
@@ -30,6 +31,7 @@ from bot.views.alliance_views import (
     build_alliance_hub_embed,
     build_alliance_room_embed,
 )
+from bot.views.equipment_views import EquipmentHubView, build_equipment_hub_embed
 from bot.views.hub_quest_views import (
     PlayerHubView,
     QuestHubView,
@@ -307,6 +309,26 @@ class ProgressionCog(commands.Cog):
         )
         emb.set_footer(text="Tin nhắn chỉ mình bạn thấy — không chia sẻ mã này cho người khác!")
         await interaction.followup.send(embed=emb, ephemeral=True)
+
+    @app_commands.command(
+        name="trangbi",
+        description="Mở Xưởng Trang Bị Rồng: Đúc đồ, Cường hóa +15, Ghép 3→1 và mặc cho rồng!",
+    )
+    @app_commands.describe(rong="Chọn rồng để mặc/tháo trang bị trực tiếp (tùy chọn)")
+    @app_commands.autocomplete(rong=_dragon_autocomplete)
+    async def cmd_equipment(self, interaction: discord.Interaction, rong: str | None = None) -> None:
+        await interaction.response.defer()
+        await ensure_player(self.bot.db, interaction.user.id, interaction.user.display_name)
+        dragon = None
+        if rong:
+            dragon = await resolve_player_dragon(self.bot.db, self.bot.catalog, interaction.user.id, rong)
+            if dragon is None:
+                await interaction.followup.send("❌ Không tìm thấy rồng đó trong Chuồng Rồng của bạn.", ephemeral=True)
+                return
+        inv = await get_equipment_inventory(self.bot.db, interaction.user.id)
+        view = EquipmentHubView(self.bot, interaction.user.id, interaction.user.display_name, inv, dragon=dragon)
+        emb = build_equipment_hub_embed(interaction.user.display_name, inv, dragon=dragon, selected_uid=view.selected_uid)
+        await interaction.followup.send(embed=emb, view=view)
 
 
 async def setup(bot: "DragonRealmBot") -> None:

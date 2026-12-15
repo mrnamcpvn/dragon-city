@@ -35,6 +35,7 @@ from bot.engine.quest_engine import record_quest_action
 from bot.engine.race_engine import record_race_action
 from bot.engine.resonance_engine import (
     assign_resonance_slot,
+    clear_resonance_slot_cooldown,
     get_resonance_crystal_snapshot,
     remove_resonance_slot,
     unlock_resonance_slot,
@@ -50,6 +51,7 @@ from bot.engine.world_boss_engine import (
     WORLD_BOSS_COOLDOWN_SEC,
     WORLD_BOSS_DAILY_ATTEMPTS,
     WORLD_BOSS_ULTIMATE_TURNS,
+    buy_world_boss_attempt,
     claim_world_boss_milestone,
     commit_world_boss_damage,
     create_boss_raid_context,
@@ -229,7 +231,27 @@ async def api_portal_resonance_remove(request: Request) -> JSONResponse:
         await db.close()
 
 
-# ==================== 3. WORLD BOSS MILESTONES & INTERACTIVE BREAK-GAUGE TCG ====================
+@router.post("/api/portal/me/resonance/clear_cooldown")
+async def api_portal_resonance_clear_cooldown(request: Request) -> JSONResponse:
+    uid = _get_player_user_id(request)
+    if uid is None:
+        return _unauth_json()
+    body = await request.json()
+    slot_index = int(body.get("slot_index", 0))
+    db = await open_db(_db_path(request))
+    try:
+        res = await clear_resonance_slot_cooldown(db, uid, slot_index, now=int(time.time()))
+        return JSONResponse(
+            {
+                "ok": True,
+                "result": res,
+                "message": f"⚡ Đã xóa hồi chiêu Ô #{res['slot_index']} (-{res['gems_spent']} 💎)! Có thể gắn rồng mới ngay.",
+            }
+        )
+    except (ValueError, InsufficientFundsError) as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+    finally:
+        await db.close()
 
 
 @dataclass
@@ -327,6 +349,28 @@ async def api_portal_boss_claim_milestone(request: Request) -> JSONResponse:
         await db.close()
 
 
+@router.post("/api/portal/me/boss/buy_attempt")
+async def api_portal_boss_buy_attempt(request: Request) -> JSONResponse:
+    uid = _get_player_user_id(request)
+    if uid is None:
+        return _unauth_json()
+    catalog = load_catalog(settings.data_dir, active_phase=4)
+    db = await open_db(_db_path(request))
+    try:
+        res = await buy_world_boss_attempt(db, catalog, uid, now=int(time.time()))
+        return JSONResponse(
+            {
+                "ok": True,
+                "result": res,
+                "message": f"⚔️ Đã mua thêm +1 lượt đánh Boss Thế Giới (-{res['gems_spent']} 💎 • Còn {res['attacks_left']}/{res['attacks_max']} lượt)!",
+            }
+        )
+    except (ValueError, InsufficientFundsError) as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+    finally:
+        await db.close()
+
+
 @router.post("/api/portal/me/boss/card_battle/start")
 async def api_portal_boss_card_start(request: Request) -> JSONResponse:
     uid = _get_player_user_id(request)
@@ -348,14 +392,15 @@ async def api_portal_boss_card_start(request: Request) -> JSONResponse:
 
         # Pre-check daily attempts & cooldown before opening interactive tabletop
         a_cur = await db.execute(
-            "SELECT attacks_used, last_hit_at FROM world_boss_attacks WHERE boss_id = ? AND user_id = ?",
+            "SELECT attacks_used, extra_attempts_bought, last_hit_at FROM world_boss_attacks WHERE boss_id = ? AND user_id = ?",
             (int(boss["boss_id"]), uid),
         )
         arow = await a_cur.fetchone()
         used = int(arow["attacks_used"]) if arow else 0
+        extra_bought = int(arow["extra_attempts_bought"] or 0) if arow else 0
         last_hit = int(arow["last_hit_at"]) if arow else 0
         vip_lv = await get_player_vip_level(db, uid)
-        max_att = WORLD_BOSS_DAILY_ATTEMPTS + get_vip_spec(vip_lv).extra_boss_attempts
+        max_att = WORLD_BOSS_DAILY_ATTEMPTS + get_vip_spec(vip_lv).extra_boss_attempts + extra_bought
         if used >= max_att:
             return JSONResponse({"ok": False, "error": f"Bạn đã dùng hết {max_att}/{max_att} lượt đánh Boss hôm nay!"}, status_code=400)
         if last_hit > 0 and (ts - last_hit) < WORLD_BOSS_COOLDOWN_SEC:

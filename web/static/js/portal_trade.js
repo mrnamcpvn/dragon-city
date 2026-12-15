@@ -87,10 +87,16 @@
          </div>`
       : '';
 
+    const sellableEquip = ((window.__EQUIP_CACHE && window.__EQUIP_CACHE.items) || [])
+      .filter(e => !e.equipped_dragon_uid && !e.is_listed && !e.trade_locked);
+    const eqOpts = sellableEquip.length
+      ? sellableEquip.map(e => `<option value="${esc(e.equip_uid)}">${esc(e.slot_emoji || '⚔️')} ${esc(e.title_vi)} (CP ~${fmtNum(e.power_score || 0)})</option>`).join('')
+      : `<option value="">-- Không có trang bị có thể bán (chưa khóa / chưa mặc) --</option>`;
+
     box.innerHTML = `
       <div style="font-size:12.5px; color:#86efac; margin-bottom:10px;">
         👤 Đang giao dịch: <strong>${esc(p.username)}</strong> • 🪙 <strong>${fmtNum(p.gold)}</strong> • 🍖 <strong>${fmtNum(p.food)}</strong> • 💎 <strong>${fmtNum(p.gems)}</strong>
-        <span style="color:#94a3b8;"> • Phí đăng tin: <strong>${fmtNum(feeGold)} 🪙</strong> • Thuế sàn rồng/trái cây/mảnh: <strong>10%</strong> (VIP 3+: <strong>5%</strong>)</span>
+        <span style="color:#94a3b8;"> • Phí đăng tin: <strong>${fmtNum(feeGold)} 🪙</strong> • Thuế sàn rồng/trái cây/mảnh/trang bị: <strong>10%</strong> (VIP 3+: <strong>5%</strong>)</span>
       </div>
       <div class="trade-form-grid">
         <div class="trade-form-box">
@@ -133,11 +139,28 @@
             <button class="btn-sm" style="white-space:nowrap; flex:0 0 auto; background:linear-gradient(90deg,#6366f1,#06b6d4); color:#fff;" onclick="portalCreateOrbTrade(this)">Tạo Lệnh</button>
           </div>
         </div>
+
+        <div class="trade-form-box" style="border-color:rgba(245,158,11,0.32);">
+          <strong style="color:#fbbf24; font-size:13.5px;">⚔️ Đăng Bán Trang Bị (Trade 1 Lần)</strong>
+          <select id="pt-sell-equip-uid">${eqOpts}</select>
+          <div style="display:flex; gap:6px; margin-top:6px; align-items:center;">
+            <select id="pt-sell-equip-curr" style="margin-top:0; width:96px; flex:0 0 96px;">
+              <option value="gold">🪙 Vàng</option>
+              <option value="gems">💎 Gems</option>
+            </select>
+            <input id="pt-sell-equip-price" type="number" min="1" placeholder="Giá bán" value="5000" style="margin-top:0; flex:1 1 80px; min-width:0;">
+            <button class="btn-sm" style="white-space:nowrap; flex:0 0 auto;" onclick="portalSellEquipment(this)">Đăng Bán</button>
+          </div>
+          <div style="font-size:11px;color:#94a3b8;margin-top:4px;">🔒 Trang bị sau khi mua sẽ bị khóa vĩnh viễn (chống đầu cơ).</div>
+        </div>
       </div>`;
   };
 
   window.loadPortalTrades = async function loadPortalTrades() {
     renderPortalSellForms();
+    if (window.ME_DATA && window.ME_DATA.logged_in && !window.__EQUIP_CACHE && typeof window.loadPortalEquipment === 'function') {
+      window.loadPortalEquipment().then(() => renderPortalSellForms());
+    }
     const q = PORTAL_TRADE_HISTORY ? '?include_history=1' : '';
     const res = await apiJson(`/api/portal/trades${q}`);
     if (res.ok) {
@@ -156,6 +179,7 @@
     const elAll = document.getElementById('pt-cnt-all'); if (elAll) elAll.textContent = String(openAll);
     const elDr = document.getElementById('pt-cnt-dragon'); if (elDr) elDr.textContent = String(snap.open_dragon_count || 0);
     const elFd = document.getElementById('pt-cnt-food'); if (elFd) elFd.textContent = String(snap.open_food_count || 0);
+    const elEq = document.getElementById('pt-cnt-equip'); if (elEq) elEq.textContent = String(snap.open_equipment_count || 0);
     const elOb = document.getElementById('pt-cnt-orb'); if (elOb) elOb.textContent = String(snap.open_orb_count || 0);
 
     const me = window.ME_DATA;
@@ -164,11 +188,12 @@
     for (const m of (snap.market_listings || [])) {
       if (PORTAL_TRADE_FILTER === 'DRAGON' && m.item_type !== 'DRAGON') continue;
       if (PORTAL_TRADE_FILTER === 'FOOD' && m.item_type !== 'FOOD') continue;
+      if (PORTAL_TRADE_FILTER === 'EQUIPMENT' && m.item_type !== 'EQUIPMENT') continue;
       if (PORTAL_TRADE_FILTER === 'ORB') continue;
       rows.push({ kind: 'market', ts: m.created_at, statusOrder: m.status === 'OPEN' ? 0 : 1, data: m });
     }
     for (const o of (snap.orb_trades || [])) {
-      if (PORTAL_TRADE_FILTER === 'DRAGON' || PORTAL_TRADE_FILTER === 'FOOD') continue;
+      if (PORTAL_TRADE_FILTER === 'DRAGON' || PORTAL_TRADE_FILTER === 'FOOD' || PORTAL_TRADE_FILTER === 'EQUIPMENT') continue;
       rows.push({ kind: 'orb', ts: o.created_at, statusOrder: o.status === 'OPEN' ? 0 : 1, data: o });
     }
     rows.sort((a, b) => (a.statusOrder - b.statusOrder) || (b.ts - a.ts));
@@ -188,7 +213,9 @@
       if (item.kind === 'market') {
         const m = item.data;
         const isDr = m.item_type === 'DRAGON';
-        const col = isDr ? (m.rarity_color || '#f59e0b') : '#4ade80';
+        const isEq = m.item_type === 'EQUIPMENT';
+        const eq = m.equipment || {};
+        const col = (isDr || isEq) ? (m.rarity_color || '#f59e0b') : '#4ade80';
         const sellerIdStr = String(m.seller_id_str || m.seller_id || '');
         const sellerBtn = sellerIdStr
           ? `<button type="button" class="player-link-btn" style="font-size:12px;color:#cbd5e1;" onclick="openPlayerProfile('${esc(sellerIdStr)}')">👤 ${esc(m.seller_name)}</button>`
@@ -205,15 +232,19 @@
           <div class="mkt-card ${m.status !== 'OPEN' ? 'closed' : ''}" style="--mkt-col:${esc(col)};">
             <div>
               <div class="mkt-card-top">
-                <span style="font-weight:900;color:${esc(col)};">${isDr ? '🐉 Rồng' : '🍖 Trái Cây'} <code style="color:#94a3b8;">#${m.listing_id}</code></span>
+                <span style="font-weight:900;color:${esc(col)};">${isDr ? '🐉 Rồng' : (isEq ? '⚔️ Trang Bị' : '🍖 Trái Cây')} <code style="color:#94a3b8;">#${m.listing_id}</code></span>
                 ${statusPill(m.status)}
               </div>
               <div class="mkt-card-stage" style="margin-top:8px;">
                 ${isDr && m.sprite
                   ? `<img src="${esc(m.sprite)}" alt="${esc(m.title)}">`
-                  : `<div style="width:56px;height:56px;display:flex;align-items:center;justify-content:center;font-size:34px;flex-shrink:0;">🍖</div>`}
+                  : isEq
+                    ? `<div style="width:56px;height:56px;display:flex;align-items:center;justify-content:center;font-size:32px;flex-shrink:0;border-radius:12px;background:rgba(15,23,42,0.7);border:1px solid ${esc(col)}55;">${esc(eq.slot_emoji || '⚔️')}</div>`
+                    : `<div style="width:56px;height:56px;display:flex;align-items:center;justify-content:center;font-size:34px;flex-shrink:0;">🍖</div>`}
                 <div style="min-width:0;">
                   <div style="font-family:var(--font-display);font-size:14.5px;font-weight:700;color:#fff;line-height:1.25;">${esc(m.title)}</div>
+                  ${isEq && eq.substats_text ? `<div style="font-size:11px;color:#cbd5e1;margin-top:3px;">${esc(eq.substats_text)}</div>` : ''}
+                  ${isEq ? `<div style="font-size:10.5px;color:#fbbf24;margin-top:2px;">🔒 Sẽ khóa sau khi mua</div>` : ''}
                   <div style="margin-top:4px;">${sellerBtn}</div>
                   <div style="font-size:10.5px;color:#64748b;margin-top:2px;">🕒 ${esc(m.created_at_str)}</div>
                 </div>
@@ -354,6 +385,23 @@
     });
     if (!res.ok) { showPortalTradeToast(res.error || 'Đăng bán thất bại!', false); return; }
     burst(btn, '🍖', 10);
+    showPortalTradeToast(res.message, true);
+    await refreshAfterTradeAction();
+  };
+
+  window.portalSellEquipment = async function portalSellEquipment(btn) {
+    const equip_uid = (document.getElementById('pt-sell-equip-uid') || {}).value || '';
+    if (!equip_uid) { showPortalTradeToast('Chưa chọn trang bị hợp lệ!', false); return; }
+    const currency = (document.getElementById('pt-sell-equip-curr') || {}).value || 'gold';
+    const price = Number((document.getElementById('pt-sell-equip-price') || {}).value || 0);
+    const res = await apiJson('/api/portal/trades/market/sell_equipment', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ equip_uid, currency, price }),
+    });
+    if (!res.ok) { showPortalTradeToast(res.error || 'Đăng bán trang bị thất bại!', false); return; }
+    if (typeof window.loadPortalEquipment === 'function') await window.loadPortalEquipment();
+    burst(btn, '⚔️', 10);
     showPortalTradeToast(res.message, true);
     await refreshAfterTradeAction();
   };

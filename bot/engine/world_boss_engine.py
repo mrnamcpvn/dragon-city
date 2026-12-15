@@ -18,6 +18,12 @@ from bot.engine.battle_engine import (
 from bot.engine.catalog import GameCatalog, calc_stats
 from bot.engine.economy import mutate_currency_in_tx
 from bot.engine.elo_war_engine import get_guild_elo_dominance_bonus
+from bot.engine.equipment_engine import (
+    EQUIP_SLOT_ORDER,
+    get_dragons_equipment_map,
+    grant_equipment_in_tx,
+    grant_equipment_materials_in_tx,
+)
 from bot.engine.guild_tech_engine import get_player_guild_bonuses
 from bot.engine.empower_engine import grant_orbs_in_tx
 from bot.engine.endgame_engine import (
@@ -36,6 +42,8 @@ from bot.engine.vip_engine import apply_vip_reward, get_player_vip_level, get_vi
 VN_TZ = datetime.timezone(datetime.timedelta(hours=7))
 
 WORLD_BOSS_DAILY_ATTEMPTS = 3         # 3 lượt đánh Boss mỗi ngày / người
+WORLD_BOSS_EXTRA_ATTEMPT_GEMS = 40    # 40 Gems để mua thêm 1 lượt đánh Boss Thế Giới
+WORLD_BOSS_MAX_EXTRA_ATTEMPTS = 2     # Tối đa mua thêm 2 lượt/ngày
 WORLD_BOSS_COOLDOWN_SEC = 45          # 45s giãn cách chống double-click
 WORLD_BOSS_MIN_HP = 140_000           # Sàn HP cho server giai đoạn đầu
 WORLD_BOSS_MAX_HP_CAP = 25_000_000    # Trần HP cho server endgame Lv.50 Rank 55 + Tempering
@@ -182,12 +190,13 @@ async def compute_dynamic_boss_scaling(
     - Keeps early-game servers (Lv.5-15) achievable (~140k-250k HP, Lv.16-20).
     - Scales all the way up to 25,000,000 HP per bar for endgame Lv.50 Rank 55 servers!
     """
-    cur = await db.execute("SELECT dragon_uid, user_id, species_id, level, stars FROM player_dragons")
+    cur = await db.execute("SELECT dragon_uid, user_id, species_id, level, stars, shiny_awakened FROM player_dragons")
     rows = await cur.fetchall()
     if not rows:
         return WORLD_BOSS_LEVEL, WORLD_BOSS_MAX_HP
 
     rp_map = await get_dragons_rank_perk_map(db, [str(r["dragon_uid"]) for r in rows])
+    equip_map = await get_dragons_equipment_map(db, [str(r["dragon_uid"]) for r in rows])
     shrines_by_user = await get_players_shrines_map(db, [int(r["user_id"]) for r in rows])
 
     by_user: dict[int, list[tuple[float, int]]] = {}
@@ -200,6 +209,7 @@ async def compute_dynamic_boss_scaling(
         lv = int(r["level"])
         st = int(r["stars"])
         rp = rp_map.get(duid, {"kills": 0, "unlocked_tier": 1, "perks": [], "tempering": {}})
+        eq_bon = equip_map.get(duid, {}).get("bonuses", {})
         shrine_bonus = calc_dragon_shrine_bonus(sp.elements, shrines_by_user.get(uid))
         eff_stats = apply_rank_and_perk_stats(
             calc_stats(sp, level=lv, stars=st),
@@ -208,8 +218,10 @@ async def compute_dynamic_boss_scaling(
             unlocked_tier=rp.get("unlocked_tier", 1),
             tempering=rp.get("tempering"),
             shrine_bonus_pct=shrine_bonus,
+            shiny_awakened=bool(r["shiny_awakened"] or 0),
+            equip_bonuses=eq_bon,
         )
-        crit_pct = extract_crit_chance_pct(rp.get("tempering"))
+        crit_pct = extract_crit_chance_pct(rp.get("tempering")) + float(eq_bon.get("crit_pct", 0.0) or 0.0)
         eff_atk = float(eff_stats["atk"]) * (1.0 + crit_pct * 0.50)
         by_user.setdefault(uid, []).append((eff_atk, lv))
 
@@ -320,11 +332,18 @@ async def get_world_boss_snapshot(
     me = next((r for r in lb if int(r["user_id"]) == user_id), None)
     if me is None:
         m_cur = await db.execute(
-            "SELECT total_damage, attacks_used, last_hit_at, claimed_clear FROM world_boss_attacks WHERE boss_id = ? AND user_id = ?",
+            "SELECT total_damage, attacks_used, extra_attempts_bought, last_hit_at, claimed_clear FROM world_boss_attacks WHERE boss_id = ? AND user_id = ?",
             (boss_id, user_id),
         )
         mrow = await m_cur.fetchone()
-        me = dict(mrow) if mrow is not None else {"total_damage": 0, "attacks_used": 0, "last_hit_at": 0, "claimed_clear": 0}
+        me = dict(mrow) if mrow is not None else {"total_damage": 0, "attacks_used": 0, "extra_attempts_bought": 0, "last_hit_at": 0, "claimed_clear": 0}
+    else:
+        ex_cur = await db.execute(
+            "SELECT extra_attempts_bought FROM world_boss_attacks WHERE boss_id = ? AND user_id = ?",
+            (boss_id, user_id),
+        )
+        ex_row = await ex_cur.fetchone()
+        me["extra_attempts_bought"] = int(ex_row["extra_attempts_bought"] or 0) if ex_row is not None else 0
 
     killer_name = None
     if boss["killer_id"] is not None:
@@ -339,7 +358,8 @@ async def get_world_boss_snapshot(
     claimed_ms = {str(r["milestone_key"]) for r in await cl_cur.fetchall()}
 
     vip_lv = await get_player_vip_level(db, user_id)
-    max_attempts = WORLD_BOSS_DAILY_ATTEMPTS + get_vip_spec(vip_lv).extra_boss_attempts
+    extra_bought = int(me.get("extra_attempts_bought") or 0)
+    max_attempts = WORLD_BOSS_DAILY_ATTEMPTS + get_vip_spec(vip_lv).extra_boss_attempts + extra_bought
     attacks_used = int(me["attacks_used"])
     last_hit = int(me["last_hit_at"])
     cd_left = max(0, WORLD_BOSS_COOLDOWN_SEC - (ts - last_hit)) if last_hit > 0 else 0
@@ -372,6 +392,10 @@ async def get_world_boss_snapshot(
         "attacks_used": attacks_used,
         "attacks_max": max_attempts,
         "attacks_left": max(0, max_attempts - attacks_used),
+        "extra_attempts_bought": extra_bought,
+        "extra_attempts_max": WORLD_BOSS_MAX_EXTRA_ATTEMPTS,
+        "extra_attempt_gems": WORLD_BOSS_EXTRA_ATTEMPT_GEMS,
+        "can_buy_attempt": boss["status"] == "ACTIVE" and extra_bought < WORLD_BOSS_MAX_EXTRA_ATTEMPTS,
         "cooldown_left_sec": cd_left,
         "can_claim_clear": can_claim,
         "claimed_clear": bool(me["claimed_clear"]),
@@ -602,15 +626,16 @@ async def commit_world_boss_damage(
             raise ValueError("🏆 Boss Thế Giới hôm nay đã kết thúc! Hãy nhận quà hoặc chờ 00:00 ngày mai.")
 
         a_cur = await db.execute(
-            "SELECT total_damage, attacks_used, last_hit_at FROM world_boss_attacks WHERE boss_id = ? AND user_id = ?",
+            "SELECT total_damage, attacks_used, extra_attempts_bought, last_hit_at FROM world_boss_attacks WHERE boss_id = ? AND user_id = ?",
             (boss_id, user_id),
         )
         arow = await a_cur.fetchone()
         used = int(arow["attacks_used"]) if arow is not None else 0
+        extra_bought = int(arow["extra_attempts_bought"] or 0) if arow is not None else 0
         last_hit = int(arow["last_hit_at"]) if arow is not None else 0
 
         vip_lv = await get_player_vip_level(db, user_id)
-        max_attempts = WORLD_BOSS_DAILY_ATTEMPTS + get_vip_spec(vip_lv).extra_boss_attempts
+        max_attempts = WORLD_BOSS_DAILY_ATTEMPTS + get_vip_spec(vip_lv).extra_boss_attempts + extra_bought
         if used >= max_attempts:
             raise ValueError(f"⚔️ Bạn đã dùng hết **{max_attempts}/{max_attempts} lượt đánh Boss hôm nay**!")
         if last_hit > 0 and (ts - last_hit) < WORLD_BOSS_COOLDOWN_SEC:
@@ -669,6 +694,15 @@ async def commit_world_boss_damage(
         await mutate_currency_in_tx(db, user_id, "gold", hit_gold, reason=f"wb_hit:{boss_id}:#{used+1}", ts=ts)
         await mutate_currency_in_tx(db, user_id, "food", hit_food, reason=f"wb_hit:{boss_id}:#{used+1}", ts=ts)
 
+        drop_stones = 3 + min(4, bars_broken_this_hit * 2)
+        await grant_equipment_materials_in_tx(db, user_id, enhance_stones=drop_stones, now=ts)
+        dropped_equip = None
+        if bars_broken_this_hit > 0 or random.random() < 0.35:
+            drop_rar = "BLUE" if (bars_broken_this_hit > 0 or random.random() < 0.25) else "GREEN"
+            dropped_equip = await grant_equipment_in_tx(
+                db, user_id, random.choice(EQUIP_SLOT_ORDER), drop_rar, now=ts
+            )
+
         boss_sid = str(boss["species_id"])
         await db.execute("COMMIT")
 
@@ -692,6 +726,8 @@ async def commit_world_boss_damage(
             "killed": bars_broken_this_hit > 0,
             "hit_gold": hit_gold,
             "hit_food": hit_food,
+            "drop_enhance_stones": drop_stones,
+            "dropped_equip": dropped_equip,
             "last_hit_gems": LAST_HIT_BONUS_GEMS,
             "last_hit_orbs": LAST_HIT_BONUS_ORBS,
             "last_hit_gold": LAST_HIT_BONUS_GOLD,
@@ -913,6 +949,73 @@ async def claim_world_boss_milestone(
             "boss_orbs": boss_orbs,
             "joker_rarity": joker_rarity,
             "joker_qty": joker_qty,
+        }
+    except Exception:
+        if db.in_transaction:
+            await db.execute("ROLLBACK")
+        raise
+
+
+async def buy_world_boss_attempt(
+    db: aiosqlite.Connection,
+    catalog: GameCatalog,
+    user_id: int,
+    now: int | None = None,
+) -> dict[str, Any]:
+    """Spend 40 Gems to buy +1 World Boss attack attempt today (max 2 extra attempts/day)."""
+    ts = int(now if now is not None else time.time())
+    boss_init = await ensure_daily_world_boss(db, catalog, now=ts)
+    boss_id = int(boss_init["boss_id"])
+
+    await db.execute("BEGIN IMMEDIATE")
+    try:
+        b_cur = await db.execute("SELECT status FROM world_bosses WHERE boss_id = ?", (boss_id,))
+        boss = await b_cur.fetchone()
+        if boss is None or boss["status"] != "ACTIVE":
+            raise ValueError("🏆 Boss Thế Giới hôm nay đã kết thúc, không thể mua thêm lượt!")
+
+        a_cur = await db.execute(
+            "SELECT attacks_used, extra_attempts_bought FROM world_boss_attacks WHERE boss_id = ? AND user_id = ?",
+            (boss_id, user_id),
+        )
+        arow = await a_cur.fetchone()
+        used = int(arow["attacks_used"]) if arow is not None else 0
+        extra_bought = int(arow["extra_attempts_bought"] or 0) if arow is not None else 0
+        if extra_bought >= WORLD_BOSS_MAX_EXTRA_ATTEMPTS:
+            raise ValueError(
+                f"⚔️ Bạn đã mua tối đa **{WORLD_BOSS_MAX_EXTRA_ATTEMPTS}/{WORLD_BOSS_MAX_EXTRA_ATTEMPTS} lượt Boss thêm** hôm nay!"
+            )
+
+        new_extra = extra_bought + 1
+        new_gems = await mutate_currency_in_tx(
+            db,
+            user_id,
+            "gems",
+            -WORLD_BOSS_EXTRA_ATTEMPT_GEMS,
+            reason=f"wb_buy_attempt:{boss_id}:#{new_extra}",
+            ts=ts,
+        )
+        await db.execute(
+            """
+            INSERT INTO world_boss_attacks (boss_id, user_id, total_damage, attacks_used, extra_attempts_bought, last_hit_at, claimed_clear)
+            VALUES (?, ?, 0, 0, 1, 0, 0)
+            ON CONFLICT(boss_id, user_id) DO UPDATE SET
+                extra_attempts_bought = extra_attempts_bought + 1
+            """,
+            (boss_id, user_id),
+        )
+        vip_lv = await get_player_vip_level(db, user_id)
+        max_attempts = WORLD_BOSS_DAILY_ATTEMPTS + get_vip_spec(vip_lv).extra_boss_attempts + new_extra
+        await db.execute("COMMIT")
+        return {
+            "boss_id": boss_id,
+            "extra_bought": new_extra,
+            "extra_max": WORLD_BOSS_MAX_EXTRA_ATTEMPTS,
+            "attacks_used": used,
+            "attacks_max": max_attempts,
+            "attacks_left": max(0, max_attempts - used),
+            "gems_spent": WORLD_BOSS_EXTRA_ATTEMPT_GEMS,
+            "new_gems_balance": new_gems,
         }
     except Exception:
         if db.in_transaction:

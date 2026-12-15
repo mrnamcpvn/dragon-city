@@ -382,6 +382,10 @@ def format_perk_short(perk_type: str, level: int) -> str:
     return f"{spec.emoji}Lv{level}"
 
 
+SHINY_AWAKEN_GEM_COST = 150
+SHINY_AWAKEN_STAT_BONUS = 0.05  # +5% HP & ATK vĩnh viễn khi Thức Tỉnh Shiny
+
+
 def apply_rank_and_perk_stats(
     base_stats: dict[str, int],
     kills: int = 0,
@@ -393,16 +397,26 @@ def apply_rank_and_perk_stats(
     guild_atk_pct: float = 0.0,
     guild_hp_pct: float = 0.0,
     guild_spd_flat: int = 0,
+    shiny_awakened: bool = False,
+    equip_bonuses: dict[str, float] | None = None,
 ) -> dict[str, int]:
     """
     Apply Combat Rank (+0%..+135% HP & ATK), Health/Damage Perks (+8%..+20%),
     Bloodline Tempering (HP/ATK +1.5%/lv, SPD +2/lv), Elemental Shrines (+1%/lv),
-    and Guild Skills (ATK/HP % & SPD flat) to base stats. Always returns exact {'hp', 'atk', 'spd'} keys.
+    Guild Skills (ATK/HP % & SPD flat), Shiny Awakening (+5% HP/ATK), and Equipment bonuses to base stats.
+    Always returns exact {'hp', 'atk', 'spd'} keys.
     """
     rank = get_rank_spec(kills, unlocked_tier=unlocked_tier)
-    hp_mult = 1.0 + rank.stat_bonus_pct + max(0.0, float(shrine_bonus_pct)) + max(0.0, float(guild_hp_pct))
-    atk_mult = 1.0 + rank.stat_bonus_pct + max(0.0, float(shrine_bonus_pct)) + max(0.0, float(guild_atk_pct))
-    extra_spd = max(0, int(guild_spd_flat or 0))
+    shiny_bonus = SHINY_AWAKEN_STAT_BONUS if shiny_awakened else 0.0
+    eq_hp_pct = float(equip_bonuses.get("hp_pct", 0.0) or 0.0) if equip_bonuses else 0.0
+    eq_atk_pct = float(equip_bonuses.get("atk_pct", 0.0) or 0.0) if equip_bonuses else 0.0
+    eq_hp_flat = int(round(float(equip_bonuses.get("hp_flat", 0.0) or 0.0))) if equip_bonuses else 0
+    eq_atk_flat = int(round(float(equip_bonuses.get("atk_flat", 0.0) or 0.0))) if equip_bonuses else 0
+    eq_spd_flat = int(round(float(equip_bonuses.get("spd_flat", 0.0) or 0.0))) if equip_bonuses else 0
+
+    hp_mult = 1.0 + rank.stat_bonus_pct + max(0.0, float(shrine_bonus_pct)) + max(0.0, float(guild_hp_pct)) + shiny_bonus + max(0.0, eq_hp_pct)
+    atk_mult = 1.0 + rank.stat_bonus_pct + max(0.0, float(shrine_bonus_pct)) + max(0.0, float(guild_atk_pct)) + shiny_bonus + max(0.0, eq_atk_pct)
+    extra_spd = max(0, int(guild_spd_flat or 0)) + max(0, eq_spd_flat)
 
     if perks:
         for pk in perks:
@@ -419,8 +433,8 @@ def apply_rank_and_perk_stats(
         extra_spd += max(0, int(tempering.get("spd_lv", 0))) * 2
 
     return {
-        "hp": int(round(base_stats["hp"] * hp_mult)),
-        "atk": int(round(base_stats["atk"] * atk_mult)),
+        "hp": int(round(base_stats["hp"] * hp_mult)) + eq_hp_flat,
+        "atk": int(round(base_stats["atk"] * atk_mult)) + eq_atk_flat,
         "spd": int(base_stats["spd"]) + extra_spd,
     }
 

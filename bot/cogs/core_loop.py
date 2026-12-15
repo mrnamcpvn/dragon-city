@@ -18,7 +18,11 @@ from bot.engine.economy import InsufficientFundsError, ensure_player
 from bot.engine.island_engine import get_farms_status, get_island_snapshot
 from bot.engine.quest_engine import format_quest_credit_note, record_quest_action
 from bot.engine.race_engine import format_race_credit_note, record_race_action
-from bot.engine.skill_engine import get_active_training, get_dragon_effective_skills
+from bot.engine.skill_engine import (
+    get_active_trainings,
+    get_dragon_effective_skills,
+    get_training_slot_capacity,
+)
 from bot.engine.vip_engine import get_player_vip_level, vip_badge
 from bot.views.dragon_views import (
     CARD_DROPDOWN_PAGE_SIZE,
@@ -329,15 +333,18 @@ class CoreLoopCog(commands.Cog):
         skills_detail = await get_dragon_effective_skills(
             self.bot.db, self.bot.catalog, d["dragon_uid"], d["species_id"], d["level"]
         )
-        active = await get_active_training(self.bot.db, self.bot.catalog, interaction.user.id)
+        active_list = await get_active_trainings(self.bot.db, self.bot.catalog, interaction.user.id)
+        max_slots = await get_training_slot_capacity(self.bot.db, interaction.user.id)
         emb = build_training_embed(
             self.bot.catalog,
             interaction.user.display_name,
             d,
             skills_detail,
-            active,
+            active_list[0] if active_list else None,
             int(p["gold"]),
             int(p["gems"]),
+            active_trainings=active_list,
+            max_slots=max_slots,
         )
         card = await self.bot.renderer.render_dragon_card(
             d["species_id"],

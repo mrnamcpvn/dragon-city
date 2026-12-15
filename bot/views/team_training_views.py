@@ -12,13 +12,18 @@ from bot.engine.economy import InsufficientFundsError
 from bot.engine.skill_engine import (
     MAX_SKILL_LEVEL,
     SKILL_SWAP_COST_GOLD,
+    SKILL_TRAINING_MAX_SLOTS,
+    SKILL_TRAINING_SECOND_SLOT_GEMS,
     claim_skill_training,
     get_active_training,
+    get_active_trainings,
     get_dragon_effective_skills,
+    get_training_slot_capacity,
     list_available_swap_skills,
     speedup_skill_training,
     start_skill_training,
     swap_dragon_skill,
+    unlock_second_training_slot,
 )
 from bot.engine.team_engine import (
     SQUAD_NAMES_VI,
@@ -564,31 +569,41 @@ def build_training_embed(
     active_training: dict[str, Any] | None,
     gold: int,
     gems: int,
+    *,
+    active_trainings: list[dict[str, Any]] | None = None,
+    max_slots: int = 1,
 ) -> discord.Embed:
     sp = catalog.dragons[dragon["species_id"]]
     els = " ".join(f"{catalog.elements[e].emoji} {catalog.elements[e].name_vi}" for e in sp.elements)
+    active_list = active_trainings if active_trainings is not None else ([active_training] if active_training else [])
 
-    if active_training is None:
-        train_box = "🏋️ **Trung Tâm Rèn Luyện:** ⬜ Đang rảnh (1/1 ô trống — sẵn sàng rèn kỹ năng!)"
+    if not active_list:
+        train_box = f"🏋️ **Trung Tâm Rèn Luyện ({len(active_list)}/{max_slots} ô):** ⬜ Đang rảnh — sẵn sàng rèn kỹ năng!"
         color = discord.Color.blue()
-    elif active_training["ready"]:
-        train_box = (
-            f"🎉 **RÈN LUYỆN HOÀN TẤT!** `{active_training['dragon_name']}` — "
-            f"{active_training['element_emoji']} **{active_training['skill_name']}** "
-            f"(`Lv.{active_training['from_level']} → Lv.{active_training['target_level']}`, "
-            f"Power `{active_training['from_power']} → {active_training['target_power']}`)\n"
-            "👉 Bấm **✅ Nhận Kết Quả Rèn** ngay!"
-        )
-        color = discord.Color.green()
     else:
-        rem_txt = _fmt_duration_vi(active_training["remaining_sec"])
-        train_box = (
-            f"⏳ **Đang Rèn Luyện ({active_training['progress_pct']}%):** `{active_training['dragon_name']}` — "
-            f"{active_training['element_emoji']} **{active_training['skill_name']}** "
-            f"(`Lv.{active_training['from_level']} → Lv.{active_training['target_level']}`)\n"
-            f"⏱️ Còn lại: **~{rem_txt}** • Tăng tốc ngay: **`{active_training['speedup_gems']} 💎`**"
-        )
-        color = discord.Color.gold()
+        lines: list[str] = [f"🏋️ **Trung Tâm Rèn Luyện ({len(active_list)}/{max_slots} ô đang dùng):**"]
+        any_ready = False
+        for idx, item in enumerate(active_list, start=1):
+            if item["ready"]:
+                any_ready = True
+                lines.append(
+                    f"• Ô #{idx} 🎉 **HOÀN TẤT!** `{item['dragon_name']}` — "
+                    f"{item['element_emoji']} **{item['skill_name']}** "
+                    f"(`Lv.{item['from_level']} → Lv.{item['target_level']}`, "
+                    f"Power `{item['from_power']} → {item['target_power']}`)"
+                )
+            else:
+                rem_txt = _fmt_duration_vi(item["remaining_sec"])
+                lines.append(
+                    f"• Ô #{idx} ⏳ **({item['progress_pct']}%):** `{item['dragon_name']}` — "
+                    f"{item['element_emoji']} **{item['skill_name']}** "
+                    f"(`Lv.{item['from_level']} → Lv.{item['target_level']}`) • "
+                    f"Còn **~{rem_txt}** (`{item['speedup_gems']} 💎`)"
+                )
+        if any_ready:
+            lines.append("👉 Bấm **✅ Nhận Kết Quả Rèn** ngay!")
+        train_box = "\n".join(lines)
+        color = discord.Color.green() if any_ready else discord.Color.gold()
 
     emb = discord.Embed(
         title=f"🏋️ Trung Tâm Rèn Luyện Kỹ Năng — {username}",
@@ -835,11 +850,20 @@ class SkillTrainingView(_OwnerGuardView):
         skills_detail = await get_dragon_effective_skills(
             self.bot.db, self.bot.catalog, d["dragon_uid"], d["species_id"], d["level"]
         )
-        active = await get_active_training(self.bot.db, self.bot.catalog, self.owner_id)
+        active_list = await get_active_trainings(self.bot.db, self.bot.catalog, self.owner_id)
+        max_slots = await get_training_slot_capacity(self.bot.db, self.owner_id)
         pcur = await self.bot.db.execute("SELECT gold, gems FROM players WHERE user_id = ?", (self.owner_id,))
         prow = await pcur.fetchone()
         emb = build_training_embed(
-            self.bot.catalog, self.username, d, skills_detail, active, int(prow["gold"]), int(prow["gems"])
+            self.bot.catalog,
+            self.username,
+            d,
+            skills_detail,
+            active_list[0] if active_list else None,
+            int(prow["gold"]),
+            int(prow["gems"]),
+            active_trainings=active_list,
+            max_slots=max_slots,
         )
         card = await self.bot.renderer.render_dragon_card(
             d["species_id"],
@@ -878,17 +902,24 @@ class SkillTrainingView(_OwnerGuardView):
 
     @discord.ui.button(label="Rèn Luyện (+1 Cấp)", emoji="🏋️", style=discord.ButtonStyle.success, row=1)
     async def btn_train_skill(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
-        active = await get_active_training(self.bot.db, self.bot.catalog, self.owner_id)
-        if active is not None:
-            if active["ready"]:
+        active_list = await get_active_trainings(self.bot.db, self.bot.catalog, self.owner_id)
+        max_slots = await get_training_slot_capacity(self.bot.db, self.owner_id)
+        if len(active_list) >= max_slots:
+            ready_one = next((x for x in active_list if x["ready"]), None)
+            if ready_one is not None:
                 await interaction.response.send_message(
-                    "🎉 Phiên rèn luyện trước đã xong! Hãy bấm **✅ Nhận Kết Quả Rèn** trước khi rèn chiêu mới.",
+                    "🎉 Có phiên rèn luyện đã xong! Hãy bấm **✅ Nhận Kết Quả Rèn** trước khi rèn chiêu mới.",
                     ephemeral=True,
                 )
             else:
+                hint = (
+                    f" hoặc bấm **🔓 Mở Ô #2 ({SKILL_TRAINING_SECOND_SLOT_GEMS}💎)**!"
+                    if max_slots < SKILL_TRAINING_MAX_SLOTS
+                    else "!"
+                )
                 await interaction.response.send_message(
-                    f"⏳ Trung Tâm Rèn Luyện đang bận rèn **{active['skill_name']}** cho **{active['dragon_name']}** "
-                    f"(còn ~{_fmt_duration_vi(active['remaining_sec'])}). Bấm **⚡ Tăng Tốc (Gems)** nếu muốn xong ngay!",
+                    f"⏳ Trung Tâm Rèn Luyện đang bận ({len(active_list)}/{max_slots} ô). "
+                    f"Bấm **⚡ Tăng Tốc (Gems)**{hint}",
                     ephemeral=True,
                 )
             return
@@ -949,3 +980,20 @@ class SkillTrainingView(_OwnerGuardView):
     async def btn_refresh(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         await interaction.response.defer()
         await self.refresh(interaction)
+
+    @discord.ui.button(
+        label=f"Mở Ô #2 ({SKILL_TRAINING_SECOND_SLOT_GEMS}💎)",
+        emoji="🔓",
+        style=discord.ButtonStyle.primary,
+        row=2,
+    )
+    async def btn_unlock_slot_2(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        await interaction.response.defer()
+        try:
+            res = await unlock_second_training_slot(self.bot.db, self.owner_id)
+            await self.refresh(
+                interaction,
+                note=f"🔓 Đã mở khóa vĩnh viễn **Ô Rèn Luyện Kỹ Năng thứ 2** (`-{res['gems_spent']} 💎` | Còn: `{res['new_gems_balance']:,} 💎`)!",
+            )
+        except (ValueError, InsufficientFundsError) as exc:
+            await interaction.followup.send(f"⚠️ {exc}", ephemeral=True)

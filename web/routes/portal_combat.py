@@ -37,7 +37,12 @@ from bot.engine.dungeon_engine import (
     get_dungeon_overview,
 )
 from bot.engine.economy import InsufficientFundsError
-from bot.engine.elo_war_engine import get_elo_war_snapshot, get_revenge_attacker_ids
+from bot.engine.elo_war_engine import (
+    BOUNTY_ELO_DIFF,
+    get_elo_production_modifier,
+    get_elo_war_snapshot,
+    get_revenge_attacker_ids,
+)
 from bot.engine.perk_rank_engine import record_dragon_kills
 from bot.engine.quest_engine import record_quest_action
 from bot.engine.race_engine import record_race_action
@@ -337,7 +342,7 @@ async def api_portal_combat_hub(request: Request) -> JSONResponse:
             oelo = int(r["arena_elo"])
             oaid = al_by_uid.get(ouid)
             is_enemy_guild = bool(my_aid and oaid and oaid != my_aid)
-            is_bounty = is_enemy_guild and oelo > my_elo_now
+            is_bounty = is_enemy_guild and (oelo - my_elo_now >= BOUNTY_ELO_DIFF)
             is_revenge = ouid in revenge_ids
             opponents.append(
                 {
@@ -506,6 +511,10 @@ async def api_portal_combat_hub(request: Request) -> JSONResponse:
             "my_damage": int(wb["my_damage"]),
             "attacks_left": int(wb["attacks_left"]),
             "attacks_max": int(wb["attacks_max"]),
+            "extra_attempts_bought": int(wb.get("extra_attempts_bought", 0)),
+            "extra_attempts_max": int(wb.get("extra_attempts_max", 2)),
+            "extra_attempt_gems": int(wb.get("extra_attempt_gems", 40)),
+            "can_buy_attempt": bool(wb.get("can_buy_attempt", False)),
             "cooldown_left": int(wb["cooldown_left_sec"]),
             "can_claim_clear": bool(wb["can_claim_clear"]),
             "already_claimed": bool(wb["claimed_clear"]),
@@ -525,6 +534,7 @@ async def api_portal_combat_hub(request: Request) -> JSONResponse:
                 "user_id_str": str(p["user_id"]),
                 "username": p["username"] or f"Player {uid}",
                 "arena_elo": int(p["arena_elo"]),
+                "elo_prod": get_elo_production_modifier(int(p["arena_elo"])),
                 "arena_coins": int(p.get("arena_coins") or 0),
                 "gold": int(p["gold"]),
                 "food": int(p["food"]),

@@ -56,6 +56,8 @@ class CombatUnit:
     crit_chance: float = 0.0
     war_blessing_mult: float = 1.0
     dmg_reduction_pct: float = 0.0
+    armor_pen_pct: float = 0.0
+    shiny_awakened: bool = False
 
     @property
     def alive(self) -> bool:
@@ -126,6 +128,8 @@ def build_combat_unit(
     g_crit_add = float(dragon_record.get("guild_crit_add", 0.0) or 0.0)
     war_mult = float(dragon_record.get("war_blessing_mult", 1.0) or 1.0)
     stat_scale = float(dragon_record.get("stat_scale", 1.0) or 1.0)
+    shiny_awakened = bool(dragon_record.get("shiny_awakened", False))
+    eq_bon = dragon_record.get("equipment_bonuses") or {}
 
     base = apply_rank_and_perk_stats(
         calc_stats(sp, lv, stars),
@@ -137,11 +141,15 @@ def build_combat_unit(
         guild_atk_pct=g_atk_pct,
         guild_hp_pct=g_hp_pct,
         guild_spd_flat=g_spd_flat,
+        shiny_awakened=shiny_awakened,
+        equip_bonuses=eq_bon,
     )
     rank_spec = get_rank_spec(kills, unlocked_tier=unlocked_tier)
     rank_label = f"{rank_spec.emoji}{rank_spec.short_label}" if rank_spec.short_label else ""
     phoenix_pct = extract_phoenix_revive_pct(perks)
-    crit_chance = min(0.75, extract_crit_chance_pct(tempering) + max(0.0, g_crit_add))
+    crit_chance = min(0.75, extract_crit_chance_pct(tempering) + max(0.0, g_crit_add) + max(0.0, float(eq_bon.get("crit_pct", 0.0) or 0.0)))
+    eq_dr = max(0.0, float(eq_bon.get("dmg_red_pct", 0.0) or 0.0))
+    eq_pen = max(0.0, float(eq_bon.get("armor_pen_pct", 0.0) or 0.0))
 
     hp, atk, spd = base["hp"], base["atk"], base["spd"]
     if stat_scale != 1.0:
@@ -194,7 +202,9 @@ def build_combat_unit(
         rank_label=rank_label,
         crit_chance=crit_chance,
         war_blessing_mult=war_mult,
-        dmg_reduction_pct=min(0.25, max(0.0, g_def_pct)),
+        dmg_reduction_pct=min(0.40, max(0.0, g_def_pct + eq_dr)),
+        armor_pen_pct=min(0.35, eq_pen),
+        shiny_awakened=shiny_awakened,
     )
 
 
@@ -842,7 +852,11 @@ def _execute_single_attack(
     if not ignore_dr and float(def_syn.get("dr_pct", 0.0) or 0.0) > 0.0:
         dmg *= 1.0 - float(def_syn["dr_pct"])
     if not ignore_dr and defender.dmg_reduction_pct > 0.0:
-        dmg *= 1.0 - min(0.35, float(defender.dmg_reduction_pct))
+        eff_dr = max(0.0, min(0.45, float(defender.dmg_reduction_pct)) - min(0.35, float(attacker.armor_pen_pct)))
+        if eff_dr > 0.0:
+            dmg *= 1.0 - eff_dr
+    if attacker.armor_pen_pct > 0.0:
+        dmg *= 1.0 + min(0.25, float(attacker.armor_pen_pct) * 0.35)
 
     if defender.passive_id and not ignore_dr:
         dpa = catalog.passives[defender.passive_id]
@@ -1537,11 +1551,24 @@ async def settle_arena_match(
         new_p1_elo = p1_elo
         new_p2_elo = p2_elo
         arena_coins_reward = 0
+        p2_arena_coins_reward = 0
         enemy_guild_hit = False
         bounty_triggered = False
         revenge_triggered = False
 
         if is_pvp:
+            from bot.engine.elo_war_engine import (
+                ATTACK_LOSS_MIN_ELO,
+                BOUNTY_ELO_DIFF,
+                BOUNTY_HIGH_ELO_WIN_COINS,
+                DEFENSE_LOSS_MAX_ELO,
+                DEFENSE_LOSS_RATIO,
+                DEFENSE_WIN_COINS,
+                DEFENSE_WIN_DAILY_COIN_CAP,
+                DEFENSE_WIN_MIN_ELO,
+                vn_day_start_ts,
+            )
+
             # Check guild membership for Guild ELO War Bounty & Revenge rewards
             a_cur = await db.execute(
                 "SELECT user_id, alliance_id FROM alliance_members WHERE user_id IN (?, ?)",
@@ -1553,18 +1580,17 @@ async def settle_arena_match(
             is_enemy_guild = bool(p1_aid and p2_aid and p1_aid != p2_aid)
 
             if winner_side == 1:
-                base_new_p1, base_new_p2 = calc_elo_change(p1_elo, p2_elo)
+                base_new_p1, _ = calc_elo_change(p1_elo, p2_elo)
                 gain = max(1, base_new_p1 - p1_elo)
-                loss = max(1, p2_elo - base_new_p2)
+                # Defense loss softened (60% of attacker gain, capped at -16 ELO/match)
+                loss = min(DEFENSE_LOSS_MAX_ELO, max(1, int(round(gain * DEFENSE_LOSS_RATIO))))
                 arena_coins_reward += 5  # Base PvP victory Arena Coins
                 if is_enemy_guild:
                     enemy_guild_hit = True
                     arena_coins_reward += 10
-                    if p2_elo > p1_elo:
+                    if (p2_elo - p1_elo) >= BOUNTY_ELO_DIFF:
                         bounty_triggered = True
-                        arena_coins_reward += 15
-                        gain = max(gain + 1, int(round(gain * 1.40)))
-                        loss = max(loss + 1, int(round(loss * 1.40)))
+                        arena_coins_reward += BOUNTY_HIGH_ELO_WIN_COINS  # Coins only (no ELO swing multiplier)
                 rev_cur = await db.execute(
                     "SELECT 1 FROM arena_matches WHERE p1_id = ? AND p2_id = ? AND winner_id = ? AND created_at >= ? LIMIT 1",
                     (p2_id, p1_id, p2_id, ts - 86_400),
@@ -1575,13 +1601,29 @@ async def settle_arena_match(
                 new_p1_elo = p1_elo + gain
                 new_p2_elo = max(100, p2_elo - loss)
             else:
-                new_p2_elo, new_p1_elo = calc_elo_change(p2_elo, p1_elo)
+                base_new_p2, base_new_p1 = calc_elo_change(p2_elo, p1_elo)
+                att_loss = max(ATTACK_LOSS_MIN_ELO, p1_elo - base_new_p1)
+                def_gain = max(DEFENSE_WIN_MIN_ELO, base_new_p2 - p2_elo)
+                new_p1_elo = max(100, p1_elo - att_loss)
+                new_p2_elo = p2_elo + def_gain
+
+                day_start = vn_day_start_ts(ts)
+                def_cur = await db.execute(
+                    "SELECT COUNT(*) FROM arena_matches WHERE p2_id = ? AND winner_id = ? AND created_at >= ?",
+                    (p2_id, p2_id, day_start),
+                )
+                def_wins_today = int((await def_cur.fetchone())[0])
+                if def_wins_today < DEFENSE_WIN_DAILY_COIN_CAP:
+                    p2_arena_coins_reward = DEFENSE_WIN_COINS
 
             await db.execute(
                 "UPDATE players SET arena_elo = ?, arena_coins = arena_coins + ?, updated_at = ? WHERE user_id = ?",
                 (new_p1_elo, arena_coins_reward, ts, p1_id),
             )
-            await db.execute("UPDATE players SET arena_elo = ?, updated_at = ? WHERE user_id = ?", (new_p2_elo, ts, p2_id))
+            await db.execute(
+                "UPDATE players SET arena_elo = ?, arena_coins = arena_coins + ?, updated_at = ? WHERE user_id = ?",
+                (new_p2_elo, p2_arena_coins_reward, ts, p2_id),
+            )
 
         await mutate_currency_in_tx(db, p1_id, "gold", gold_reward, f"arena:{match_id}", ref_id=f"arena_g:{match_id}:{p1_id}", ts=ts)
         await mutate_currency_in_tx(db, p1_id, "food", food_reward, f"arena:{match_id}", ref_id=f"arena_f:{match_id}:{p1_id}", ts=ts)
@@ -1604,6 +1646,7 @@ async def settle_arena_match(
             "gold_reward": gold_reward,
             "food_reward": food_reward,
             "arena_coins_reward": arena_coins_reward,
+            "p2_arena_coins_reward": p2_arena_coins_reward,
             "enemy_guild_hit": enemy_guild_hit,
             "bounty_triggered": bounty_triggered,
             "revenge_triggered": revenge_triggered,

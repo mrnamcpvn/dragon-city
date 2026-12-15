@@ -15,6 +15,9 @@ SKILL_UNLOCK_LEVELS: tuple[int, int, int, int] = (1, 1, 10, 25)
 MAX_SKILL_LEVEL = 5
 SKILL_LEVEL_POWER_BONUS = 0.10  # +10% power per level above Lv.1 (max +40% at Lv.5)
 SKILL_SWAP_COST_GOLD = 2_500
+SKILL_TRAINING_BASE_SLOTS = 1
+SKILL_TRAINING_MAX_SLOTS = 2
+SKILL_TRAINING_SECOND_SLOT_GEMS = 250
 
 # Authentic Dragon City-style Training Center progression (meaningful endgame investment)
 # Maps target_level -> (cost_gold, duration_sec)
@@ -300,27 +303,55 @@ async def swap_dragon_skill(
         raise
 
 
-async def get_active_training(
+async def get_training_slot_capacity(db: aiosqlite.Connection, user_id: int) -> int:
+    cur = await db.execute("SELECT extra_training_slots FROM players WHERE user_id = ?", (user_id,))
+    row = await cur.fetchone()
+    extra = max(0, int(row["extra_training_slots"] or 0)) if row is not None else 0
+    return min(SKILL_TRAINING_MAX_SLOTS, SKILL_TRAINING_BASE_SLOTS + extra)
+
+
+async def unlock_second_training_slot(
     db: aiosqlite.Connection,
-    catalog: GameCatalog,
     user_id: int,
     now: int | None = None,
-) -> dict[str, Any] | None:
-    """Return the player's currently active (unclaimed) Training Center session, or None if idle."""
+) -> dict[str, Any]:
+    """Spend 250 Gems to permanently unlock the 2nd Skill Training Center slot."""
     ts = int(now if now is not None else time.time())
-    cur = await db.execute(
-        """
-        SELECT t.*, d.species_id, d.nickname, d.level, d.stars, d.is_shiny
-        FROM skill_training_slots t
-        JOIN player_dragons d ON d.dragon_uid = t.dragon_uid
-        WHERE t.user_id = ? AND t.claimed = 0
-        ORDER BY t.training_id ASC LIMIT 1
-        """,
-        (user_id,),
-    )
-    row = await cur.fetchone()
-    if row is None:
-        return None
+    await db.execute("BEGIN IMMEDIATE")
+    try:
+        cur = await db.execute("SELECT extra_training_slots FROM players WHERE user_id = ?", (user_id,))
+        row = await cur.fetchone()
+        if row is None:
+            raise ValueError("Không tìm thấy tài khoản người chơi.")
+        if int(row["extra_training_slots"] or 0) >= 1:
+            raise ValueError("Bạn đã mở khóa Ô Rèn Luyện Kỹ Năng thứ 2 rồi!")
+
+        new_gems = await mutate_currency_in_tx(
+            db,
+            user_id,
+            "gems",
+            -SKILL_TRAINING_SECOND_SLOT_GEMS,
+            reason="unlock_training_slot_2",
+            ref_id=f"infra:train2:{user_id}",
+            ts=ts,
+        )
+        await db.execute(
+            "UPDATE players SET extra_training_slots = 1, updated_at = ? WHERE user_id = ?",
+            (ts, user_id),
+        )
+        await db.execute("COMMIT")
+        return {
+            "max_slots": SKILL_TRAINING_MAX_SLOTS,
+            "gems_spent": SKILL_TRAINING_SECOND_SLOT_GEMS,
+            "new_gems_balance": new_gems,
+        }
+    except Exception:
+        if db.in_transaction:
+            await db.execute("ROLLBACK")
+        raise
+
+
+def _pack_training_row(catalog: GameCatalog, row: aiosqlite.Row, ts: int) -> dict[str, Any]:
     sp = catalog.dragons[str(row["species_id"])]
     sk = catalog.skills[str(row["target_skill_id"])]
     el = catalog.elements[sk.element]
@@ -353,6 +384,39 @@ async def get_active_training(
     }
 
 
+async def get_active_trainings(
+    db: aiosqlite.Connection,
+    catalog: GameCatalog,
+    user_id: int,
+    now: int | None = None,
+) -> list[dict[str, Any]]:
+    """Return ALL active (unclaimed) Training Center sessions for the player."""
+    ts = int(now if now is not None else time.time())
+    cur = await db.execute(
+        """
+        SELECT t.*, d.species_id, d.nickname, d.level, d.stars, d.is_shiny
+        FROM skill_training_slots t
+        JOIN player_dragons d ON d.dragon_uid = t.dragon_uid
+        WHERE t.user_id = ? AND t.claimed = 0
+        ORDER BY t.training_id ASC
+        """,
+        (user_id,),
+    )
+    rows = await cur.fetchall()
+    return [_pack_training_row(catalog, r, ts) for r in rows]
+
+
+async def get_active_training(
+    db: aiosqlite.Connection,
+    catalog: GameCatalog,
+    user_id: int,
+    now: int | None = None,
+) -> dict[str, Any] | None:
+    """Return the first active (unclaimed) Training Center session, or None if idle."""
+    rows = await get_active_trainings(db, catalog, user_id, now=now)
+    return rows[0] if rows else None
+
+
 async def start_skill_training(
     db: aiosqlite.Connection,
     catalog: GameCatalog,
@@ -368,12 +432,24 @@ async def start_skill_training(
 
     await db.execute("BEGIN IMMEDIATE")
     try:
+        max_slots = await get_training_slot_capacity(db, user_id)
         active_cur = await db.execute(
-            "SELECT training_id FROM skill_training_slots WHERE user_id = ? AND claimed = 0 LIMIT 1",
+            "SELECT COUNT(*) FROM skill_training_slots WHERE user_id = ? AND claimed = 0",
             (user_id,),
         )
-        if await active_cur.fetchone() is not None:
-            raise ValueError("Trung Tâm Rèn Luyện đang bận! Hãy nhận kết quả hoặc tăng tốc phiên rèn hiện tại trước.")
+        active_cnt = int((await active_cur.fetchone())[0])
+        if active_cnt >= max_slots:
+            hint = (
+                f" (hoặc mở Ô Rèn #2 với {SKILL_TRAINING_SECOND_SLOT_GEMS} 💎)"
+                if max_slots < SKILL_TRAINING_MAX_SLOTS
+                else ""
+            )
+            raise ValueError(
+                f"Trung Tâm Rèn Luyện đang bận ({active_cnt}/{max_slots} ô)! Hãy nhận kết quả hoặc tăng tốc phiên rèn hiện tại{hint}."
+            )
+
+        if await is_dragon_training(db, dragon_uid):
+            raise ValueError("Con rồng này đang có một chiêu thức khác trong Trung Tâm Rèn Luyện!")
 
         cur = await db.execute(
             "SELECT * FROM player_dragons WHERE dragon_uid = ? AND user_id = ?",
@@ -457,15 +533,22 @@ async def speedup_skill_training(
     db: aiosqlite.Connection,
     user_id: int,
     now: int | None = None,
+    training_id: int | None = None,
 ) -> dict[str, Any]:
-    """Spend proportional Gems (1 Gem / 30m) to finish the active skill training immediately."""
+    """Spend proportional Gems (1 Gem / hour) to finish an active skill training immediately."""
     ts = int(now if now is not None else time.time())
     await db.execute("BEGIN IMMEDIATE")
     try:
-        cur = await db.execute(
-            "SELECT * FROM skill_training_slots WHERE user_id = ? AND claimed = 0 ORDER BY training_id ASC LIMIT 1",
-            (user_id,),
-        )
+        if training_id is not None:
+            cur = await db.execute(
+                "SELECT * FROM skill_training_slots WHERE user_id = ? AND training_id = ? AND claimed = 0 LIMIT 1",
+                (user_id, int(training_id)),
+            )
+        else:
+            cur = await db.execute(
+                "SELECT * FROM skill_training_slots WHERE user_id = ? AND claimed = 0 ORDER BY training_id ASC LIMIT 1",
+                (user_id,),
+            )
         row = await cur.fetchone()
         if row is None:
             raise ValueError("Không có phiên rèn luyện kỹ năng nào đang chạy.")
@@ -497,21 +580,34 @@ async def claim_skill_training(
     catalog: GameCatalog,
     user_id: int,
     now: int | None = None,
+    training_id: int | None = None,
 ) -> dict[str, Any]:
     """Claim a completed skill training session and apply the upgraded skill level."""
     ts = int(now if now is not None else time.time())
     await db.execute("BEGIN IMMEDIATE")
     try:
-        cur = await db.execute(
-            """
-            SELECT t.*, d.species_id, d.nickname
-            FROM skill_training_slots t
-            JOIN player_dragons d ON d.dragon_uid = t.dragon_uid
-            WHERE t.user_id = ? AND t.claimed = 0
-            ORDER BY t.training_id ASC LIMIT 1
-            """,
-            (user_id,),
-        )
+        if training_id is not None:
+            cur = await db.execute(
+                """
+                SELECT t.*, d.species_id, d.nickname
+                FROM skill_training_slots t
+                JOIN player_dragons d ON d.dragon_uid = t.dragon_uid
+                WHERE t.user_id = ? AND t.training_id = ? AND t.claimed = 0
+                LIMIT 1
+                """,
+                (user_id, int(training_id)),
+            )
+        else:
+            cur = await db.execute(
+                """
+                SELECT t.*, d.species_id, d.nickname
+                FROM skill_training_slots t
+                JOIN player_dragons d ON d.dragon_uid = t.dragon_uid
+                WHERE t.user_id = ? AND t.claimed = 0
+                ORDER BY t.training_id ASC LIMIT 1
+                """,
+                (user_id,),
+            )
         row = await cur.fetchone()
         if row is None:
             raise ValueError("Không có phiên rèn luyện nào đang chờ nhận.")
