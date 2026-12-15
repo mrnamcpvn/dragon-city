@@ -602,7 +602,6 @@ async def api_portal_me(request: Request) -> JSONResponse:
     resp = JSONResponse(
         {
             "logged_in": True,
-            "csrf_token": csrf_val,
             "player": {
                 "user_id": int(p["user_id"]),
                 "user_id_str": str(p["user_id"]),

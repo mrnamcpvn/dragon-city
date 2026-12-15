@@ -278,6 +278,15 @@ async def portal_security_middleware(request: Request, call_next: Any) -> Any:
     else:
         # 3. Portal API GET polling protection
         session = parse_player_session(request)
+        actor = str(session[0]) if session is not None else _client_ip(request)
+        if path in ("/api/portal/me/dragons_full", "/api/portal/me/world"):
+            ok_heavy, retry_h = rate_limiter.check(f"get_heavy:{actor}", limit=20, window_sec=60.0)
+            if not ok_heavy:
+                return JSONResponse(
+                    {"ok": False, "code": "RATE_LIMITED", "error": f"Tải dữ liệu quá nhanh! Thử lại sau {retry_h}s."},
+                    status_code=429,
+                    headers={"Retry-After": str(retry_h)},
+                )
         key = f"get:{session[0]}" if session is not None else f"get_ip:{_client_ip(request)}"
         ok_get, retry_g = rate_limiter.check(key, limit=120, window_sec=60.0)
         if not ok_get:

@@ -100,8 +100,8 @@ def _sprite_url(species_id: str, slug: str, stage: str = "lord") -> str:
     return f"/assets/dragons/{species_id}_{slug}/{stage}.webp"
 
 
-def _serialize_unit_meta(catalog, u: CombatUnit) -> dict[str, Any]:
-    return serialize_unit_meta_rich(catalog, u)
+def _serialize_unit_meta(catalog, u: CombatUnit, *, include_build: bool = True) -> dict[str, Any]:
+    return serialize_unit_meta_rich(catalog, u, include_build=include_build)
 
 
 def _snapshot_side(team: list[CombatUnit]) -> list[dict[str, Any]]:
@@ -115,8 +115,8 @@ def _run_battle_with_replay(catalog, state: BattleState, rng: random.Random | No
 
 def _serialize_existing_battle_replay(catalog, state: BattleState, init_hp_override: list[int] | None = None) -> dict[str, Any]:
     """Build replay payload from an already-completed BattleState (e.g., Roguelike / World Boss)."""
-    p1_meta = [_serialize_unit_meta(catalog, u) for u in state.p1_team]
-    p2_meta = [_serialize_unit_meta(catalog, u) for u in state.p2_team]
+    p1_meta = [_serialize_unit_meta(catalog, u, include_build=True) for u in state.p1_team]
+    p2_meta = [_serialize_unit_meta(catalog, u, include_build=False) for u in state.p2_team]
     # Note initial HP = max_hp (or remaining hp override) so animation runs cleanly from start -> finish state
     for i, m in enumerate(p1_meta):
         if init_hp_override and i < len(init_hp_override):

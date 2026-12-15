@@ -154,7 +154,7 @@ def _serialize_guild_boss_board(catalog, sess: _GuildBossSession) -> dict[str, A
     u1 = st.active_unit(1)
     boss_u = st.active_unit(2)
     p1_team = [serialize_unit_meta_rich(catalog, u, boss_u) for u in st.p1_team]
-    p2_team = [serialize_unit_meta_rich(catalog, boss_u, u1)]
+    p2_team = [serialize_unit_meta_rich(catalog, boss_u, u1, include_build=False)]
     hand_skills = serialize_unit_skills(catalog, u1, boss_u) if (not ctx["finished"] and u1.alive) else []
     swap_targets = [
         {

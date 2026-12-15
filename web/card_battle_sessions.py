@@ -127,9 +127,15 @@ def serialize_unit_skills(catalog: GameCatalog, u: CombatUnit, defender: CombatU
     return out
 
 
-def serialize_unit_meta_rich(catalog: GameCatalog, u: CombatUnit, defender: CombatUnit | None = None) -> dict[str, Any]:
+def serialize_unit_meta_rich(
+    catalog: GameCatalog,
+    u: CombatUnit,
+    defender: CombatUnit | None = None,
+    *,
+    include_build: bool = True,
+) -> dict[str, Any]:
     sp = catalog.dragons[u.species_id]
-    pa = catalog.passives.get(u.passive_id) if u.passive_id else None
+    pa = catalog.passives.get(u.passive_id) if (include_build and u.passive_id) else None
     return {
         "uid": u.uid,
         "species_id": u.species_id,
@@ -145,12 +151,12 @@ def serialize_unit_meta_rich(catalog: GameCatalog, u: CombatUnit, defender: Comb
         "max_hp": int(u.max_hp),
         "hp": max(0, int(u.hp)),
         "alive": u.alive,
-        "atk": int(u.atk),
-        "spd": int(u.spd),
+        "atk": int(u.atk) if include_build else 0,
+        "spd": int(u.spd) if include_build else 0,
         "shield": int(u.shield),
         "titan_shield": bool(u.titan_shield_active),
         "karma_charged": bool(u.karma_charged),
-        "crit_chance": round(float(u.crit_chance) * 100.0, 1),
+        "crit_chance": round(float(u.crit_chance) * 100.0, 1) if include_build else 0.0,
         "sprite": sprite_url(sp.id, sp.slug, "lord"),
         "passive_name": pa.name_vi if pa else "",
         "passive_desc": pa.description_vi if pa else "",
@@ -164,7 +170,7 @@ def serialize_unit_meta_rich(catalog: GameCatalog, u: CombatUnit, defender: Comb
             for e in u.elements
         ],
         "statuses": serialize_statuses(u.statuses),
-        "skills": serialize_unit_skills(catalog, u, defender=defender),
+        "skills": serialize_unit_skills(catalog, u, defender=defender) if include_build else [],
     }
 
 
@@ -220,7 +226,10 @@ def run_battle_with_rich_replay(catalog: GameCatalog, state: BattleState, rng: r
     """Run turn-by-turn auto battle while recording per-turn HP/shield/statuses/structured events for Web Card Tabletop."""
     rand = rng or random.Random()
     initial_p1 = [serialize_unit_meta_rich(catalog, u, state.p2_team[0] if state.p2_team else None) for u in state.p1_team]
-    initial_p2 = [serialize_unit_meta_rich(catalog, u, state.p1_team[0] if state.p1_team else None) for u in state.p2_team]
+    initial_p2 = [
+        serialize_unit_meta_rich(catalog, u, state.p1_team[0] if state.p1_team else None, include_build=False)
+        for u in state.p2_team
+    ]
     frames: list[dict[str, Any]] = []
     prev_log_len = len(state.logs)
 
@@ -464,7 +473,7 @@ def serialize_interactive_board(catalog: GameCatalog, sess: InteractiveCardSessi
     p1_act = st.active_unit(1)
     p2_act = st.active_unit(2)
     p1_team = [serialize_unit_meta_rich(catalog, u, defender=p2_act) for u in st.p1_team]
-    p2_team = [serialize_unit_meta_rich(catalog, u, defender=p1_act) for u in st.p2_team]
+    p2_team = [serialize_unit_meta_rich(catalog, u, defender=p1_act, include_build=False) for u in st.p2_team]
     hand_skills = serialize_unit_skills(catalog, p1_act, defender=p2_act) if p1_act.alive else []
     swap_targets = [
         {"slot_index": i, "name_vi": u.name_vi, "hp": int(u.hp), "max_hp": int(u.max_hp)}
