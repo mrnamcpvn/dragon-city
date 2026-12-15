@@ -5,15 +5,28 @@
   const { esc, fmtNum, toast, burst, apiJson } = window.DRFX;
 
   let EQUIP_DATA = null;
+  let EQUIP_LOADING_PROMISE = null;
   let EQUIP_SLOT_FILTER = 'ALL';
   let MERGE_PICKED = [];
 
   window.loadPortalEquipment = async function loadPortalEquipment() {
-    const res = await apiJson('/api/portal/me/equipment');
-    if (res.ok) {
-      EQUIP_DATA = res;
-    }
-    return EQUIP_DATA;
+    if (EQUIP_LOADING_PROMISE) return EQUIP_LOADING_PROMISE;
+    EQUIP_LOADING_PROMISE = (async () => {
+      try {
+        const res = await apiJson('/api/portal/me/equipment');
+        if (res && res.ok) {
+          EQUIP_DATA = res;
+          window.__EQUIP_CACHE = res;
+          window.__EQUIP_FETCH_FAILED = false;
+          return EQUIP_DATA;
+        }
+        window.__EQUIP_FETCH_FAILED = true;
+        return null;
+      } finally {
+        EQUIP_LOADING_PROMISE = null;
+      }
+    })();
+    return EQUIP_LOADING_PROMISE;
   };
 
   window.setEquipSlotFilter = function (slot) {
@@ -249,7 +262,7 @@
     renderEquipmentWorkshop();
   };
 
-  window.openEquipEnhanceModal = async function (equipUid) {
+  window.openEquipEnhanceModal = async function (equipUid, returnDragonUid) {
     await loadPortalEquipment();
     const eq = (EQUIP_DATA?.items || []).find(x => x.equip_uid === equipUid);
     if (!eq) return;
@@ -261,9 +274,11 @@
     const cfg = EQUIP_DATA.enhance_table?.[nextLv];
     const mats = EQUIP_DATA.materials || {};
     const ratePct = cfg ? Math.round(cfg.rate * 100) : 100;
+    const retArg = returnDragonUid ? `'${esc(returnDragonUid)}'` : 'null';
     body.innerHTML = `
       <button class="close-btn" onclick="closeModal()">✕</button>
       <div class="live-card" style="margin:0;">
+        ${returnDragonUid ? `<div style="margin-bottom:10px;"><button type="button" class="btn-sm sec" onclick="openDragonArmoryModal('${esc(returnDragonUid)}', 'equipment')">← Quay Lại Rồng</button></div>` : ''}
         <h2 style="color:${esc(eq.rarity_color)};margin:0 0 8px;">🔨 Cường Hóa ${esc(eq.title_vi)}</h2>
         <div style="font-size:13px;color:#fde047;margin-bottom:10px;">${esc(renderMainStatsShort(eq))}</div>
         ${cfg ? `
@@ -278,14 +293,14 @@
               🛡️ Dùng 1 Đá Bảo Hộ (Chống tụt cấp &amp; +15% tỉ lệ)
             </label>` : ''}
           <div style="margin-top:14px;display:flex;gap:8px;">
-            <button type="button" class="btn-rpg empower" onclick="runEquipEnhance('${esc(eq.equip_uid)}', this)">🔨 Cường Hóa Ngay!</button>
+            <button type="button" class="btn-rpg empower" onclick="runEquipEnhance('${esc(eq.equip_uid)}', this, ${retArg})">🔨 Cường Hóa Ngay!</button>
           </div>
         ` : `<div style="color:#34d399;font-weight:900;">👑 Đã đạt cấp cường hóa tối đa +15!</div>`}
       </div>`;
     bg.classList.add('open');
   };
 
-  window.runEquipEnhance = async function (equipUid, btn) {
+  window.runEquipEnhance = async function (equipUid, btn, returnDragonUid) {
     const useProtect = Boolean(document.getElementById('eq-use-protect')?.checked);
     const res = await apiJson(`/api/portal/me/equipment/${equipUid}/enhance`, {
       method: 'POST',
@@ -297,10 +312,11 @@
     toast(res.message, Boolean(res.result?.success));
     await Promise.all([loadPortalEquipment(), typeof loadMe === 'function' ? loadMe() : Promise.resolve()]);
     renderEquipmentWorkshop();
-    openEquipEnhanceModal(equipUid);
+    if (returnDragonUid && typeof loadPortalDragonsFull === 'function') loadPortalDragonsFull();
+    openEquipEnhanceModal(equipUid, returnDragonUid || null);
   };
 
-  window.openEquipRerollModal = async function (equipUid) {
+  window.openEquipRerollModal = async function (equipUid, returnDragonUid) {
     await loadPortalEquipment();
     const eq = (EQUIP_DATA?.items || []).find(x => x.equip_uid === equipUid);
     if (!eq) return;
@@ -310,6 +326,7 @@
     body.style.gridTemplateColumns = '1fr';
     const rmeta = EQUIP_DATA.rarities?.[eq.rarity] || {};
     const mats = EQUIP_DATA.materials || {};
+    const retArg = returnDragonUid ? `'${esc(returnDragonUid)}'` : 'null';
     const subsHtml = (eq.substats_text || []).map((txt, idx) => `
       <label style="display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:8px;background:rgba(15,23,42,0.7);margin-bottom:6px;cursor:pointer;">
         <input type="checkbox" class="eq-lock-chk" value="${idx}">
@@ -320,17 +337,18 @@
     body.innerHTML = `
       <button class="close-btn" onclick="closeModal()">✕</button>
       <div class="live-card" style="margin:0;">
-        <h2 style="color:${esc(eq.rarity_color)};margin:0 0 8px;">🎲 Tẩy Dòng Phụ — ${esc(eq.title_vi)}</h2>
+        ${returnDragonUid ? `<div style="margin-bottom:10px;"><button type="button" class="btn-sm sec" onclick="openDragonArmoryModal('${esc(returnDragonUid)}', 'equipment')">← Quay Lại Rồng</button></div>` : ''}
+        <h2 style="color:${esc(eq.rarity_color)};margin:0 0 8px;">🎲 Tẩy &amp; Khóa Dòng Phụ — ${esc(eq.title_vi)}</h2>
         <div style="font-size:12px;color:#cbd5e1;margin-bottom:10px;">
           Chi phí tẩy: <b>${fmtNum(rmeta.reroll_gold || 0)} 🪙</b> • Bạn có <b>${mats.lock_stones || 0} Đá Khóa Dòng</b> (tích chọn dòng muốn giữ lại).
         </div>
         ${subsHtml}
-        <button type="button" class="btn-rpg empower" style="margin-top:8px;" onclick="runEquipReroll('${esc(eq.equip_uid)}', this)">🎲 Tẩy Dòng Ngay!</button>
+        <button type="button" class="btn-rpg empower" style="margin-top:8px;" onclick="runEquipReroll('${esc(eq.equip_uid)}', this, ${retArg})">🎲 Tẩy Dòng Ngay!</button>
       </div>`;
     bg.classList.add('open');
   };
 
-  window.runEquipReroll = async function (equipUid, btn) {
+  window.runEquipReroll = async function (equipUid, btn, returnDragonUid) {
     const locked = Array.from(document.querySelectorAll('.eq-lock-chk:checked')).map(el => Number(el.value));
     const res = await apiJson(`/api/portal/me/equipment/${equipUid}/reroll`, {
       method: 'POST',
@@ -342,7 +360,8 @@
     toast(res.message, true);
     await loadPortalEquipment();
     renderEquipmentWorkshop();
-    openEquipRerollModal(equipUid);
+    if (returnDragonUid && typeof loadPortalDragonsFull === 'function') loadPortalDragonsFull();
+    openEquipRerollModal(equipUid, returnDragonUid || null);
   };
 
   window.renderDragonEquipmentTab = function renderDragonEquipmentTab(dragon, invData) {
@@ -366,18 +385,22 @@
               <div style="font-weight:900;color:#fde047;font-size:14px;margin-bottom:6px;">${sl.name}</div>
               ${cur ? `
                 <div style="padding:8px;border-radius:10px;background:rgba(15,23,42,0.75);border:1px solid ${esc(cur.rarity_color)}66;margin-bottom:8px;">
-                  <div style="font-weight:900;color:${esc(cur.rarity_color)};font-size:13px;">${esc(cur.title_vi)}</div>
+                  <div style="font-weight:900;color:${esc(cur.rarity_color)};font-size:13px;">${esc(cur.title_vi)}${cur.trade_locked ? ' <span style="font-size:10.5px;color:#fbbf24;">🔒 Khóa</span>' : ''}</div>
                   <div style="font-size:11.5px;color:#fde047;margin-top:2px;">${esc(renderMainStatsShort(cur))}</div>
                   ${(cur.substats_text || []).length ? `<div style="font-size:11px;color:#cbd5e1;margin-top:2px;">${cur.substats_text.map(esc).join(' • ')}</div>` : ''}
-                  <button type="button" class="btn-sm sec" style="margin-top:6px;" onclick="unequipDragonArmoryItem('${esc(dragon.dragon_uid)}', '${esc(cur.equip_uid)}', this)">🎒 Tháo</button>
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">
+                    ${cur.enhance_level < 15 ? `<button type="button" class="btn-sm" onclick="openEquipEnhanceModal('${esc(cur.equip_uid)}', '${esc(dragon.dragon_uid)}')">⬆️ Cường Hóa</button>` : ''}
+                    ${(cur.substats_text || []).length ? `<button type="button" class="btn-sm sec" onclick="openEquipRerollModal('${esc(cur.equip_uid)}', '${esc(dragon.dragon_uid)}')">🎲 Tẩy / 🔒 Khóa Dòng</button>` : ''}
+                    <button type="button" class="btn-sm sec" style="color:#fca5a5;" onclick="unequipDragonArmoryItem('${esc(dragon.dragon_uid)}', '${esc(cur.equip_uid)}', this)">🎒 Tháo</button>
+                  </div>
                 </div>
               ` : `<div style="font-size:12px;color:#64748b;margin-bottom:8px;">⬜ Ô trống</div>`}
               ${choices.length ? `
                 <div style="display:flex;gap:6px;align-items:center;">
                   <select id="eq-pick-${sl.code}" style="flex:1;padding:6px;border-radius:8px;background:#090d1c;border:1px solid #334155;color:#e2e8f0;font-size:11.5px;">
-                    ${choices.map(c => `<option value="${esc(c.equip_uid)}">${esc(c.title_vi)} (${esc(renderMainStatsShort(c))})</option>`).join('')}
+                    ${choices.map(c => `<option value="${esc(c.equip_uid)}">${esc(c.title_vi)} (${esc(renderMainStatsShort(c))})${c.trade_locked ? ' 🔒' : ''}</option>`).join('')}
                   </select>
-                  <button type="button" class="btn-sm" onclick="equipDragonArmoryItem('${esc(dragon.dragon_uid)}', '${sl.code}', this)">⚔️ Lắp</button>
+                  <button type="button" class="btn-sm" onclick="equipDragonArmoryItem('${esc(dragon.dragon_uid)}', '${sl.code}', this)">${cur ? '🔄 Đổi' : '⚔️ Lắp'}</button>
                 </div>
               ` : `<div style="font-size:11px;color:#94a3b8;">Không có ${sl.name} rảnh trong túi</div>`}
             </div>`;

@@ -345,8 +345,10 @@
       } else {
         tabBodyHtml = `<div class="armory-box"><div style="color:#94a3b8;">Đang tải mô-đun Trang Bị...</div></div>`;
       }
-      if (!window.__EQUIP_CACHE && typeof window.loadPortalEquipment === 'function') {
-        window.loadPortalEquipment().then(() => { if (ARMORY_TAB === 'equipment') renderDragonArmoryModal(); });
+      if (!window.__EQUIP_CACHE && !window.__EQUIP_FETCH_FAILED && typeof window.loadPortalEquipment === 'function') {
+        window.loadPortalEquipment().then((eqData) => {
+          if (eqData && ARMORY_TAB === 'equipment') renderDragonArmoryModal();
+        });
       }
     }
 
@@ -441,6 +443,7 @@
   };
 
   window.speedupPortalSkillTraining = async function (gemsCost, trainingId, btn) {
+    if (trainingId && typeof trainingId === 'object') { btn = trainingId; trainingId = null; }
     if (!confirm(`Dùng ${gemsCost} 💎 để hoàn tất ngay phiên Rèn Kỹ Năng?`)) return;
     const res = await apiJson('/api/portal/me/training/speedup', {
       method: 'POST',
@@ -457,6 +460,7 @@
   };
 
   window.claimPortalSkillTraining = async function (trainingId, btn) {
+    if (trainingId && typeof trainingId === 'object') { btn = trainingId; trainingId = null; }
     const res = await apiJson('/api/portal/me/training/claim', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

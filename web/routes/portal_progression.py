@@ -719,7 +719,8 @@ async def api_portal_speedup_training(request: Request) -> JSONResponse:
         return _unauth_json()
     raw_body = await request.body()
     body = await request.json() if raw_body else {}
-    training_id = int(body["training_id"]) if body.get("training_id") is not None else None
+    raw_tid = body.get("training_id")
+    training_id = int(raw_tid) if isinstance(raw_tid, (int, str)) and str(raw_tid).strip().isdigit() else None
     db = await open_db(_db_path(request))
     try:
         res = await speedup_skill_training(db, uid, training_id=training_id)
@@ -743,7 +744,8 @@ async def api_portal_claim_training(request: Request) -> JSONResponse:
         return _unauth_json()
     raw_body = await request.body()
     body = await request.json() if raw_body else {}
-    training_id = int(body["training_id"]) if body.get("training_id") is not None else None
+    raw_tid = body.get("training_id")
+    training_id = int(raw_tid) if isinstance(raw_tid, (int, str)) and str(raw_tid).strip().isdigit() else None
     catalog = load_catalog(settings.data_dir, active_phase=4)
     db = await open_db(_db_path(request))
     try:
