@@ -396,7 +396,10 @@ class PlayerHubView(discord.ui.View):
         self.view_created_ms = int(time.time() * 1000)
 
     async def _collect_hub_and_note(self) -> str:
-        res = await collect_all_hub_resources(self.bot.db, self.bot.catalog, self.owner_id)
+        try:
+            res = await collect_all_hub_resources(self.bot.db, self.bot.catalog, self.owner_id)
+        except ValueError as exc:
+            return str(exc)
         parts: list[str] = []
         if res["collected_gold"] > 0:
             parts.append(f"**+{res['collected_gold']:,} 🪙** ({res['habitats_collected']} chuồng)")

@@ -290,3 +290,48 @@ def test_wave1_web_api_e2e(tmp_path: Path):
                 delattr(app.state, "db_path")
         else:
             app.state.db_path = old_db
+
+
+@pytest.mark.asyncio
+async def test_zero_elo_blocks_gold_and_food_harvest(tmp_path: Path):
+    from bot.engine.hub_engine import collect_all_hub_resources
+    from bot.engine.island_engine import FARM_CROPS
+    from web.security import PLAYER_COOKIE, PLAYER_CSRF_COOKIE, dumps_player_session
+
+    db_path = tmp_path / "zero_elo.db"
+    db = await open_db(db_path)
+    catalog = load_catalog(DATA_DIR)
+    t0 = 1_797_300_000
+    uid = 9601
+    try:
+        await ensure_player(db, uid, "ZeroElo", now=t0)
+        await db.execute("UPDATE players SET arena_elo = 0, gold = 50000 WHERE user_id = ?", (uid,))
+        await db.execute("UPDATE habitats SET last_collected_at = ? WHERE user_id = ?", (t0 - 3600, uid))
+        await plant_crop(db, uid, next(iter(FARM_CROPS)), slot_index=1, now=t0 - 3600)
+        await db.commit()
+
+        with pytest.raises(ValueError, match="ELO = 0"):
+            await collect_all_gold(db, catalog, uid, now=t0)
+        with pytest.raises(ValueError, match="ELO = 0"):
+            await harvest_ready_farms(db, uid, now=t0)
+        with pytest.raises(ValueError, match="ELO = 0"):
+            await collect_all_hub_resources(db, catalog, uid, now=t0)
+    finally:
+        await db.close()
+
+    old_db = getattr(app.state, "db_path", None)
+    app.state.db_path = db_path
+    try:
+        client = TestClient(app)
+        sess_val, csrf_val, _ = dumps_player_session(uid)
+        client.cookies.set(PLAYER_COOKIE, sess_val)
+        client.cookies.set(PLAYER_CSRF_COOKIE, csrf_val)
+        hdrs = {"X-CSRF-Token": csrf_val, "Origin": "http://testserver"}
+
+        for ep in ("/api/portal/me/island/collect_gold", "/api/portal/me/farm/harvest", "/api/portal/me/hub/collect"):
+            r = client.post(ep, headers=hdrs)
+            assert r.status_code == 400
+            assert r.json()["ok"] is False
+            assert "ELO = 0" in r.json()["error"]
+    finally:
+        app.state.db_path = old_db

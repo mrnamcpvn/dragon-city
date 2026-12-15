@@ -271,7 +271,10 @@ class IslandView(OwnerGuardView):
         self.view_created_ms = int(time.time() * 1000)
 
     async def _collect_gold_and_note(self) -> str:
-        res = await collect_all_gold(self.bot.db, self.bot.catalog, self.owner_id)
+        try:
+            res = await collect_all_gold(self.bot.db, self.bot.catalog, self.owner_id)
+        except ValueError as exc:
+            return str(exc)
         race_note = ""
         if res["collected_gold"] > 0:
             r_res = await record_race_action(
@@ -466,7 +469,10 @@ class FarmView(OwnerGuardView):
             await interaction.followup.send(f"⚠️ {exc}", ephemeral=True)
 
     async def _harvest_food_and_note(self) -> str:
-        res = await harvest_ready_farms(self.bot.db, self.owner_id)
+        try:
+            res = await harvest_ready_farms(self.bot.db, self.owner_id)
+        except ValueError as exc:
+            return str(exc)
         race_note = ""
         if res["harvested_slots"] > 0:
             r_res = await record_race_action(

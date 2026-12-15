@@ -235,6 +235,9 @@ async def collect_all_gold(
         prow = await p_cur.fetchone()
         if prow is None:
             raise ValueError(f"Player {user_id} not found")
+        arena_elo = int(prow["arena_elo"]) if prow["arena_elo"] is not None else 1000
+        if arena_elo <= 0:
+            raise ValueError("🚫 Tài khoản có **ELO = 0** nên không thể thu hoạch Vàng và Trái Cây! Hãy đánh Đấu Trường để có ELO > 0.")
         vip_lv = int(prow["vip_level"])
         vip_spec = get_vip_spec(vip_lv)
         pass_bonus = 0.20 if int(prow["monthly_pass_until"]) > ts else 0.0
@@ -243,7 +246,7 @@ async def collect_all_gold(
         guild_dom = await get_guild_elo_dominance_bonus(db, user_id)
         guild_bon = await get_player_guild_bonuses(db, user_id)
         guild_gold_bonus = float(guild_dom.get("gold_bonus", 0.0) or 0.0) + float(guild_bon.get("harvest_bonus_pct", 0.0) or 0.0)
-        elo_prod = get_elo_production_modifier(int(prow["arena_elo"] or 1000))
+        elo_prod = get_elo_production_modifier(arena_elo)
         elo_bonus = float(elo_prod["bonus_pct"])
         vip_mult = max(0.50, 1.0 + pass_bonus + vip_spec.resource_bonus + prosperity_bonus + guild_gold_bonus + elo_bonus)
 
@@ -1003,6 +1006,9 @@ async def harvest_ready_farms(
         prow = await p_cur.fetchone()
         if prow is None:
             raise ValueError(f"Player {user_id} not found")
+        arena_elo = int(prow["arena_elo"]) if prow["arena_elo"] is not None else 1000
+        if arena_elo <= 0:
+            raise ValueError("🚫 Tài khoản có **ELO = 0** nên không thể thu hoạch Vàng và Trái Cây! Hãy đánh Đấu Trường để có ELO > 0.")
         vip_lv = int(prow["vip_level"])
         vip_spec = get_vip_spec(vip_lv)
         pass_bonus = 0.20 if int(prow["monthly_pass_until"]) > ts else 0.0
@@ -1011,7 +1017,7 @@ async def harvest_ready_farms(
         guild_dom = await get_guild_elo_dominance_bonus(db, user_id)
         guild_bon = await get_player_guild_bonuses(db, user_id)
         guild_food_bonus = float(guild_dom.get("food_bonus", 0.0) or 0.0) + float(guild_bon.get("harvest_bonus_pct", 0.0) or 0.0)
-        elo_prod = get_elo_production_modifier(int(prow["arena_elo"] or 1000))
+        elo_prod = get_elo_production_modifier(arena_elo)
         elo_bonus = float(elo_prod["bonus_pct"])
         vip_mult = max(0.50, 1.0 + pass_bonus + vip_spec.resource_bonus + prosperity_bonus + guild_food_bonus + elo_bonus)
 
