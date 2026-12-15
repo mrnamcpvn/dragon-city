@@ -321,7 +321,8 @@ class ProgressionCog(commands.Cog):
         await ensure_player(self.bot.db, interaction.user.id, interaction.user.display_name)
         dragon = None
         if rong:
-            dragon = await resolve_player_dragon(self.bot.db, self.bot.catalog, interaction.user.id, rong)
+            dragons = await list_player_dragons(self.bot.db, self.bot.catalog, interaction.user.id)
+            dragon = resolve_player_dragon(dragons, rong)
             if dragon is None:
                 await interaction.followup.send("❌ Không tìm thấy rồng đó trong Chuồng Rồng của bạn.", ephemeral=True)
                 return

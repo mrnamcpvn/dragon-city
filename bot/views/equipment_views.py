@@ -4,8 +4,8 @@ from typing import TYPE_CHECKING, Any
 
 import discord
 
+from bot.engine.dragon_engine import list_player_dragons, resolve_player_dragon
 from bot.engine.equipment_engine import (
-    EQUIP_RARITY_INDEX,
     buy_equipment_material,
     dismantle_equipment,
     enhance_equipment,
@@ -181,10 +181,8 @@ class EquipmentHubView(discord.ui.View):
     async def refresh_message(self, interaction: discord.Interaction, notice: str | None = None) -> None:
         self.inv = await get_equipment_inventory(self.bot.db, self.user_id)
         if self.dragon:
-            from bot.engine.dragon_engine import resolve_player_dragon
-            self.dragon = await resolve_player_dragon(
-                self.bot.db, self.bot.catalog, self.user_id, self.dragon["dragon_uid"]
-            )
+            dragons = await list_player_dragons(self.bot.db, self.bot.catalog, self.user_id)
+            self.dragon = resolve_player_dragon(dragons, self.dragon["dragon_uid"])
         if self.selected_uid and not self._get_selected_item():
             self.selected_uid = self.inv["items"][0]["equip_uid"] if self.inv.get("items") else None
         self._rebuild_components()
@@ -214,7 +212,7 @@ class EquipmentHubView(discord.ui.View):
             return
         try:
             res = await forge_equipment(self.bot.db, self.user_id, count=10)
-            best = max(res["items"], key=lambda x: EQUIP_RARITY_INDEX.get(x["rarity"], 0))
+            best = max(res["items"], key=lambda x: x.get("rarity_order", 0))
             self.selected_uid = best["equip_uid"]
             await self.refresh_message(interaction, f"✅ Đúc 10x thành công! Cao nhất: **{best['title_vi']}**!")
         except Exception as exc:
